@@ -1,0 +1,30 @@
+.avatar {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+
+.avatar svg {
+  overflow: visible;
+}
+
+.dot {
+  position: absolute;
+  right: 2%;
+  bottom: 2%;
+  width: 28%;
+  height: 28%;
+  min-width: 9px;
+  min-height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--avatar-ring, var(--walnut-mid));
+}
+
+.on {
+  background: var(--online);
+}
+
+.off {
+  background: #5d6675;
+}

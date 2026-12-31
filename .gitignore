@@ -1,0 +1,13 @@
+target/
+node_modules/
+.next/
+.env
+.env.local
+*.log
+
+# Heavy third-party skills (restore with: npx skills experimental_install, see skills-lock.json)
+.claude/skills/design-taste-frontend/
+.claude/skills/logo-design/
+.claude/settings.local.json
+.taste-skill/
+web/.taste-skill/

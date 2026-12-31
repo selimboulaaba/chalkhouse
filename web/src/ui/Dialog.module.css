@@ -1,0 +1,142 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(4 12 26 / 0.72);
+  animation: fade var(--dur-2) var(--ease-out);
+  overflow-y: auto;
+}
+
+.panel {
+  position: relative;
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px;
+  border-radius: var(--r-panel);
+  background: var(--walnut-mid);
+  box-shadow:
+    var(--shadow-pop),
+    inset 0 0 0 1px rgb(0 0 0 / 0.35);
+  animation: rise var(--dur-3) var(--ease-out);
+  outline: none;
+}
+
+/* The brass rail, inset from the edge. */
+.panel::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: var(--r-inner);
+  border: 1px solid var(--rail);
+  pointer-events: none;
+}
+
+.sm {
+  max-width: 400px;
+}
+
+.md {
+  max-width: 520px;
+}
+
+.lg {
+  max-width: 720px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.titles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: var(--fs-4);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.description {
+  color: var(--text-2);
+  font-size: var(--fs-0);
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: -6px -6px 0 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: rgb(243 238 226 / 0.08);
+  color: var(--ivory);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.body {
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+@media (max-width: 480px) {
+  .backdrop {
+    align-items: end;
+    padding: 8px;
+  }
+
+  .panel {
+    padding: 20px;
+  }
+
+  .footer > * {
+    flex: 1 1 auto;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}

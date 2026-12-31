@@ -1,0 +1,43 @@
+# Render Blueprint for the Rust API (https://render.com/docs/blueprint-spec).
+# The web app deploys separately on Vercel (root directory: web/).
+services:
+  - type: web
+    name: chalkhouse-api
+    runtime: rust
+    plan: free
+    region: frankfurt # same region as the Neon database (eu-central-1)
+    buildCommand: cargo build --release --locked -p chalkhouse-server
+    startCommand: ./target/release/chalkhouse-server
+    healthCheckPath: /health
+    autoDeploy: true
+    # Only rebuild when backend code changes.
+    buildFilter:
+      paths:
+        - server/**
+        - crates/**
+        - Cargo.toml
+        - Cargo.lock
+    envVars:
+      # Neon DIRECT connection string (no "-pooler" in the host), with ?sslmode=require.
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_SCHEMA
+        value: chalkhouse
+      # Your Vercel URL(s), comma-separated, no trailing slash.
+      - key: WEB_ORIGIN
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      # Free Render instances block SMTP ports 465/587: use Brevo on port 2525.
+      - key: SMTP_HOST
+        value: smtp-relay.brevo.com
+      - key: SMTP_PORT
+        value: "2525"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: RUST_LOG
+        value: info

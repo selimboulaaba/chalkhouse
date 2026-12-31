@@ -1,0 +1,87 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.profile {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.sliderRow {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+}
+
+.sliderIcon {
+  margin-bottom: 6px;
+  color: var(--brass);
+}
+
+.note {
+  font-size: var(--fs-00);
+  color: var(--text-3);
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.accountLabel {
+  font-size: var(--fs-00);
+  color: var(--text-3);
+}
+
+.accountEmail {
+  font-weight: 600;
+  word-break: break-all;
+}
+
+@media (max-width: 1000px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 620px) {
+  .profile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

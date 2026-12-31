@@ -1,0 +1,220 @@
+/* Shared floating surface for Select, Menu and Tooltip-like popovers. */
+.pop {
+  position: fixed;
+  z-index: 60;
+  min-width: 180px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(320px, 60vh);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--walnut-mid);
+  box-shadow:
+    var(--shadow-pop),
+    inset 0 0 0 1px var(--rail);
+  color: var(--ivory);
+  transform-origin: top left;
+  animation: popIn var(--dur-2) var(--ease-out);
+  overscroll-behavior: contain;
+}
+
+.pop[data-side="top"] {
+  transform-origin: bottom left;
+  animation-name: popInUp;
+}
+
+.pending {
+  visibility: hidden;
+  animation: none;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes popInUp {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 12px 8px 34px;
+  border-radius: 8px;
+  font-size: var(--fs-0);
+  line-height: 1.3;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.option[data-active="true"] {
+  background: rgb(243 238 226 / 0.09);
+  color: var(--ivory);
+}
+
+.option[aria-selected="true"] {
+  color: var(--ivory);
+  font-weight: 600;
+}
+
+.option[aria-disabled="true"] {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.check {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--brass);
+}
+
+.optionBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.optionDesc {
+  font-size: var(--fs-00);
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.optionIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+}
+
+/* Menu items have no check column */
+.menuItem {
+  padding-left: 12px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: var(--fs-0);
+  text-decoration: none;
+}
+
+.menuItem:hover {
+  color: var(--ivory);
+}
+
+.menuDanger {
+  color: var(--danger);
+}
+
+.menuDanger[data-active="true"] {
+  color: var(--danger);
+  background: rgb(184 50 43 / 0.18);
+}
+
+.separator {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--line);
+}
+
+.menuLabel {
+  padding: 8px 12px 4px;
+  font-size: var(--fs-00);
+  color: var(--text-3);
+}
+
+/* Select trigger: same slate well as text fields */
+.trigger {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px 0 14px;
+  border: 0;
+  border-radius: var(--r-field);
+  background: var(--slate);
+  box-shadow: var(--shadow-field);
+  color: var(--ivory);
+  font-size: var(--fs-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+
+.trigger:hover {
+  background: var(--slate-hi);
+}
+
+.trigger:focus-visible,
+.trigger[aria-expanded="true"] {
+  outline: none;
+  background: var(--slate-hi);
+  box-shadow:
+    var(--shadow-field),
+    0 0 0 2px var(--focus);
+}
+
+.trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.triggerSm {
+  min-height: 38px;
+  font-size: var(--fs-0);
+}
+
+.triggerInvalid {
+  box-shadow:
+    var(--shadow-field),
+    0 0 0 1px var(--danger);
+}
+
+.triggerValue {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.placeholder {
+  color: var(--text-3);
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.trigger[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+  color: var(--brass);
+}
+
+/* The active option carries the focus indication inside the list. */
+.pop:focus-visible {
+  outline: none;
+}

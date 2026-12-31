@@ -1,0 +1,113 @@
+"use client";
+
+import { useFrame } from "@react-three/fiber";
+import { useMemo, useRef } from "react";
+import * as THREE from "three";
+import { BALL_R, HEAD_SPOT_X, HZ, TABLE_H } from "../core/constants";
+import { rt } from "../core/runtime";
+import { useGame } from "../core/store";
+
+const Y = TABLE_H + 0.0015;
+
+/** Lays a flat strip on the cloth from a to b. */
+function setStrip(m: THREE.Mesh, ax: number, az: number, bx: number, bz: number, width: number) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dz);
+  m.visible = len > 0.002;
+  m.position.set((ax + bx) / 2, Y, (az + bz) / 2);
+  m.rotation.set(-Math.PI / 2, 0, -Math.atan2(dz, dx));
+  m.scale.set(len, width, 1);
+}
+
+/** Aim line, ghost ball, and where the object and cue balls head after contact. */
+export function AimGuide() {
+  const line = useRef<THREE.Mesh>(null);
+  const obj = useRef<THREE.Mesh>(null);
+  const deflect = useRef<THREE.Mesh>(null);
+  const rail = useRef<THREE.Mesh>(null);
+  const ghost = useRef<THREE.Mesh>(null);
+  const group = useRef<THREE.Group>(null);
+  const place = useRef<THREE.Mesh>(null);
+  const plane = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+  const mats = useMemo(
+    () => ({
+      line: new THREE.MeshBasicMaterial({ color: "#F3EEE2", transparent: true, opacity: 0.55, depthWrite: false }),
+      obj: new THREE.MeshBasicMaterial({ color: "#C9A04E", transparent: true, opacity: 0.9, depthWrite: false }),
+      deflect: new THREE.MeshBasicMaterial({ color: "#9CC3EE", transparent: true, opacity: 0.7, depthWrite: false }),
+      ring: new THREE.MeshBasicMaterial({ color: "#F3EEE2", transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
+      ok: new THREE.MeshBasicMaterial({ color: "#9CC3EE", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }),
+      bad: new THREE.MeshBasicMaterial({ color: "#E0533F", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }),
+    }),
+    [],
+  );
+  const control = useGame((s) => s.control);
+  const game = useGame((s) => s.game);
+
+  useFrame(() => {
+    const g = group.current;
+    const p = place.current;
+    if (p) {
+      p.visible = rt.placing.active;
+      if (rt.placing.active) {
+        p.position.set(rt.placing.x, Y + 0.0005, rt.placing.z);
+        p.material = rt.placing.valid ? mats.ok : mats.bad;
+      }
+    }
+    if (!g) return;
+    const engine = rt.engine;
+    const cue = game?.balls[0];
+    g.visible = control === "aim" && !!engine && !!cue?.on_table;
+    if (!g.visible || !engine || !cue) return;
+
+    const pred = engine.predict(rt.cue.angle);
+    const c = cue.pos;
+    setStrip(line.current!, c.x, c.z, pred.ghost.x, pred.ghost.z, 0.0035);
+    ghost.current!.position.set(pred.ghost.x, Y + 0.0005, pred.ghost.z);
+
+    if (pred.hit_ball !== null && pred.object_dir) {
+      const b = game!.balls[pred.hit_ball].pos;
+      const L = 0.32;
+      setStrip(obj.current!, b.x, b.z, b.x + pred.object_dir.x * L, b.z + pred.object_dir.z * L, 0.005);
+      if (pred.cue_dir) {
+        setStrip(deflect.current!, pred.ghost.x, pred.ghost.z, pred.ghost.x + pred.cue_dir.x * 0.2, pred.ghost.z + pred.cue_dir.z * 0.2, 0.003);
+      } else deflect.current!.visible = false;
+    } else {
+      obj.current!.visible = false;
+      deflect.current!.visible = false;
+    }
+    if (pred.rail_dir) {
+      setStrip(rail.current!, pred.ghost.x, pred.ghost.z, pred.ghost.x + pred.rail_dir.x * 0.25, pred.ghost.z + pred.rail_dir.z * 0.25, 0.003);
+    } else rail.current!.visible = false;
+  });
+
+  return (
+    <>
+      <group ref={group} visible={false}>
+        <mesh ref={line} geometry={plane} material={mats.line} renderOrder={2} />
+        <mesh ref={obj} geometry={plane} material={mats.obj} renderOrder={2} />
+        <mesh ref={deflect} geometry={plane} material={mats.deflect} renderOrder={2} />
+        <mesh ref={rail} geometry={plane} material={mats.deflect} renderOrder={2} />
+        <mesh ref={ghost} rotation-x={-Math.PI / 2} material={mats.ring} renderOrder={2}>
+          <ringGeometry args={[BALL_R * 0.92, BALL_R, 40]} />
+        </mesh>
+      </group>
+      <mesh ref={place} rotation-x={-Math.PI / 2} visible={false} renderOrder={2}>
+        <ringGeometry args={[BALL_R * 1.15, BALL_R * 1.4, 40]} />
+      </mesh>
+    </>
+  );
+}
+
+/** Head string, shown while the break ball-in-hand is limited to the kitchen. */
+export function KitchenLine() {
+  const control = useGame((s) => s.control);
+  const kitchen = useGame((s) => !!s.game?.kitchen_only);
+  if (control !== "placing" || !kitchen) return null;
+  return (
+    <mesh position={[HEAD_SPOT_X, Y, 0]} rotation-x={-Math.PI / 2} renderOrder={2}>
+      <planeGeometry args={[0.004, HZ * 2]} />
+      <meshBasicMaterial color="#F3EEE2" transparent opacity={0.6} depthWrite={false} />
+    </mesh>
+  );
+}

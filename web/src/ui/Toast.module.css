@@ -1,0 +1,145 @@
+.region {
+  position: fixed;
+  z-index: 90;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.toast {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 12px 14px 14px;
+  border-radius: 12px;
+  background: var(--walnut-mid);
+  box-shadow:
+    var(--shadow-pop),
+    inset 0 0 0 1px var(--rail);
+  pointer-events: auto;
+  animation: slideIn var(--dur-3) var(--ease-out);
+}
+
+/* A short colored strip on the inside edge: which kind of message at a glance. */
+.toast::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--chalk);
+}
+
+.success::before {
+  background: var(--online);
+}
+
+.error::before {
+  background: var(--danger);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgb(156 195 238 / 0.14);
+  color: var(--chalk);
+}
+
+.success .icon {
+  background: rgb(108 196 144 / 0.14);
+  color: var(--online);
+}
+
+.error .icon {
+  background: rgb(236 123 112 / 0.14);
+  color: var(--danger);
+}
+
+.customIcon,
+.success .customIcon,
+.error .customIcon {
+  width: auto;
+  height: auto;
+  background: none;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  padding-top: 5px;
+}
+
+.title {
+  font-size: var(--fs-0);
+  font-weight: 600;
+  color: var(--ivory);
+  line-height: 1.35;
+}
+
+.description {
+  font-size: var(--fs-00);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.close:hover {
+  color: var(--ivory);
+  background: rgb(243 238 226 / 0.08);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+@media (max-width: 520px) {
+  .region {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

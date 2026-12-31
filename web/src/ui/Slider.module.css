@@ -1,0 +1,177 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vertical {
+  align-items: center;
+  height: 100%;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.label {
+  font-size: var(--fs-0);
+  font-weight: 600;
+  color: var(--ivory);
+}
+
+.value {
+  min-width: 4ch;
+  text-align: right;
+  font-size: var(--fs-0);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.hint {
+  font-size: var(--fs-00);
+  color: var(--text-3);
+}
+
+/* The hit area is larger than the visible groove. */
+.area {
+  --thumb: 22px;
+  --groove: 8px;
+  position: relative;
+  touch-action: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.horizontal .area {
+  height: 32px;
+  width: 100%;
+}
+
+.vertical .area {
+  width: 40px;
+  flex: 1;
+  min-height: 120px;
+}
+
+.groove {
+  position: absolute;
+  border-radius: var(--r-pill);
+  background: var(--slate);
+  box-shadow: var(--shadow-field);
+  overflow: hidden;
+}
+
+.horizontal .groove {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--groove);
+  transform: translateY(-50%);
+}
+
+.vertical .groove {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--groove);
+  transform: translateX(-50%);
+}
+
+.fill {
+  position: absolute;
+  background: var(--brass);
+  border-radius: inherit;
+}
+
+.horizontal .fill {
+  left: 0;
+  top: 0;
+  bottom: 0;
+}
+
+.vertical .fill {
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.thumb {
+  position: absolute;
+  width: var(--thumb);
+  height: var(--thumb);
+  border-radius: 50%;
+  background: var(--ivory);
+  box-shadow:
+    inset -3px -4px 6px rgb(0 0 0 / 0.2),
+    0 2px 6px rgb(0 0 0 / 0.5);
+  transition: box-shadow var(--dur-1) var(--ease-out);
+  pointer-events: none;
+}
+
+.horizontal .thumb {
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.vertical .thumb {
+  left: 50%;
+  transform: translate(-50%, 50%);
+}
+
+.area:focus-visible .thumb {
+  box-shadow:
+    inset -3px -4px 6px rgb(0 0 0 / 0.2),
+    0 2px 6px rgb(0 0 0 / 0.5),
+    0 0 0 3px var(--cloth-deep),
+    0 0 0 5px var(--focus);
+}
+
+.dragging .thumb {
+  box-shadow:
+    inset -3px -4px 6px rgb(0 0 0 / 0.2),
+    0 3px 10px rgb(0 0 0 / 0.6),
+    0 0 0 6px rgb(243 238 226 / 0.12);
+}
+
+.disabled {
+  opacity: 0.5;
+}
+
+.disabled .area {
+  cursor: not-allowed;
+}
+
+/* Power meter: thicker groove, fill heats from chalk to brass to red, with tick marks. */
+.power .area {
+  --groove: 16px;
+  --thumb: 26px;
+}
+
+.power .fill {
+  background: linear-gradient(to var(--fill-dir, right), var(--chalk), var(--brass) 55%, var(--solid-red));
+  background-size: var(--fill-size, 100% 100%);
+}
+
+.vertical.power .fill {
+  --fill-dir: top;
+}
+
+.power .groove::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+}
+
+.horizontal.power .groove::after {
+  background: repeating-linear-gradient(to right, transparent 0 calc(10% - 1px), rgb(7 26 51 / 0.9) calc(10% - 1px) 10%);
+}
+
+.vertical.power .groove::after {
+  background: repeating-linear-gradient(to top, transparent 0 calc(10% - 1px), rgb(7 26 51 / 0.9) calc(10% - 1px) 10%);
+}

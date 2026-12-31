@@ -1,0 +1,305 @@
+.landing {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/* ---------- Hero ---------- */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 13fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 64px);
+  min-height: calc(100dvh - 64px);
+  padding: clamp(32px, 6vh, 72px) 0;
+}
+
+.heroText {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.heroTitle {
+  font-size: clamp(2.75rem, 5.2vw, 4.6rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.002em;
+  color: var(--ivory);
+}
+
+.heroLede {
+  max-width: 38ch;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.heroActions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.heroNote {
+  font-size: var(--fs-00);
+  color: var(--text-3);
+}
+
+.heroTable {
+  position: relative;
+  min-width: 0;
+}
+
+/* The lamp's pool of light under the table */
+.heroTable::before {
+  content: "";
+  position: absolute;
+  inset: -12% 0;
+  background: radial-gradient(closest-side, rgb(42 95 163 / 0.45), transparent);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.table {
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 30px 40px rgb(2 8 20 / 0.6));
+}
+
+/* The break. Cue ball rolls from the head spot, hits the rack, the balls spread out. */
+.ball {
+  transform: translate(var(--x), var(--y));
+  animation: scatter 1500ms cubic-bezier(0.12, 0.75, 0.2, 1) calc(820ms + var(--delay)) both;
+}
+
+.ballInner {
+  animation: roll 1500ms cubic-bezier(0.12, 0.75, 0.2, 1) calc(820ms + var(--delay)) both;
+}
+
+.cue {
+  transform: translate(var(--x), var(--y));
+  animation: cueStrike 2300ms linear 0ms both;
+}
+
+@keyframes scatter {
+  from {
+    transform: translate(calc(var(--x) + var(--rx)), calc(var(--y) + var(--ry)));
+  }
+}
+
+@keyframes roll {
+  from {
+    transform: rotate(var(--spin));
+  }
+}
+
+@keyframes cueStrike {
+  0%,
+  14% {
+    transform: translate(calc(var(--x) + var(--hx)), calc(var(--y) + var(--hy)));
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  36% {
+    transform: translate(calc(var(--x) + var(--kx)), calc(var(--y) + var(--ky)));
+    animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1);
+  }
+  100% {
+    transform: translate(var(--x), var(--y));
+  }
+}
+
+/* ---------- Sections ---------- */
+.sectionTitle {
+  font-size: clamp(var(--fs-5), 4.6vw, var(--fs-7));
+  font-weight: 800;
+  line-height: 0.95;
+}
+
+.sectionText {
+  max-width: 52ch;
+  margin-top: 14px;
+  color: var(--text-2);
+  font-size: var(--fs-1);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(28px, 6vw, 88px);
+  padding: clamp(56px, 10vh, 120px) 0;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.splitText {
+  max-width: 480px;
+}
+
+.mock {
+  position: relative;
+  padding-bottom: 48px;
+  user-select: none;
+}
+
+.mockPanel {
+  position: relative;
+  padding: 22px 22px 10px;
+  border-radius: var(--r-panel);
+  background: var(--walnut-mid);
+  box-shadow: var(--shadow-panel);
+  --avatar-ring: var(--walnut-mid);
+}
+
+.mockPanel::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: var(--r-inner);
+  border: 1px solid var(--rail);
+  pointer-events: none;
+}
+
+.mockTitle {
+  font-family: var(--font-display);
+  font-size: var(--fs-3);
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.mockToast {
+  position: absolute;
+  right: -12px;
+  bottom: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(330px, 92%);
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--walnut-deep);
+  box-shadow:
+    var(--shadow-pop),
+    inset 0 0 0 1px var(--rail);
+}
+
+.mockToastTitle {
+  font-size: var(--fs-0);
+  font-weight: 600;
+  padding-top: 6px;
+}
+
+.mockToastActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.controls {
+  padding: clamp(56px, 10vh, 120px) 0;
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.controlList {
+  margin: 32px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  column-gap: 48px;
+}
+
+.controlRow {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.controlKeys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-1);
+}
+
+.controlText {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-0);
+}
+
+.modes {
+  padding: clamp(56px, 10vh, 120px) 0 clamp(64px, 12vh, 140px);
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.modeList {
+  display: flex;
+  flex-direction: column;
+  margin-top: 28px;
+  max-width: 760px;
+}
+
+.mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 18px 0;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.modeIcon {
+  flex: none;
+  color: var(--brass);
+  margin-top: 2px;
+}
+
+.modeName {
+  font-family: var(--font-display);
+  font-size: var(--fs-4);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.modeText {
+  margin-top: 6px;
+  color: var(--text-2);
+}
+
+.modesCta {
+  margin-top: 36px;
+}
+
+@media (max-width: 900px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    padding-top: 28px;
+  }
+
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mock {
+    padding-bottom: 0;
+  }
+
+  .mockToast {
+    position: relative;
+    right: auto;
+    margin: -18px 0 0 auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .controlRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}

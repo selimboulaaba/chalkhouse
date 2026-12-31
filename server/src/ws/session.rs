@@ -1,0 +1,512 @@
+//! One WebSocket connection: reads client messages, validates them, and drives rooms.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
+use futures_util::{SinkExt, StreamExt};
+use pool_core::{Game, ShotOutcome, SimResult, V2};
+use rand::Rng;
+use sqlx::types::Json as SqlJson;
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+use super::hub::{encode, push, RoomHandle, Tx};
+use super::protocol::{ClientMsg, ServerMsg};
+use super::room::{animation_block, sanitize_shot, Conn, MatchStatus, Room, RoomError, Seat};
+use crate::db::{match_by_id, user_by_id, MatchRow, User, UserRow};
+use crate::{friends, matches, AppState};
+
+const SEND_QUEUE: usize = 256;
+const PING_EVERY: Duration = Duration::from_secs(25);
+/// No frame at all (browsers answer our pings automatically) for this long means the peer is gone.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(70);
+const CHAT_MAX_CHARS: usize = 200;
+const ANIM_MAX_LEN: usize = 24;
+/// Positions are on a ~12 x 9 m floor; anything far outside is junk.
+const WORLD_LIMIT: f64 = 50.0;
+
+#[derive(Debug, thiserror::Error)]
+enum WsError {
+    #[error(transparent)]
+    Room(#[from] RoomError),
+    #[error("{0}")]
+    Msg(&'static str),
+    #[error("server error")]
+    Db(#[from] sqlx::Error),
+}
+
+/// Token bucket: `rate` messages per second with bursts up to `burst`.
+#[derive(Debug, Clone)]
+pub struct Bucket {
+    tokens: f64,
+    rate: f64,
+    burst: f64,
+    last: Instant,
+}
+
+impl Bucket {
+    pub fn new(rate: f64, burst: f64, now: Instant) -> Self {
+        Self { tokens: burst, rate, burst, last: now }
+    }
+
+    pub fn allow(&mut self, now: Instant) -> bool {
+        let dt = now.saturating_duration_since(self.last).as_secs_f64();
+        self.last = now;
+        self.tokens = (self.tokens + dt * self.rate).min(self.burst);
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+struct Limits {
+    avatar: Bucket,
+    aim: Bucket,
+    other: Bucket,
+}
+
+struct Session {
+    state: AppState,
+    user: User,
+    conn_id: u64,
+    tx: Tx,
+    room: Option<RoomHandle>,
+    limits: Limits,
+}
+
+pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
+    let user = User::from(&row);
+    let (mut sink, mut stream) = socket.split();
+    let (tx, mut rx) = mpsc::channel::<Utf8Bytes>(SEND_QUEUE);
+
+    let writer = tokio::spawn(async move {
+        let mut ping = tokio::time::interval(PING_EVERY);
+        ping.tick().await;
+        loop {
+            let frame = tokio::select! {
+                next = rx.recv() => match next {
+                    Some(text) => Message::Text(text),
+                    None => break,
+                },
+                _ = ping.tick() => Message::Ping(Default::default()),
+            };
+            if sink.send(frame).await.is_err() {
+                break;
+            }
+        }
+        let _ = sink.close().await;
+    });
+
+    let (conn_id, first) = state.hub.connect(user.id, tx.clone());
+    tracing::debug!(user = %user.id, conn_id, "socket connected");
+    announce_presence(&state, user.id, true, first, &tx).await;
+
+    let now = Instant::now();
+    let mut session = Session {
+        state: state.clone(),
+        user,
+        conn_id,
+        tx,
+        room: None,
+        limits: Limits {
+            avatar: Bucket::new(20.0, 5.0, now),
+            aim: Bucket::new(20.0, 5.0, now),
+            other: Bucket::new(10.0, 20.0, now),
+        },
+    };
+
+    loop {
+        let next = match tokio::time::timeout(IDLE_TIMEOUT, stream.next()).await {
+            Ok(Some(Ok(m))) => m,
+            Ok(Some(Err(e))) => {
+                tracing::debug!(error = %e, "socket read error");
+                break;
+            }
+            Ok(None) | Err(_) => break,
+        };
+        match next {
+            Message::Text(text) => session.handle_text(text.as_str()).await,
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+
+    session.leave_room().await;
+    let user_id = session.user.id;
+    if state.hub.disconnect(user_id, conn_id) {
+        announce_presence(&state, user_id, false, true, &session.tx).await;
+    }
+    writer.abort();
+    tracing::debug!(user = %user_id, conn_id, "socket closed");
+}
+
+/// Tells online friends when `user_id`'s first socket opens or last one closes.
+/// On connect, also sends the new socket a snapshot of which friends are online.
+async fn announce_presence(state: &AppState, user_id: Uuid, online: bool, changed: bool, own_tx: &Tx) {
+    let friend_ids = match friends::friend_ids(&state.db, user_id).await {
+        Ok(ids) => ids,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not load friends for presence");
+            return;
+        }
+    };
+    for fid in friend_ids {
+        if changed {
+            state.hub.send_to_user(fid, &ServerMsg::Presence { user_id, online });
+        }
+        if online && state.hub.is_online(fid) {
+            if let Some(b) = encode(&ServerMsg::Presence { user_id: fid, online: true }) {
+                push(own_tx, b);
+            }
+        }
+    }
+}
+
+fn finite(vals: &[f64]) -> bool {
+    vals.iter().all(|v| v.is_finite())
+}
+
+fn valid_anim(anim: &str) -> bool {
+    !anim.is_empty() && anim.len() <= ANIM_MAX_LEN && anim.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Trims and cuts chat text to `CHAT_MAX_CHARS` characters (not bytes). Control characters are dropped.
+pub fn clean_chat(text: &str) -> Option<String> {
+    let s: String = text.trim().chars().filter(|c| !c.is_control()).take(CHAT_MAX_CHARS).collect();
+    let s = s.trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+impl Session {
+    fn send(&self, msg: &ServerMsg) {
+        if let Some(b) = encode(msg) {
+            push(&self.tx, b);
+        }
+    }
+
+    async fn handle_text(&mut self, text: &str) {
+        let msg = match serde_json::from_str::<ClientMsg>(text) {
+            Ok(m) => m,
+            Err(_) => {
+                self.send(&ServerMsg::error("malformed message"));
+                return;
+            }
+        };
+        let now = Instant::now();
+        let allowed = match msg {
+            ClientMsg::Avatar { .. } => self.limits.avatar.allow(now),
+            ClientMsg::Aim { .. } => self.limits.aim.allow(now),
+            _ => self.limits.other.allow(now),
+        };
+        if !allowed {
+            // Drop silently: high-rate relays are lossy by design.
+            return;
+        }
+        if let Err(e) = self.dispatch(msg).await {
+            if let WsError::Db(db) = &e {
+                tracing::error!(error = %db, "database error in websocket handler");
+            }
+            self.send(&ServerMsg::error(e.to_string()));
+        }
+    }
+
+    async fn dispatch(&mut self, msg: ClientMsg) -> Result<(), WsError> {
+        match msg {
+            ClientMsg::Ping => {
+                self.send(&ServerMsg::Pong);
+                Ok(())
+            }
+            ClientMsg::JoinRoom { match_id } => self.join_room(match_id).await,
+            ClientMsg::LeaveRoom => {
+                self.leave_room().await;
+                Ok(())
+            }
+            ClientMsg::Avatar { x, z, yaw, anim } => {
+                if !finite(&[x, z, yaw]) || x.abs() > WORLD_LIMIT || z.abs() > WORLD_LIMIT || !valid_anim(&anim) {
+                    return Err(WsError::Msg("invalid avatar update"));
+                }
+                let user_id = self.user.id;
+                self.relay(ServerMsg::Avatar { user_id, x, z, yaw, anim }).await
+            }
+            ClientMsg::Aim { angle, power, spin_x, spin_y } => {
+                if !finite(&[angle, power, spin_x, spin_y]) {
+                    return Err(WsError::Msg("invalid aim update"));
+                }
+                let msg = ServerMsg::Aim {
+                    user_id: self.user.id,
+                    angle,
+                    power: power.clamp(0.0, 1.0),
+                    spin_x: spin_x.clamp(-1.0, 1.0),
+                    spin_y: spin_y.clamp(-1.0, 1.0),
+                };
+                self.relay(msg).await
+            }
+            ClientMsg::PlaceCue { x, z } => self.place_cue(x, z).await,
+            ClientMsg::Shoot { shot } => self.shoot(shot).await,
+            ClientMsg::Rematch => self.rematch().await,
+            ClientMsg::Chat { text } => {
+                let text = clean_chat(&text).ok_or(WsError::Msg("empty message"))?;
+                let handle = self.current_room()?;
+                let room = handle.lock().await;
+                room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                room.broadcast(&ServerMsg::Chat { user_id: self.user.id, text });
+                Ok(())
+            }
+        }
+    }
+
+    fn current_room(&self) -> Result<RoomHandle, WsError> {
+        self.room.clone().ok_or(WsError::Msg("join a room first"))
+    }
+
+    /// Avatar and aim go to the other seat only.
+    async fn relay(&self, msg: ServerMsg) -> Result<(), WsError> {
+        let handle = self.current_room()?;
+        let room = handle.lock().await;
+        let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+        room.send_others(seat, &msg);
+        Ok(())
+    }
+
+    async fn build_room(&self, row: &MatchRow) -> Result<Room, WsError> {
+        let p1 = user_by_id(&self.state.db, row.p1).await?.ok_or(WsError::Msg("match player not found"))?;
+        let p2 = match row.p2 {
+            Some(id) => user_by_id(&self.state.db, id).await?,
+            None => None,
+        };
+        let status = MatchStatus::parse(&row.status);
+        let game = row.state.clone().and_then(|v| serde_json::from_value::<Game>(v).ok());
+        let mut room = Room::new(
+            row.id,
+            row.code.clone(),
+            status,
+            [Some(Seat::new(User::from(&p1))), p2.as_ref().map(|u| Seat::new(User::from(u)))],
+            game,
+        );
+        if status == MatchStatus::Playing && room.game.is_none() {
+            room.start_game(rand::thread_rng().gen_range(0..2));
+        }
+        Ok(room)
+    }
+
+    async fn join_room(&mut self, match_id: Uuid) -> Result<(), WsError> {
+        if let Some(h) = &self.room {
+            let room = h.lock().await;
+            if room.match_id == match_id {
+                self.send(&room.state_for(room.seat_of(self.user.id)));
+                return Ok(());
+            }
+        }
+        self.leave_room().await;
+
+        let row = match_by_id(&self.state.db, match_id).await?.ok_or(WsError::Msg("match not found"))?;
+        if !row.has_player(self.user.id) {
+            return Err(WsError::Msg("you are not in this match"));
+        }
+
+        // Retry if the janitor closed the room between lookup and lock.
+        for _ in 0..3 {
+            let handle = match self.state.hub.room(match_id) {
+                Some(h) => h,
+                None => {
+                    let built = self.build_room(&row).await?;
+                    self.state.hub.room_or_insert(match_id, || built)
+                }
+            };
+            let mut room = handle.lock().await;
+            if room.closed {
+                continue;
+            }
+            if room.seats[1].is_none() {
+                if let Some(p2) = row.p2 {
+                    if let Some(u) = user_by_id(&self.state.db, p2).await? {
+                        room.seats[1] = Some(Seat::new(User::from(&u)));
+                    }
+                }
+            }
+            if !room.attach(self.user.id, Conn { id: self.conn_id, tx: self.tx.clone() }) {
+                return Err(WsError::Msg("you are not in this match"));
+            }
+            if room.status == MatchStatus::Waiting && room.both_seated() {
+                room.start_game(rand::thread_rng().gen_range(0..2));
+                self.persist_state(&room, Some(MatchStatus::Playing)).await;
+            }
+            room.broadcast_state();
+            drop(room);
+            self.room = Some(handle);
+            return Ok(());
+        }
+        Err(WsError::Msg("room is restarting, try again"))
+    }
+
+    async fn leave_room(&mut self) {
+        let Some(handle) = self.room.take() else { return };
+        let mut room = handle.lock().await;
+        if room.detach(self.conn_id, Instant::now()) {
+            room.broadcast_state();
+        }
+    }
+
+    /// Saves the game (and optionally a new status) so a restart can restore the room.
+    async fn persist_state(&self, room: &Room, status: Option<MatchStatus>) {
+        let state = room.game.as_ref().and_then(|g| serde_json::to_value(g).ok());
+        let res = sqlx::query("UPDATE matches SET state = $2, status = COALESCE($3, status) WHERE id = $1")
+            .bind(room.match_id)
+            .bind(state.map(SqlJson))
+            .bind(status.map(MatchStatus::as_str))
+            .execute(&self.state.db)
+            .await;
+        if let Err(e) = res {
+            tracing::warn!(error = %e, match_id = %room.match_id, "could not persist room state");
+        }
+    }
+
+    async fn place_cue(&mut self, x: f64, z: f64) -> Result<(), WsError> {
+        if !finite(&[x, z]) {
+            return Err(WsError::Msg("invalid position"));
+        }
+        let handle = self.current_room()?;
+        let mut room = handle.lock().await;
+        let seat = room.seat_of(self.user.id);
+        room.check_turn(seat, Instant::now())?;
+        let game = room.game.as_mut().ok_or(RoomError::NotPlaying)?;
+        game.place_cue(V2::new(x, z)).map_err(RoomError::from)?;
+        room.broadcast(&ServerMsg::CuePlaced { x, z });
+        Ok(())
+    }
+
+    async fn shoot(&mut self, shot: pool_core::Shot) -> Result<(), WsError> {
+        let shot = sanitize_shot(&shot)?;
+        let handle = self.current_room()?;
+        let mut room = handle.lock().await;
+        let seat = room.seat_of(self.user.id);
+        let before = room.check_turn(seat, Instant::now())?.clone();
+
+        // The sim is CPU-bound (a few ms); keep it off the async workers.
+        let table = Arc::clone(&self.state.table);
+        let after = before.clone();
+        let (applied, state_after) = tokio::task::spawn_blocking(move || {
+            let mut game = after;
+            let applied = game.apply_shot(&shot, &table, false);
+            (applied, game)
+        })
+        .await
+        .map_err(|_| WsError::Msg("server error"))?;
+        // On a rule error pool-core leaves the game untouched, and so do we.
+        let (sim, outcome): (SimResult, ShotOutcome) = applied.map_err(RoomError::from)?;
+
+        room.game = Some(state_after.clone());
+        room.seq += 1;
+        room.busy_until = Some(Instant::now() + animation_block(sim.duration));
+        let seq = room.seq;
+        let shooter = outcome.shooter;
+        room.broadcast(&ServerMsg::Shot { shot, seq, shooter, state_before: Box::new(before) });
+        room.broadcast(&ServerMsg::ShotResult { seq, state: Box::new(state_after.clone()), outcome: outcome.clone() });
+
+        match outcome.winner {
+            Some(winner_seat) => {
+                room.status = MatchStatus::Finished;
+                let winner_user_id = room.user_at(winner_seat).map(|u| u.id);
+                if let Some(winner_user_id) = winner_user_id {
+                    let res = sqlx::query(
+                        "UPDATE matches SET status = 'finished', winner = $2, ended_at = now(), state = $3 WHERE id = $1",
+                    )
+                    .bind(room.match_id)
+                    .bind(winner_user_id)
+                    .bind(SqlJson(&state_after))
+                    .execute(&self.state.db)
+                    .await;
+                    if let Err(e) = res {
+                        tracing::error!(error = %e, "could not record the match result");
+                    }
+                    room.broadcast(&ServerMsg::GameOver { winner_seat, winner_user_id });
+                }
+            }
+            _ => self.persist_state(&room, None).await,
+        }
+        Ok(())
+    }
+
+    async fn rematch(&mut self) -> Result<(), WsError> {
+        let handle = self.current_room()?;
+        let mut room = handle.lock().await;
+        let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+        if room.status != MatchStatus::Finished {
+            return Err(WsError::Msg("the game is still going"));
+        }
+        room.rematch[usize::from(seat)] = true;
+        room.broadcast(&ServerMsg::RematchRequested { seat });
+        if room.rematch != [true, true] {
+            return Ok(());
+        }
+
+        // Each game is its own match row so history keeps every result.
+        let (Some(p1), Some(p2)) = (room.user_at(0).map(|u| u.id), room.user_at(1).map(|u| u.id)) else {
+            return Err(WsError::Msg("both players are needed for a rematch"));
+        };
+        let loser = room.game.as_ref().and_then(|g| g.winner).map_or(0, |w| 1 - w.min(1));
+        let (new_id, code) = matches::insert_match(&self.state.db, p1, Some(p2), MatchStatus::Playing).await?;
+        let old_id = room.match_id;
+        room.match_id = new_id;
+        room.code = code;
+        room.seq = 0;
+        room.start_game(loser);
+        self.state.hub.rekey_room(old_id, new_id);
+        self.persist_state(&room, None).await;
+        room.broadcast_state();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bucket_should_allow_burst_then_drop() {
+        let now = Instant::now();
+        let mut b = Bucket::new(20.0, 5.0, now);
+        let allowed = (0..10).filter(|_| b.allow(now)).count();
+        assert_eq!(allowed, 5);
+    }
+
+    #[test]
+    fn bucket_should_refill_at_rate() {
+        let now = Instant::now();
+        let mut b = Bucket::new(20.0, 5.0, now);
+        (0..5).for_each(|_| {
+            b.allow(now);
+        });
+        // 20/s refills one token every 50 ms.
+        assert!(b.allow(now + Duration::from_millis(50)) && !b.allow(now + Duration::from_millis(51)));
+    }
+
+    #[test]
+    fn bucket_should_sustain_twenty_per_second() {
+        let start = Instant::now();
+        let mut b = Bucket::new(20.0, 5.0, start);
+        // 40 Hz for one second: about 20 + burst get through.
+        let allowed = (0..40).filter(|i| b.allow(start + Duration::from_millis(25 * i))).count();
+        assert!((20..=26).contains(&allowed), "{allowed}");
+    }
+
+    #[test]
+    fn clean_chat_should_trim_and_cut_to_200_chars() {
+        let long = format!("  {}  ", "é".repeat(300));
+        assert_eq!(clean_chat(&long).map(|s| s.chars().count()), Some(200));
+    }
+
+    #[test]
+    fn clean_chat_should_reject_blank_text() {
+        assert_eq!(clean_chat("   \n\t "), None);
+    }
+
+    #[test]
+    fn valid_anim_should_accept_simple_names_only() {
+        assert!(valid_anim("walk") && valid_anim("idle_2") && !valid_anim("") && !valid_anim("<script>"));
+    }
+}

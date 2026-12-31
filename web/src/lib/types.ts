@@ -1,0 +1,151 @@
+// Shared types for the Chalkhouse web client. Mirrors PLAN.md §6.
+
+export type Hat = 'none' | 'cap' | 'fedora' | 'beanie' | 'crown';
+export type Cue = 'walnut' | 'ebony' | 'maple';
+
+export interface Avatar {
+  /** Hex color, e.g. "#C9A04E". */
+  color: string;
+  hat: Hat;
+  cue: Cue;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  username: string | null;
+  avatar: Avatar;
+}
+
+/** Another player as the server shows them (no email). */
+export interface PublicUser {
+  id: string;
+  username: string | null;
+  avatar: Avatar;
+}
+
+export interface Friend {
+  user: PublicUser;
+  online: boolean;
+}
+
+export interface FriendRequest {
+  user: PublicUser;
+  created_at?: string;
+}
+
+export interface FriendsResponse {
+  friends: Friend[];
+  incoming: FriendRequest[];
+  outgoing: FriendRequest[];
+}
+
+export type InviteStatus = 'pending' | 'accepted' | 'declined' | 'expired';
+
+export interface Invite {
+  id: string;
+  from: PublicUser;
+  match_id: string;
+  /** Match code, for display. */
+  code?: string;
+  status?: InviteStatus;
+  created_at: string;
+}
+
+export type MatchStatus = 'waiting' | 'playing' | 'finished' | 'abandoned';
+
+export interface MatchSummary {
+  match_id: string;
+  code: string;
+  /** The other player, when there was one. */
+  opponent: PublicUser | null;
+  result: 'win' | 'loss';
+  created_at: string;
+  ended_at: string | null;
+}
+
+export interface VerifyResponse {
+  user: User;
+  needs_username: boolean;
+}
+
+export interface CreateMatchResponse {
+  match_id: string;
+  code: string;
+}
+
+export interface JoinMatchResponse {
+  match_id: string;
+}
+
+export interface ApiErrorBody {
+  error: string;
+}
+
+// ---------- Game payloads (pool-core JSON) ----------
+
+export interface Shot {
+  angle: number;
+  /** 0..1 */
+  power: number;
+  /** -1..1 */
+  spin_x: number;
+  /** -1..1 */
+  spin_y: number;
+}
+
+/** pool-core `Game` serialized as JSON. Owned and refined by the game module. */
+export type GameStateJson = Record<string, unknown>;
+/** pool-core `ShotOutcome` serialized as JSON. */
+export type ShotOutcomeJson = Record<string, unknown>;
+
+export interface RoomPlayer {
+  user: PublicUser;
+  seat: 0 | 1;
+  online?: boolean;
+}
+
+export type AvatarAnim = 'idle' | 'walk' | 'jog' | 'aim' | 'shoot' | (string & {});
+
+// ---------- WebSocket messages ----------
+
+export type ClientMessage =
+  | { t: 'join_room'; match_id: string }
+  | { t: 'leave_room' }
+  | { t: 'avatar'; x: number; z: number; yaw: number; anim: AvatarAnim }
+  | { t: 'aim'; angle: number; power: number; spin_x: number; spin_y: number }
+  | { t: 'shoot'; shot: Shot }
+  | { t: 'place_cue'; x: number; z: number }
+  | { t: 'chat'; text: string }
+  | { t: 'ping' };
+
+export type ServerMessage =
+  | { t: 'presence'; user_id: string; online: boolean }
+  | { t: 'invite'; invite: Invite }
+  | { t: 'friend_request'; from: PublicUser }
+  | { t: 'friend_accepted'; user: PublicUser }
+  | { t: 'rematch_requested'; seat: number }
+  | {
+      t: 'room_state';
+      match_id: string;
+      code: string;
+      players: RoomPlayer[];
+      game: GameStateJson | null;
+      your_seat: 0 | 1 | null;
+      status: 'waiting' | 'playing' | 'finished';
+      seq: number;
+      rematch: [boolean, boolean];
+    }
+  | { t: 'cue_placed'; x: number; z: number }
+  | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim }
+  | { t: 'aim'; user_id?: string; angle: number; power: number; spin_x: number; spin_y: number }
+  | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
+  | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }
+  | { t: 'game_over'; winner_seat: number; winner_user_id: string }
+  | { t: 'chat'; user_id: string; text: string; at?: string }
+  | { t: 'error'; msg: string }
+  | { t: 'pong' };
+
+export type ServerMessageType = ServerMessage['t'];
+export type ServerMessageOf<T extends ServerMessageType> = Extract<ServerMessage, { t: T }>;
+export type ClientMessageType = ClientMessage['t'];

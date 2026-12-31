@@ -1,0 +1,112 @@
+//! Browser bindings. JSON for state and outcomes, a Float32Array for frames.
+
+use crate::bot::{self, BotLevel};
+use crate::physics::{simulate, Shot};
+use crate::predict::predict;
+use crate::rules::Game;
+use crate::table::Table;
+use crate::vec::V2;
+use wasm_bindgen::prelude::*;
+
+fn js_err(e: impl std::fmt::Display) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+#[wasm_bindgen]
+pub struct PoolGame {
+    game: Game,
+    table: Table,
+    last_frames: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl PoolGame {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> PoolGame {
+        PoolGame { game: Game::new(), table: Table::standard(), last_frames: Vec::new() }
+    }
+
+    pub fn reset(&mut self) {
+        self.game = Game::new();
+    }
+
+    #[wasm_bindgen(js_name = stateJson)]
+    pub fn state_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.game).map_err(js_err)
+    }
+
+    /// Replaces the state with an authoritative one from the server.
+    #[wasm_bindgen(js_name = loadState)]
+    pub fn load_state(&mut self, json: &str) -> Result<(), JsError> {
+        self.game = serde_json::from_str(json).map_err(js_err)?;
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = tableJson)]
+    pub fn table_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.table).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = canPlaceCue)]
+    pub fn can_place_cue(&self, x: f64, z: f64) -> bool {
+        self.game.can_place_cue(V2::new(x, z))
+    }
+
+    #[wasm_bindgen(js_name = placeCue)]
+    pub fn place_cue(&mut self, x: f64, z: f64) -> Result<(), JsError> {
+        self.game.place_cue(V2::new(x, z)).map_err(js_err)
+    }
+
+    /// Applies a shot with the rules. Returns `{outcome, events, duration}` JSON;
+    /// frames are fetched afterwards with `frames()`.
+    #[wasm_bindgen(js_name = applyShot)]
+    pub fn apply_shot(&mut self, angle: f64, power: f64, spin_x: f64, spin_y: f64) -> Result<String, JsError> {
+        let shot = Shot { angle, power, spin_x, spin_y };
+        let (sim, outcome) = self.game.apply_shot(&shot, &self.table, true).map_err(js_err)?;
+        self.last_frames = sim.frames;
+        let out = serde_json::json!({ "outcome": outcome, "events": sim.events, "duration": sim.duration });
+        Ok(out.to_string())
+    }
+
+    /// Physics only, no rules — used for previews.
+    #[wasm_bindgen(js_name = simulateOnly)]
+    pub fn simulate_only(&mut self, angle: f64, power: f64, spin_x: f64, spin_y: f64) -> Result<String, JsError> {
+        let mut balls = self.game.balls;
+        let sim = simulate(&mut balls, &Shot { angle, power, spin_x, spin_y }, &self.table, true);
+        self.last_frames = sim.frames;
+        serde_json::to_string(&sim.events).map_err(js_err)
+    }
+
+    /// Frames from the last shot, see `FRAME_STRIDE`.
+    pub fn frames(&self) -> Vec<f32> {
+        self.last_frames.clone()
+    }
+
+    #[wasm_bindgen(js_name = predictAim)]
+    pub fn predict_aim(&self, angle: f64) -> Result<String, JsError> {
+        serde_json::to_string(&predict(&self.game.balls, &self.table, angle)).map_err(js_err)
+    }
+
+    /// `level`: "easy" | "medium" | "hard". Returns `{place, shot}` JSON without applying it.
+    #[wasm_bindgen(js_name = botMove)]
+    pub fn bot_move(&self, level: &str, seed: u32) -> Result<String, JsError> {
+        let level = match level {
+            "easy" => BotLevel::Easy,
+            "hard" => BotLevel::Hard,
+            _ => BotLevel::Medium,
+        };
+        let mv = bot::choose(&self.game, &self.table, level, u64::from(seed) * 2_654_435_761 + 1);
+        serde_json::to_string(&mv).map_err(js_err)
+    }
+}
+
+impl Default for PoolGame {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen(js_name = frameStride)]
+pub fn frame_stride() -> usize {
+    crate::FRAME_STRIDE
+}

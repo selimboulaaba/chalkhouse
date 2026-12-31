@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/pool-core", "server"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[profile.release]
+opt-level = 3
+# Thin LTO keeps release builds fast and within the memory of Render's free builders.
+lto = "thin"
+
+[profile.release.package.pool-core]
+opt-level = "s"

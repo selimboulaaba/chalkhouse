@@ -1,0 +1,242 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--fs-0);
+  font-weight: 600;
+  color: var(--ivory);
+  line-height: 1.3;
+}
+
+.labelRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.optional {
+  font-size: var(--fs-00);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.hint {
+  font-size: var(--fs-00);
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-00);
+  color: var(--danger);
+  line-height: 1.45;
+}
+
+.error svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* Inset slate: a dark recessed well with a fine chalk edge on focus. */
+.control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: var(--r-field);
+  background: var(--slate);
+  box-shadow: var(--shadow-field);
+  transition:
+    box-shadow var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+  cursor: text;
+}
+
+.control:hover {
+  background: var(--slate-hi);
+}
+
+.control:focus-within {
+  background: var(--slate-hi);
+  box-shadow:
+    var(--shadow-field),
+    0 0 0 2px var(--focus);
+}
+
+.invalid {
+  box-shadow:
+    var(--shadow-field),
+    0 0 0 1px var(--danger);
+}
+
+.invalid:focus-within {
+  box-shadow:
+    var(--shadow-field),
+    0 0 0 2px var(--danger);
+}
+
+.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sm {
+  min-height: 38px;
+  padding: 0 12px;
+}
+
+.input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ivory);
+  caret-color: var(--brass);
+  font-family: var(--font-ui);
+  font-size: var(--fs-1);
+  line-height: 1.4;
+  box-shadow: none;
+}
+
+.input:focus,
+.input:focus-visible {
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.input::-webkit-search-decoration,
+.input::-webkit-search-cancel-button,
+.input::-webkit-inner-spin-button,
+.input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+
+.input::-ms-clear,
+.input::-ms-reveal {
+  display: none;
+}
+
+.input:disabled {
+  cursor: not-allowed;
+}
+
+textarea.input {
+  resize: none;
+  padding: 12px 0;
+  min-height: 96px;
+}
+
+.multiline {
+  align-items: stretch;
+}
+
+.adornment {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--text-3);
+}
+
+/* OTP */
+.otp {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 14px repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 400px;
+}
+
+.otpGap {
+  justify-self: center;
+  width: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.otpCell {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  aspect-ratio: 0.86;
+  max-height: 68px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--r-field);
+  background: var(--slate);
+  box-shadow: var(--shadow-field);
+  color: var(--ivory);
+  caret-color: transparent;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 7vw, 2.2rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition:
+    box-shadow var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+
+.otpCell:hover {
+  background: var(--slate-hi);
+}
+
+.otpCell:focus,
+.otpCell:focus-visible {
+  outline: none;
+  background: var(--slate-hi);
+  box-shadow:
+    var(--shadow-field),
+    0 0 0 2px var(--focus);
+}
+
+.otpCell::placeholder {
+  color: rgb(243 238 226 / 0.2);
+  opacity: 1;
+}
+
+.otpFilled {
+  box-shadow:
+    var(--shadow-field),
+    inset 0 -3px 0 var(--brass);
+}
+
+.otpInvalid {
+  box-shadow:
+    var(--shadow-field),
+    0 0 0 1px var(--danger);
+}
+
+.otpCell:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

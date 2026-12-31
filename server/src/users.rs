@@ -1,0 +1,153 @@
+//! `/api/me` and user search.
+
+use axum::extract::{Query, State};
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::types::Json as SqlJson;
+
+use crate::auth::AuthUser;
+use crate::db::{Avatar, Me, User, UserRow, USER_COLUMNS};
+use crate::error::{is_unique_violation, AppError, AppResult};
+use crate::AppState;
+
+pub const HATS: &[&str] = &["none", "cap", "fedora", "beanie", "crown"];
+pub const CUES: &[&str] = &["walnut", "ebony", "maple"];
+
+/// 3 to 20 characters of `[a-zA-Z0-9_]`.
+pub fn validate_username(raw: &str) -> Result<String, &'static str> {
+    let name = raw.trim();
+    if !(3..=20).contains(&name.len()) {
+        return Err("usernames are 3 to 20 characters");
+    }
+    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err("usernames can only use letters, digits and _");
+    }
+    Ok(name.to_string())
+}
+
+fn is_hex_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+}
+
+/// Checks every field against the allowed presets. The color is normalized to uppercase.
+pub fn validate_avatar(a: &Avatar) -> Result<Avatar, &'static str> {
+    if !is_hex_color(&a.color) {
+        return Err("avatar color must look like #RRGGBB");
+    }
+    if !HATS.contains(&a.hat.as_str()) {
+        return Err("unknown hat");
+    }
+    if !CUES.contains(&a.cue.as_str()) {
+        return Err("unknown cue");
+    }
+    Ok(Avatar { color: a.color.to_ascii_uppercase(), hat: a.hat.clone(), cue: a.cue.clone() })
+}
+
+/// Escapes LIKE wildcards; `_` is legal in usernames so it must be literal.
+fn like_prefix(q: &str) -> String {
+    let mut s = String::with_capacity(q.len() + 1);
+    for c in q.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            s.push('\\');
+        }
+        s.push(c);
+    }
+    s.push('%');
+    s
+}
+
+pub async fn get_me(user: AuthUser) -> Json<Me> {
+    Json(Me::from(&user.user))
+}
+
+#[derive(Deserialize)]
+pub struct PatchMe {
+    username: Option<String>,
+    avatar: Option<Avatar>,
+}
+
+pub async fn patch_me(State(state): State<AppState>, user: AuthUser, Json(body): Json<PatchMe>) -> AppResult<Json<Me>> {
+    let username = body.username.as_deref().map(validate_username).transpose().map_err(AppError::bad_request)?;
+    let avatar = body.avatar.as_ref().map(validate_avatar).transpose().map_err(AppError::bad_request)?;
+
+    let updated = sqlx::query_as::<_, UserRow>(&format!(
+        "UPDATE users AS u SET username = COALESCE($2::citext, u.username), avatar = COALESCE($3, u.avatar) \
+         WHERE u.id = $1 RETURNING {USER_COLUMNS}"
+    ))
+    .bind(user.user.id)
+    .bind(username)
+    .bind(avatar.map(SqlJson))
+    .fetch_one(&state.db)
+    .await
+    .map_err(|e| if is_unique_violation(&e) { AppError::conflict("that username is taken") } else { e.into() })?;
+    Ok(Json(Me::from(&updated)))
+}
+
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    #[serde(default)]
+    q: String,
+}
+
+pub async fn search(State(state): State<AppState>, user: AuthUser, Query(q): Query<SearchQuery>) -> AppResult<Json<Value>> {
+    let q = q.q.trim();
+    if q.is_empty() || q.len() > 20 {
+        return Ok(Json(json!({ "users": [] })));
+    }
+    let rows = sqlx::query_as::<_, UserRow>(&format!(
+        "SELECT {USER_COLUMNS} FROM users u \
+         WHERE u.username IS NOT NULL AND u.username::text ILIKE $1 ESCAPE '\\' AND u.id <> $2 \
+         ORDER BY lower(u.username::text) LIMIT 10"
+    ))
+    .bind(like_prefix(q))
+    .bind(user.user.id)
+    .fetch_all(&state.db)
+    .await?;
+    let users: Vec<User> = rows.iter().map(User::from).collect();
+    Ok(Json(json!({ "users": users })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_username_should_accept_letters_digits_underscore() {
+        assert_eq!(validate_username(" Eight_Ball9 "), Ok("Eight_Ball9".to_string()));
+    }
+
+    #[test]
+    fn validate_username_should_reject_bad_lengths() {
+        assert!(validate_username("ab").is_err() && validate_username(&"a".repeat(21)).is_err());
+    }
+
+    #[test]
+    fn validate_username_should_reject_other_characters() {
+        let bad = ["bad name", "dash-name", "dot.name", "émile", "semi;colon"];
+        assert!(bad.iter().all(|n| validate_username(n).is_err()));
+    }
+
+    #[test]
+    fn validate_avatar_should_accept_presets_and_uppercase_color() {
+        let a = Avatar { color: "#1d4e8f".into(), hat: "crown".into(), cue: "maple".into() };
+        assert_eq!(validate_avatar(&a).map(|a| a.color), Ok("#1D4E8F".to_string()));
+    }
+
+    #[test]
+    fn validate_avatar_should_reject_unknown_values() {
+        let base = Avatar::default();
+        let bad = [
+            Avatar { color: "red".into(), ..base.clone() },
+            Avatar { color: "#12345G".into(), ..base.clone() },
+            Avatar { hat: "tophat".into(), ..base.clone() },
+            Avatar { cue: "carbon".into(), ..base },
+        ];
+        assert!(bad.iter().all(|a| validate_avatar(a).is_err()));
+    }
+
+    #[test]
+    fn like_prefix_should_escape_wildcards() {
+        assert_eq!(like_prefix("a_b%"), "a\\_b\\%%");
+    }
+}

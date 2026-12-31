@@ -1,0 +1,15 @@
+{
+  "name": "pool-core",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "pool_core_bg.wasm",
+    "pool_core.js",
+    "pool_core.d.ts"
+  ],
+  "main": "pool_core.js",
+  "types": "pool_core.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
