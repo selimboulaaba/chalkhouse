@@ -7,11 +7,14 @@ import { BALL_R, BALL_Y, FRAME_STRIDE } from "../core/constants";
 import { bus } from "../core/events";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
+import { heardAt, setEar } from "../systems/ear";
 import { ballTexture } from "./textures";
 
 const SETTLE_PAUSE = 0.35;
 const DROP_TIME = 0.35;
 const DROP_DEPTH = 0.09;
+/** How fast a correction after a changed path fades out (1/s). */
+const SHIFT_FADE = 14;
 
 /** Renders the 16 balls and plays back simulation frames from the engine. */
 export function Balls() {
@@ -44,10 +47,16 @@ export function Balls() {
       m.position.set(b.pos.x, BALL_Y, b.pos.z);
       m.quaternion.set(b.q[0], b.q[1], b.q[2], b.q[3]);
       m.scale.setScalar(1);
+      rt.ballPos[i * 2] = b.pos.x;
+      rt.ballPos[i * 2 + 1] = b.pos.z;
+      rt.ballMoving[i] = 0;
+      rt.ballVel[i * 2] = rt.ballVel[i * 2 + 1] = 0;
+      rt.ballUp[i] = b.on_table ? 1 : 0;
     });
   }, [game]);
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
+    setEar(camera);
     const pb = rt.playback;
     const meshes = refs.current;
 
@@ -56,8 +65,13 @@ export function Balls() {
       meshes[0].visible = true;
       meshes[0].position.set(rt.placing.x, BALL_Y, rt.placing.z);
     }
-    if (!pb) return;
+    if (!pb) {
+      rt.ballMoving.fill(0);
+      rt.ballVel.fill(0);
+      return;
+    }
 
+    const t0 = pb.t;
     pb.t += Math.min(delta, 0.05);
     const f = pb.frames;
     const n = f.length / FRAME_STRIDE;
@@ -70,6 +84,8 @@ export function Balls() {
     const qa = new THREE.Quaternion();
     const qb = new THREE.Quaternion();
 
+    let rollSpeed = 0;
+    const fade = Math.exp(-SHIFT_FADE * delta);
     for (let b = 0; b < 16; b++) {
       const m = meshes[b];
       if (!m) continue;
@@ -80,9 +96,13 @@ export function Balls() {
       const wasOn = f[a + 6] > 0.5 || rt.ballDrop[b] >= 0;
       if (!wasOn && rt.ballDrop[b] < 0) {
         m.visible = false;
+        rt.ballUp[b] = 0;
         continue;
       }
       m.visible = true;
+      rt.ballMoving[b] = 0;
+      rt.ballVel[b * 2] = rt.ballVel[b * 2 + 1] = 0;
+      rt.ballUp[b] = rt.ballDrop[b] >= 0 ? 0 : 1;
       if (rt.ballDrop[b] >= 0) {
         // Fall into the pocket.
         rt.ballDrop[b] += delta;
@@ -91,18 +111,31 @@ export function Balls() {
         if (d >= 1) m.visible = false;
         continue;
       }
-      m.position.set(f[a] + (f[c] - f[a]) * k, BALL_Y, f[a + 1] + (f[c + 1] - f[a + 1]) * k);
+      const sx = (pb.shift[b * 2] *= fade);
+      const sz = (pb.shift[b * 2 + 1] *= fade);
+      m.position.set(f[a] + (f[c] - f[a]) * k + sx, BALL_Y, f[a + 1] + (f[c + 1] - f[a + 1]) * k + sz);
+      rt.ballPos[b * 2] = m.position.x;
+      rt.ballPos[b * 2 + 1] = m.position.z;
+      rt.ballVel[b * 2] = (f[c] - f[a]) * 60;
+      rt.ballVel[b * 2 + 1] = (f[c + 1] - f[a + 1]) * 60;
+      rollSpeed += Math.hypot(f[c] - f[a], f[c + 1] - f[a + 1]) * 60;
+      rt.ballMoving[b] = Math.abs(f[c] - f[a]) + Math.abs(f[c + 1] - f[a + 1]) > 1e-5 ? 1 : 0;
       qa.set(f[a + 2], f[a + 3], f[a + 4], f[a + 5]);
       qb.set(f[c + 2], f[c + 3], f[c + 4], f[c + 5]);
       m.quaternion.copy(qa.slerp(qb, k));
     }
 
-    // Fire sound events as playback passes them.
+    bus.emit("balls:roll", { speed: rollSpeed });
+
+    // Fire sound events as playback passes them. The offset inside the frame is kept,
+    // so clicks a few milliseconds apart stay apart.
     while (pb.nextEvent < pb.events.length && pb.events[pb.nextEvent].t <= pb.t) {
       const e = pb.events[pb.nextEvent++];
-      if (e.kind === "ball_ball") bus.emit("ball:hit", { speed: e.speed });
-      else if (e.kind === "cushion") bus.emit("ball:cushion", { speed: e.speed });
-      else bus.emit("ball:pocket", { ball: e.ball, pocket: e.pocket });
+      const b = e.kind === "ball_ball" ? e.a : e.ball;
+      const spot = heardAt(rt.ballPos[b * 2], BALL_Y, rt.ballPos[b * 2 + 1], Math.max(e.t - t0, 0));
+      if (e.kind === "ball_ball") bus.emit("ball:hit", { ...spot, speed: e.speed });
+      else if (e.kind === "cushion") bus.emit("ball:cushion", { ...spot, speed: e.speed });
+      else bus.emit("ball:pocket", { ...spot, ball: e.ball, pocket: e.pocket });
     }
 
     if (pb.t >= pb.duration + SETTLE_PAUSE) pb.onDone();

@@ -1,4 +1,4 @@
-// Chalkhouse design system. Custom components only — no UI libraries, no native form controls.
+// Chalkhouse design system (DESIGN.md). Custom components only — no UI libraries, no native form controls.
 
 export { Button, LinkButton } from './Button';
 export type { ButtonProps, LinkButtonProps, ButtonVariant, ButtonSize } from './Button';
@@ -12,8 +12,6 @@ export { Select } from './Select';
 export type { SelectProps, SelectOption } from './Select';
 export { Toggle } from './Toggle';
 export type { ToggleProps } from './Toggle';
-export { Checkbox } from './Checkbox';
-export type { CheckboxProps } from './Checkbox';
 export { Slider } from './Slider';
 export type { SliderProps } from './Slider';
 export { SegmentedControl } from './SegmentedControl';
@@ -31,18 +29,18 @@ export type { AvatarProps } from './Avatar';
 export { Badge } from './Badge';
 export type { BadgeProps, BadgeTone } from './Badge';
 export { Panel, PanelHeader } from './Panel';
-export type { PanelProps, PanelHeaderProps } from './Panel';
+export type { PanelProps, PanelHeaderProps, SurfaceTone } from './Panel';
 export { Spinner } from './Spinner';
 export type { SpinnerProps } from './Spinner';
 export { Menu } from './Menu';
 export type { MenuProps, MenuEntry } from './Menu';
 export { ColorSwatchPicker } from './ColorSwatchPicker';
 export type { ColorSwatchPickerProps, Swatch } from './ColorSwatchPicker';
-export { ScrollArea } from './ScrollArea';
-export type { ScrollAreaProps } from './ScrollArea';
+export { ItemIcon, ChipIcon, CueArt, ClothArt } from './itemIcons';
 export { Kbd } from './Kbd';
+export { BallFace, RackArt, BALL_FLAT } from './Ball';
 export { Logo } from './Logo';
 export type { LogoProps } from './Logo';
-export { AVATAR_COLORS, readableOn, luminance } from './color';
+export { AVATAR_COLORS } from './color';
 export { cx } from './cx';
 export * from './icons';

@@ -7,12 +7,11 @@ use serde_json::{json, Value};
 use sqlx::types::Json as SqlJson;
 
 use crate::auth::AuthUser;
+use crate::catalog::{CosmeticKind, CATALOG};
 use crate::db::{Avatar, Me, User, UserRow, USER_COLUMNS};
+use crate::economy::require_owned;
 use crate::error::{is_unique_violation, AppError, AppResult};
 use crate::AppState;
-
-pub const HATS: &[&str] = &["none", "cap", "fedora", "beanie", "crown"];
-pub const CUES: &[&str] = &["walnut", "ebony", "maple"];
 
 /// 3 to 20 characters of `[a-zA-Z0-9_]`.
 pub fn validate_username(raw: &str) -> Result<String, &'static str> {
@@ -30,18 +29,30 @@ fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
 }
 
-/// Checks every field against the allowed presets. The color is normalized to uppercase.
+/// Empty (the default model) or 1 to 24 characters of `[a-z0-9-]`. The models live in the
+/// web app, so the id isn't checked against a list.
+fn is_character_id(s: &str) -> bool {
+    s.len() <= 24 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Checks every field against the catalog, not whether the player owns it. The color is normalized to uppercase.
 pub fn validate_avatar(a: &Avatar) -> Result<Avatar, &'static str> {
     if !is_hex_color(&a.color) {
         return Err("avatar color must look like #RRGGBB");
     }
-    if !HATS.contains(&a.hat.as_str()) {
+    if CATALOG.cosmetic(CosmeticKind::Hat, &a.hat).is_none() {
         return Err("unknown hat");
     }
-    if !CUES.contains(&a.cue.as_str()) {
+    if CATALOG.cosmetic(CosmeticKind::Cue, &a.cue).is_none() {
         return Err("unknown cue");
     }
-    Ok(Avatar { color: a.color.to_ascii_uppercase(), hat: a.hat.clone(), cue: a.cue.clone() })
+    if CATALOG.cosmetic(CosmeticKind::Cloth, &a.cloth).is_none() {
+        return Err("unknown cloth");
+    }
+    if !is_character_id(&a.character) {
+        return Err("unknown character");
+    }
+    Ok(Avatar { color: a.color.to_ascii_uppercase(), ..a.clone() })
 }
 
 /// Escapes LIKE wildcards; `_` is legal in usernames so it must be literal.
@@ -70,6 +81,9 @@ pub struct PatchMe {
 pub async fn patch_me(State(state): State<AppState>, user: AuthUser, Json(body): Json<PatchMe>) -> AppResult<Json<Me>> {
     let username = body.username.as_deref().map(validate_username).transpose().map_err(AppError::bad_request)?;
     let avatar = body.avatar.as_ref().map(validate_avatar).transpose().map_err(AppError::bad_request)?;
+    if let Some(a) = &avatar {
+        require_owned(&state.db, user.user.id, a).await?;
+    }
 
     let updated = sqlx::query_as::<_, UserRow>(&format!(
         "UPDATE users AS u SET username = COALESCE($2::citext, u.username), avatar = COALESCE($3, u.avatar) \
@@ -130,7 +144,7 @@ mod tests {
 
     #[test]
     fn validate_avatar_should_accept_presets_and_uppercase_color() {
-        let a = Avatar { color: "#1d4e8f".into(), hat: "crown".into(), cue: "maple".into() };
+        let a = Avatar { color: "#1d4e8f".into(), hat: "crown".into(), cue: "maple".into(), cloth: "green".into(), ..Avatar::default() };
         assert_eq!(validate_avatar(&a).map(|a| a.color), Ok("#1D4E8F".to_string()));
     }
 
@@ -140,10 +154,28 @@ mod tests {
         let bad = [
             Avatar { color: "red".into(), ..base.clone() },
             Avatar { color: "#12345G".into(), ..base.clone() },
-            Avatar { hat: "tophat".into(), ..base.clone() },
-            Avatar { cue: "carbon".into(), ..base },
+            Avatar { hat: "sombrero".into(), ..base.clone() },
+            Avatar { cue: "broom".into(), ..base.clone() },
+            // A cue, not a hat.
+            Avatar { hat: "carbon".into(), ..base.clone() },
+            Avatar { cloth: "plaid".into(), ..base },
         ];
         assert!(bad.iter().all(|a| validate_avatar(a).is_err()));
+    }
+
+    #[test]
+    fn validate_avatar_should_keep_a_valid_character() {
+        let ok = ["", "robot-2", &"a".repeat(24)];
+        for c in ok {
+            let a = Avatar { character: c.into(), ..Avatar::default() };
+            assert_eq!(validate_avatar(&a).map(|a| a.character), Ok(c.to_string()));
+        }
+    }
+
+    #[test]
+    fn validate_avatar_should_reject_bad_characters() {
+        let bad = ["Robot", "a b", "../x", "é", "a_b", &"a".repeat(25)];
+        assert!(bad.iter().all(|c| validate_avatar(&Avatar { character: c.to_string(), ..Avatar::default() }).is_err()));
     }
 
     #[test]

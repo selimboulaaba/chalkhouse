@@ -176,7 +176,7 @@ function ToastItem({ toast: t, onDismiss }: { toast: ToastRecord; onDismiss: () 
 
   return (
     <li
-      className={cx(styles.toast, styles[tone])}
+      className={cx(styles.toast, 'on-card', styles[tone])}
       role={tone === 'error' ? 'alert' : 'status'}
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}

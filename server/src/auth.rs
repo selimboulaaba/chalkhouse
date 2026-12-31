@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use sqlx::types::Json as SqlJson;
 use uuid::Uuid;
 
+use crate::catalog::CATALOG;
 use crate::db::{Avatar, Me, UserRow, USER_COLUMNS};
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -253,12 +254,13 @@ pub async fn verify(State(state): State<AppState>, Json(body): Json<VerifyBody>)
     sqlx::query("DELETE FROM login_codes WHERE email = $1::citext").bind(&email).execute(&mut *tx).await?;
     // The no-op update makes RETURNING give back the existing row on conflict.
     let user = sqlx::query_as::<_, UserRow>(&format!(
-        "INSERT INTO users AS u (id, email, username, avatar) VALUES ($1, $2::citext, NULL, $3) \
+        "INSERT INTO users AS u (id, email, username, avatar, chips) VALUES ($1, $2::citext, NULL, $3, $4) \
          ON CONFLICT (email) DO UPDATE SET email = u.email RETURNING {USER_COLUMNS}"
     ))
     .bind(Uuid::new_v4())
     .bind(&email)
     .bind(SqlJson(Avatar::default()))
+    .bind(CATALOG.starting_chips)
     .fetch_one(&mut *tx)
     .await?;
 

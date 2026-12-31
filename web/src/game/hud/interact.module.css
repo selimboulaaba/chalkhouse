@@ -1,0 +1,70 @@
+/* Room prompts: first in the bottom-center column, above the hotbar and the game prompt. */
+.stack {
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+  font-family: var(--font-ui);
+  color: var(--text);
+}
+
+.prompt {
+  margin-top: var(--s-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 22px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.divider {
+  width: 2px;
+  height: 16px;
+  background: var(--line-strong);
+}
+
+.score {
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.meter {
+  width: 120px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--line-strong);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  background: var(--paper);
+  transform-origin: left;
+}
+
+.toast {
+  padding: 10px 22px;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+  animation: rise 180ms ease-out;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

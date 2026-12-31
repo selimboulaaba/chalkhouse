@@ -1,0 +1,53 @@
+{
+  "loadout_slots": 4,
+  "max_owned": 20,
+  "starting_chips": 200,
+  "items": [
+    {"id": "tv", "name": "Old TV", "price": 0, "level": 1, "per_rack": 1, "group": "attack", "use": "room", "free": true, "desc": "Pick it up from the stand and throw it on the table. Balls go everywhere."},
+    {"id": "spit", "name": "Spit", "price": 0, "level": 1, "per_rack": 2, "group": "attack", "use": "throw", "free": true, "desc": "A small wet patch that bends the path of any ball crossing it. Lasts 3 shots."},
+    {"id": "gum", "name": "Chewing gum", "price": 30, "level": 1, "per_rack": 1, "group": "attack", "use": "throw", "free": false, "desc": "A sticky spot. Slow balls stop dead on it. Lasts 3 shots."},
+    {"id": "chicken", "name": "Rubber chicken", "price": 40, "level": 1, "per_rack": 1, "group": "attack", "use": "throw", "free": false, "desc": "Bounces off the cloth and nudges the balls around it."},
+    {"id": "beer", "name": "Spilled beer", "price": 45, "level": 2, "per_rack": 1, "group": "attack", "use": "throw", "free": false, "desc": "A wide puddle that slows down every ball. Lasts 3 shots."},
+    {"id": "soap", "name": "Dish soap", "price": 50, "level": 2, "per_rack": 1, "group": "attack", "use": "throw", "free": false, "desc": "A slick patch. Balls come out faster than they went in. Lasts 3 shots."},
+    {"id": "airhorn", "name": "Air horn", "price": 50, "level": 2, "per_rack": 1, "group": "attack", "use": "instant", "free": false, "desc": "Their hands shake for their next shot."},
+    {"id": "smoke", "name": "Smoke bomb", "price": 60, "level": 3, "per_rack": 1, "group": "attack", "use": "throw", "free": false, "desc": "Hides part of the table until they shoot."},
+    {"id": "flash", "name": "Camera flash", "price": 60, "level": 3, "per_rack": 1, "group": "attack", "use": "instant", "free": false, "desc": "Blinds them for a moment and hides their aim line for the next shot."},
+    {"id": "blackout", "name": "Blackout", "price": 70, "level": 4, "per_rack": 1, "group": "attack", "use": "instant", "free": false, "desc": "Cuts the table lamp until they shoot."},
+    {"id": "butter", "name": "Butter", "price": 80, "level": 4, "per_rack": 1, "group": "attack", "use": "instant", "free": false, "desc": "Greases their cue: no spin, and the next shot slides off line."},
+    {"id": "magnet", "name": "Magnet", "price": 90, "level": 5, "per_rack": 1, "group": "attack", "use": "throw", "free": false, "desc": "Stuck under the slate. Pulls in balls that roll past. Lasts 2 shots."},
+    {"id": "towel", "name": "Bar towel", "price": 25, "level": 1, "per_rack": 2, "group": "defense", "use": "throw", "free": false, "desc": "Wipes one mess off the cloth."},
+    {"id": "bouncer", "name": "Bouncer", "price": 90, "level": 3, "per_rack": 1, "group": "defense", "use": "instant", "free": false, "desc": "Stops the next sabotage against you."}
+  ],
+  "hats": [
+    {"id": "none", "name": "No hat", "price": 0, "level": 1},
+    {"id": "cap", "name": "Cap", "price": 0, "level": 1},
+    {"id": "fedora", "name": "Fedora", "price": 0, "level": 1},
+    {"id": "beanie", "name": "Beanie", "price": 0, "level": 1},
+    {"id": "crown", "name": "Crown", "price": 0, "level": 1},
+    {"id": "party", "name": "Party hat", "price": 250, "level": 2},
+    {"id": "cowboy", "name": "Cowboy hat", "price": 400, "level": 3},
+    {"id": "propeller", "name": "Propeller cap", "price": 500, "level": 4},
+    {"id": "tophat", "name": "Top hat", "price": 700, "level": 5},
+    {"id": "viking", "name": "Viking helmet", "price": 900, "level": 7},
+    {"id": "halo", "name": "Halo", "price": 1500, "level": 10}
+  ],
+  "cues": [
+    {"id": "walnut", "name": "Walnut", "price": 0, "level": 1},
+    {"id": "ebony", "name": "Ebony", "price": 0, "level": 1},
+    {"id": "maple", "name": "Maple", "price": 0, "level": 1},
+    {"id": "bamboo", "name": "Bamboo", "price": 300, "level": 2},
+    {"id": "cherry", "name": "Cherry red", "price": 350, "level": 2},
+    {"id": "carbon", "name": "Carbon fiber", "price": 600, "level": 4},
+    {"id": "ice", "name": "Ice", "price": 900, "level": 6},
+    {"id": "neon", "name": "Neon", "price": 1200, "level": 8},
+    {"id": "gold", "name": "Solid gold", "price": 2500, "level": 12}
+  ],
+  "cloths": [
+    {"id": "blue", "name": "Tournament blue", "price": 0, "level": 1, "color": "#1D4E8F"},
+    {"id": "green", "name": "Classic green", "price": 200, "level": 1, "color": "#1F6B45"},
+    {"id": "burgundy", "name": "Burgundy", "price": 300, "level": 3, "color": "#6E1F2E"},
+    {"id": "charcoal", "name": "Charcoal", "price": 400, "level": 4, "color": "#34373D"},
+    {"id": "purple", "name": "Royal purple", "price": 500, "level": 6, "color": "#4B2E83"},
+    {"id": "gold", "name": "Old gold", "price": 800, "level": 9, "color": "#9A7628"}
+  ]
+}

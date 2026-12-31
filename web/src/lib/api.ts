@@ -1,6 +1,7 @@
 // Typed REST client for the Chalkhouse server (PLAN.md §6).
 // Base is '' because next.config.ts rewrites /api/* to the Rust server.
 
+import type { CosmeticKind, Profile, RewardGrant, SabotageId } from './economy';
 import type {
   Avatar,
   CreateMatchResponse,
@@ -107,12 +108,24 @@ export const api = {
     ),
   },
   matches: {
-    create: () => request<CreateMatchResponse>('POST', '/api/matches'),
+    /** `sabotage: false` opens a clean game. Defaults to on. */
+    create: (opts: { sabotage?: boolean } = {}) => request<CreateMatchResponse>('POST', '/api/matches', opts),
     join: (code: string) => request<JoinMatchResponse>('POST', `/api/matches/join/${enc(code)}`),
     history: () =>
       request<MatchSummary[] | { matches: MatchSummary[] }>('GET', '/api/matches/history').then((r) =>
         Array.isArray(r) ? r : r?.matches ?? [],
       ),
+  },
+  profile: {
+    get: () => request<Profile>('GET', '/api/profile'),
+    loadout: (loadout: SabotageId[]) => request<Profile>('POST', '/api/profile/loadout', { loadout }),
+    consume: (item: SabotageId) => request<Profile>('POST', '/api/profile/consume', { item }),
+  },
+  shop: {
+    buy: (kind: 'item' | CosmeticKind, id: string, qty = 1) => request<Profile>('POST', '/api/shop/buy', { kind, id, qty }),
+  },
+  rewards: {
+    solo: (level: 'easy' | 'medium' | 'hard', game: unknown) => request<RewardGrant>('POST', '/api/rewards/solo', { level, game }),
   },
   invites: {
     list: () =>

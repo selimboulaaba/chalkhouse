@@ -2,26 +2,23 @@ import type { ElementType, HTMLAttributes, ReactNode } from 'react';
 import styles from './Overlay.module.css';
 import { cx } from './cx';
 
+export type SurfaceTone = 'card' | 'feature' | 'red' | 'page';
+
 export interface PanelProps extends HTMLAttributes<HTMLElement> {
   as?: ElementType;
-  /** walnut (default) = wood surface; cloth = table felt; ink = quiet recessed surface. */
-  tone?: 'walnut' | 'cloth' | 'ink';
-  /** The inset brass hairline. On by default for walnut. */
-  rail?: boolean;
+  /** The field color. It also sets the text, button and field colors of everything inside. */
+  tone?: SurfaceTone;
   padding?: 'none' | 'sm' | 'md' | 'lg';
   children?: ReactNode;
 }
 
-/** Surface with a 14px radius and an inset brass rail. */
-export function Panel({ as: Tag = 'section', tone = 'walnut', rail, padding = 'md', className, children, ...rest }: PanelProps) {
-  const showRail = rail ?? tone === 'walnut';
+/** A flat field of color with large round corners. */
+export function Panel({ as: Tag = 'section', tone = 'card', padding = 'md', className, children, ...rest }: PanelProps) {
   return (
     <Tag
       className={cx(
         styles.panel,
-        tone === 'cloth' && styles.panelCloth,
-        tone === 'ink' && styles.panelInk,
-        showRail && styles.panelRail,
+        `on-${tone}`,
         padding === 'none' && styles.pad0,
         padding === 'sm' && styles.padSm,
         padding === 'md' && styles.padMd,

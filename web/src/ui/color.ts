@@ -19,13 +19,15 @@ export function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** Ivory or felt-ink, whichever reads better on `hex`. */
+/** Cue white or pine, whichever reads better on `hex`. */
 export function readableOn(hex: string): string {
-  return luminance(hex) > 0.36 ? '#071A33' : '#F3EEE2';
+  return luminance(hex) > 0.36 ? '#141416' : '#F5F5F6';
 }
 
 /** The ball-set colors offered for avatars. */
 export const AVATAR_COLORS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '#FF5A43', label: 'House red' },
+  { value: '#FF9CC2', label: 'Pink' },
   { value: '#E2B33C', label: 'Yellow (1 ball)' },
   { value: '#1D4E8F', label: 'Blue (2 ball)' },
   { value: '#B8322B', label: 'Red (3 ball)' },

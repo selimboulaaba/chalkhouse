@@ -28,34 +28,67 @@ export const WALK = {
   reach: 0.75,
 };
 
+/** First person is the only view: these describe your head and neck. */
 export const CAMERA = {
-  followDistance: 3.1,
-  followHeight: 1.55,
-  minPitch: -0.15,
-  maxPitch: 1.1,
+  /** Highest you can look down and up while standing (radians, positive = down). */
+  minPitch: -1.2,
+  maxPitch: 1.25,
   lookSensitivity: 0.0026,
-  aimDistance: 0.95,
-  aimHeight: 0.24,
+  /** Eyes behind the cue ball at the table, and how close or far the wheel can bring them. */
+  aimDistance: 0.86,
+  aimMinDistance: 0.6,
+  aimMaxDistance: 1.2,
+  aimHeight: 0.1,
+  /** Eyes at least this far above the cue. */
+  aimClearance: 0.2,
   aimMinPitch: 0.08,
-  aimMaxPitch: 1.25,
-  fov: 55,
-  blend: 6,
+  aimMaxPitch: 0.85,
 };
 
 export const AIM = {
+  /** Radians per pixel at aim sensitivity 1 (scaled by the player's settings). */
   sensitivity: 0.0011,
-  fineSensitivity: 0.00022,
-  /** Mouse travel (px) to pull the cue back to full power. */
-  pullForFullPower: 260,
   maxPullback: 0.32,
   spinStep: 0.12,
+  /** Hit point travel per pixel with the move-tip key held (1 = center to the miscue limit). */
+  tipSensitivity: 0.008,
 };
 
 export const SHOT = {
   strikeTime: 0.11,
-  watchDelay: 0.55,
+  /** Staying down on the shot after contact, before standing up (seconds). */
+  followThrough: 0.55,
   bot: { walkTime: 1.4, aimTime: 1.1, thinkMin: 0.6 },
+  /** Slower with sabotage on (about 5 s in all), so there is time to pull something. */
+  botSabotage: { walkTime: 1.6, aimTime: 1.5, thinkMin: 1.9 },
 };
+
+export const ITEM = {
+  /** Seconds a thrown item is in the air. The server adds the same to its shot lock. */
+  flightTime: 0.55,
+  /** Peak of the arc above the straight line, meters, and the flatter ones. */
+  arc: 0.45,
+  arcs: { spit: 0.2, soap: 0.12, beer: 0.22, tv: 0.4 } as Partial<Record<string, number>>,
+  /** Throws this far onto the rails still land on the cloth. */
+  railSlack: 0.12,
+  /** Air horn: largest wobble of the cue (radians). */
+  tremor: 0.02,
+  /** The bot waits this long (seconds) into your turn before it tries something. */
+  botDelay: { min: 2, max: 6 },
+};
+
+/** Thrown things against rolling balls. The limits mirror crates/pool-core/src/consts.rs. */
+export const KNOCK = {
+  stepsPerSecond: 1200,
+  perShot: 8,
+  maxSpeed: 3,
+  /** Changes smaller than this (m/s) aren't worth running the shot again. */
+  minSpeed: 0.06,
+  ballMass: 0.17,
+};
+
+/** Share of the full rack reward paid by each bot level (percent). */
+export const BOT_REWARD = { easy: 30, medium: 50, hard: 75 };
 
 export const BALL_COLORS: Record<number, string> = {
   0: "#F3EEE2",

@@ -208,7 +208,7 @@ export function Select<V extends string = string>({
             aria-labelledby={label ? `${id}-label` : undefined}
             aria-label={!label ? ariaLabel : undefined}
             aria-activedescendant={active >= 0 ? `${id}-opt-${active}` : undefined}
-            className={cx(styles.pop, !pos.ready && styles.pending)}
+            className={cx(styles.pop, 'on-card', !pos.ready && styles.pending)}
             data-side={pos.side}
             style={{ top: pos.top, left: pos.left, minWidth: pos.minWidth }}
             onKeyDown={onListKey}

@@ -7,7 +7,6 @@
 //   const off = realtime.on('room_state', (m) => ...);
 //   realtime.send({ t: 'join_room', match_id });
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { ClientMessage, ServerMessage, ServerMessageOf, ServerMessageType } from './types';
 
 export type RealtimeStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed';
@@ -18,8 +17,13 @@ type StatusHandler = (status: RealtimeStatus) => void;
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:8080/ws';
 
-/** Messages that are stale by the time a reconnect happens; dropped instead of queued. */
-const VOLATILE: ReadonlySet<ClientMessage['t']> = new Set(['avatar', 'aim', 'ping']);
+/**
+ * Dropped instead of queued while disconnected. Moves would be played long after the player
+ * aimed them; joining is redone from `room` on every open, and a closed socket has already left.
+ */
+const VOLATILE: ReadonlySet<ClientMessage['t']> = new Set([
+  'avatar', 'aim', 'use_item', 'shoot', 'place_cue', 'join_room', 'leave_room', 'ping',
+]);
 
 const BACKOFF_MIN_MS = 500;
 const BACKOFF_MAX_MS = 15_000;
@@ -108,10 +112,7 @@ class RealtimeClient {
       if (this.room) this.rawSend({ t: 'join_room', match_id: this.room });
       const pending = this.queue;
       this.queue = [];
-      for (const m of pending) {
-        if (m.t === 'join_room' && m.match_id === this.room) continue;
-        this.rawSend(m);
-      }
+      for (const m of pending) this.rawSend(m);
       this.startPing();
     };
 
@@ -155,7 +156,7 @@ class RealtimeClient {
     this.setStatus('closed');
   }
 
-  /** Send a typed message. Queued while disconnected unless it is volatile (avatar/aim/ping). */
+  /** Send a typed message. Queued while disconnected unless it is VOLATILE. */
   send(msg: ClientMessage): void {
     if (msg.t === 'join_room') this.room = msg.match_id;
     if (msg.t === 'leave_room') this.room = null;
@@ -259,23 +260,5 @@ export const realtime = new RealtimeClient();
 /** Shorthands bound to the singleton. */
 export const send = (msg: ClientMessage) => realtime.send(msg);
 export const on = <T extends ServerMessageType>(type: T, handler: Handler<T>) => realtime.on(type, handler);
-
-/** React: current connection status. */
-export function useRealtimeStatus(): RealtimeStatus {
-  return useSyncExternalStore(
-    (cb) => realtime.onStatus(cb),
-    () => realtime.status,
-    () => 'idle',
-  );
-}
-
-/** React: subscribe to a server message type for the component's lifetime. */
-export function useRealtimeEvent<T extends ServerMessageType>(type: T, handler: Handler<T>): void {
-  const ref = useRef(handler);
-  useEffect(() => {
-    ref.current = handler;
-  });
-  useEffect(() => realtime.on(type, (m) => ref.current(m)), [type]);
-}
 
 export type { ClientMessage, ServerMessage, ServerMessageOf, ServerMessageType };

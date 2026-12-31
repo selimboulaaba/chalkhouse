@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
+import { guestAvatar } from "@/lib/profile";
 import { useSession } from "@/lib/session";
 import { director } from "@/game/core/director";
 import type { BotLevel } from "@/game/core/pool";
@@ -17,6 +18,7 @@ export function SoloGame() {
   const loading = useSession((s) => s.loading);
   const mode = params.get("mode") === "practice" ? "practice" : "bot";
   const levelParam = params.get("level") as BotLevel | null;
+  const sabotage = params.get("sabotage") !== "0";
   const level = levelParam && LEVELS.includes(levelParam) ? levelParam : "medium";
 
   useEffect(() => {
@@ -24,14 +26,14 @@ export function SoloGame() {
     const me = {
       userId: user?.id,
       name: user?.username ?? "You",
-      avatar: user?.avatar ?? { color: "#C9A04E", hat: "none", cue: "walnut" },
+      avatar: user?.avatar ?? guestAvatar.get(),
     };
-    director.startSolo(mode, level, me).catch((e: unknown) => {
+    director.startSolo(mode, level, me, sabotage).catch((e: unknown) => {
       useGame.setState({ error: e instanceof Error ? `The game engine failed to load: ${e.message}` : "The game engine failed to load" });
     });
     return () => director.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, level, loading, user?.id]);
+  }, [mode, level, sabotage, loading, user?.id]);
 
   return <GameScreen />;
 }

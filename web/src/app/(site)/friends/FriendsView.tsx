@@ -47,7 +47,7 @@ function FriendsContent({ me }: { me: User }) {
       </div>
       <div className={styles.layout}>
         <AddFriend me={me} friends={data} onSent={() => void reload()} />
-        <Panel className={styles.listPanel}>
+        <Panel padding="lg" className={styles.listPanel}>
           {loading && !data ? (
             <div className={styles.loading}>
               <Spinner size={24} label="Loading friends" />
@@ -153,7 +153,7 @@ function AddFriend({ me, friends, onSent }: { me: User; friends: FriendsResponse
   };
 
   return (
-    <Panel className={styles.addPanel} aria-labelledby="add-title">
+    <Panel tone="feature" padding="lg" className={styles.addPanel} aria-labelledby="add-title">
       <h2 id="add-title" className={styles.addTitle}>
         Add a friend
       </h2>
@@ -183,7 +183,7 @@ function AddFriend({ me, friends, onSent }: { me: User; friends: FriendsResponse
               const rel = relation(u);
               return (
                 <li key={u.id} className={site.row}>
-                  <Avatar avatar={u.avatar} name={u.username} size={36} decorative />
+                  <Avatar avatar={u.avatar} name={u.username} size={48} decorative />
                   <div className={site.rowMain}>
                     <span className={site.rowTitle}>{displayName(u)}</span>
                     {rel ? (
@@ -262,7 +262,7 @@ function FriendList({ friends, onChanged }: { friends: Friend[]; onChanged: () =
       <ul className={site.list}>
         {sorted.map((f) => (
           <li key={f.user.id} className={site.row}>
-            <Avatar avatar={f.user.avatar} name={f.user.username} size={40} online={f.online} decorative />
+            <Avatar avatar={f.user.avatar} name={f.user.username} size={52} online={f.online} decorative />
             <div className={site.rowMain}>
               <span className={site.rowTitle}>{displayName(f.user)}</span>
               <span className={site.rowMeta}>{f.online ? 'Online' : 'Offline'}</span>
@@ -359,7 +359,7 @@ function Requests({
           <ul className={site.list}>
             {incoming.map((r) => (
               <li key={r.user.id} className={site.row}>
-                <Avatar avatar={r.user.avatar} name={r.user.username} size={40} decorative />
+                <Avatar avatar={r.user.avatar} name={r.user.username} size={52} decorative />
                 <div className={site.rowMain}>
                   <span className={site.rowTitle}>{displayName(r.user)}</span>
                   <span className={site.rowMeta}>Wants to be your friend</span>
@@ -400,7 +400,7 @@ function Requests({
           <ul className={site.list}>
             {outgoing.map((r) => (
               <li key={r.user.id} className={site.row}>
-                <Avatar avatar={r.user.avatar} name={r.user.username} size={40} decorative />
+                <Avatar avatar={r.user.avatar} name={r.user.username} size={52} decorative />
                 <div className={site.rowMain}>
                   <span className={site.rowTitle}>{displayName(r.user)}</span>
                   <span className={site.rowMeta}>Request sent</span>

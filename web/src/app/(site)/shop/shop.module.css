@@ -1,0 +1,459 @@
+/* ---------- What you have ---------- */
+.intro {
+  max-width: 34rem;
+}
+
+.purse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px 40px;
+}
+
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--font-display);
+  font-size: var(--fs-5);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.chipsUnit {
+  font-family: var(--font-ui);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.meter {
+  width: 300px;
+  max-width: 100%;
+}
+
+.guest {
+  margin-bottom: 20px;
+  max-width: 72ch;
+  color: var(--text-2);
+}
+
+/* ---------- Pockets: a strip of cloth with four holes ---------- */
+.pockets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 0.8fr);
+  align-items: center;
+  gap: 28px clamp(24px, 4vw, 56px);
+  margin-bottom: 16px;
+  padding: clamp(24px, 3.4vw, 40px);
+  border-radius: var(--r-panel);
+}
+
+.pocketsTitle {
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+}
+
+.pocketsText {
+  margin-top: 12px;
+  max-width: 32ch;
+  color: var(--text-2);
+}
+
+.holes {
+  display: grid;
+  grid-template-columns: repeat(4, 104px);
+  gap: 14px;
+}
+
+.holes[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+.holeCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-00);
+  text-align: center;
+}
+
+.hole {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100px;
+  height: 100px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  cursor: pointer;
+  transition: transform var(--dur-3) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+
+.hole:hover,
+.hole[aria-expanded="true"] {
+  background: var(--ink-2);
+  transform: scale(1.05);
+}
+
+.holeOut svg {
+  opacity: 0.35;
+}
+
+.plus {
+  width: 24px;
+  height: 24px;
+  background:
+    linear-gradient(var(--red), var(--red)) center / 100% 3px no-repeat,
+    linear-gradient(var(--red), var(--red)) center / 3px 100% no-repeat;
+}
+
+.count {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--fs-0);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.holeName {
+  max-width: 100%;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.holeEmpty {
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.alwaysBox {
+  justify-self: end;
+}
+
+.alwaysTitle {
+  margin-bottom: 10px;
+  font-size: var(--fs-0);
+  color: var(--text-2);
+}
+
+.alwaysList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: var(--fs-0);
+  font-weight: 700;
+}
+
+.alwaysList li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------- Goods: each one sits on a ball ---------- */
+.note {
+  max-width: 72ch;
+  color: var(--text-2);
+}
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 44px 28px;
+  margin-top: 28px;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 160px;
+  height: 160px;
+  margin-bottom: 18px;
+  border-radius: 50%;
+  background: var(--disc);
+}
+
+.art {
+  position: relative;
+  line-height: 0;
+  transition: transform var(--dur-3) var(--ease-out);
+}
+
+.cell:hover .art {
+  transform: rotate(-7deg) scale(1.08);
+}
+
+.clothArt {
+  width: 128px;
+  height: auto;
+}
+
+.corner {
+  position: absolute;
+  top: 4px;
+  left: 118px;
+}
+
+.locked .stage {
+  background: var(--well);
+}
+
+.locked .art {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.nameRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.name {
+  font-size: var(--fs-2);
+}
+
+.price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.desc {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-0);
+  line-height: 1.45;
+}
+
+.facts {
+  display: grid;
+  gap: 2px;
+  margin: auto 0 0;
+  padding-top: 12px;
+  font-size: var(--fs-00);
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: 66px 1fr;
+}
+
+.facts dt {
+  color: var(--text-3);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  margin-top: 16px;
+}
+
+.buy {
+  min-width: 88px;
+}
+
+.unlock,
+.always {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-0);
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.always {
+  color: var(--online);
+}
+
+/* Always takes a line, so nothing jumps when it speaks. */
+.status {
+  min-height: calc(1.4em + 6px);
+  padding-top: 6px;
+  font-size: var(--fs-00);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* Cues lie across a capsule instead of a ball. */
+.rack {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+}
+
+.rack .stage {
+  width: 100%;
+  height: 76px;
+  padding: 0 28px;
+  border-radius: var(--r-pill);
+}
+
+.rack .art,
+.cueArt {
+  width: 100%;
+  height: auto;
+}
+
+.rack .cell:hover .art {
+  transform: translateX(-10px);
+}
+
+.rack .corner {
+  top: -10px;
+  left: auto;
+  right: 16px;
+}
+
+/* ---------- Loading and errors ---------- */
+.skeletonTall {
+  height: 210px;
+  margin-bottom: 16px;
+  border-radius: var(--r-panel);
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.character {
+  margin-block-end: 36px;
+}
+
+@media (max-width: 1240px) {
+  .pockets {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .alwaysBox {
+    grid-column: 1 / -1;
+    justify-self: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+  }
+
+  .alwaysTitle {
+    margin: 0;
+  }
+
+  .alwaysList {
+    flex-flow: row wrap;
+    gap: 8px 24px;
+  }
+}
+
+@media (max-width: 860px) {
+  .pockets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pocketsText {
+    max-width: 60ch;
+  }
+}
+
+@media (max-width: 620px) {
+  .holes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .hole {
+    width: 100%;
+    max-width: 90px;
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .hole svg {
+    width: 42px;
+    height: 42px;
+  }
+
+  .count {
+    min-width: 28px;
+    height: 28px;
+  }
+
+  /* No keyboard on a phone. */
+  .pockets kbd {
+    display: none;
+  }
+
+  .shelf {
+    gap: 32px;
+  }
+
+  .shelf:not(.rack) .cell {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    align-items: start;
+    gap: 18px;
+  }
+
+  .shelf:not(.rack) .stage {
+    width: 92px;
+    height: 92px;
+    margin: 0;
+  }
+
+  .shelf:not(.rack) .art svg {
+    width: 62px;
+    height: auto;
+  }
+
+  .shelf:not(.rack) .corner {
+    top: 98px;
+    left: 0;
+    right: 0;
+    text-align: center;
+  }
+}

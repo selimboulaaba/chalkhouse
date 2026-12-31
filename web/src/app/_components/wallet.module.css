@@ -1,0 +1,121 @@
+.wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 46px;
+  padding: 0 7px 0 14px;
+  border-radius: var(--r-pill);
+  color: var(--text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+
+.wallet:hover,
+.active {
+  background: var(--hover);
+}
+
+/* Holds its place while the profile loads. */
+.chips {
+  min-width: 3ch;
+}
+
+.ball {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mark);
+  color: var(--on-solid);
+  font-family: var(--font-display);
+  line-height: 1;
+}
+
+/* Stacked in the rail. */
+:global([data-rail]) .wallet {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 84px;
+  height: auto;
+  padding: 10px 0;
+  border-radius: 20px;
+  font-size: var(--fs-0);
+}
+
+:global([data-rail]) .chips {
+  text-align: center;
+}
+
+:global([data-rail]) .ball {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  :global([data-rail]) .wallet {
+    flex-direction: row;
+    gap: 7px;
+    width: auto;
+    height: 44px;
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .wallet .ball {
+    display: none;
+  }
+
+  .wallet {
+    padding-right: 12px;
+  }
+}
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.meterBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.meterText {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.meterLevel {
+  font-weight: 700;
+}
+
+.meterXp {
+  font-size: var(--fs-00);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--well);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  min-width: 12px;
+  border-radius: inherit;
+  background: var(--mark);
+  transition: width var(--dur-3) var(--ease-out);
+}

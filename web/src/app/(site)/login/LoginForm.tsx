@@ -99,9 +99,11 @@ export function LoginForm() {
   };
 
   return (
-    <main className={styles.wrap}>
+    <main className={styles.split} data-ground="red">
+      <div className={styles.art} aria-hidden="true">
+        <Logo variant="mark" height={760} className={styles.door} />
+      </div>
       <Panel padding="lg" className={styles.card}>
-        <Logo variant="mark" height={40} className={styles.mark} />
         {step === 'email' ? (
           <>
             <div>

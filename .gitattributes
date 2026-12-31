@@ -1,0 +1,2 @@
+# sqlx checksums the exact bytes of applied migrations, so Windows checkouts must keep LF.
+server/migrations/*.sql text eol=lf

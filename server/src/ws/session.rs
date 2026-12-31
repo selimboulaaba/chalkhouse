@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use futures_util::{SinkExt, StreamExt};
-use pool_core::{Game, ShotOutcome, SimResult, V2};
+use pool_core::economy::rewards;
+use pool_core::{Game, Item, ItemUse, Knock, ShotOutcome, SimResult, V2};
 use rand::Rng;
 use sqlx::types::Json as SqlJson;
 use tokio::sync::mpsc;
@@ -13,9 +14,9 @@ use uuid::Uuid;
 
 use super::hub::{encode, push, RoomHandle, Tx};
 use super::protocol::{ClientMsg, ServerMsg};
-use super::room::{animation_block, sanitize_shot, Conn, MatchStatus, Room, RoomError, Seat};
+use super::room::{animation_block, item_block, sanitize_shot, Conn, Forfeit, MatchStatus, Rolling, Room, RoomError, Seat};
 use crate::db::{match_by_id, user_by_id, MatchRow, User, UserRow};
-use crate::{friends, matches, AppState};
+use crate::{economy, friends, matches, AppState};
 
 const SEND_QUEUE: usize = 256;
 const PING_EVERY: Duration = Duration::from_secs(25);
@@ -247,6 +248,13 @@ impl Session {
             }
             ClientMsg::PlaceCue { x, z } => self.place_cue(x, z).await,
             ClientMsg::Shoot { shot } => self.shoot(shot).await,
+            ClientMsg::UseItem { item, x, z } => self.use_item(item, x, z).await,
+            ClientMsg::Knock { seq, knock, prop } => {
+                if !valid_anim(&prop) {
+                    return Err(WsError::Msg("invalid knock"));
+                }
+                self.knock(seq, knock, prop).await
+            }
             ClientMsg::Rematch => self.rematch().await,
             ClientMsg::Chat { text } => {
                 let text = clean_chat(&text).ok_or(WsError::Msg("empty message"))?;
@@ -286,6 +294,7 @@ impl Session {
             status,
             [Some(Seat::new(User::from(&p1))), p2.as_ref().map(|u| Seat::new(User::from(u)))],
             game,
+            row.sabotage,
         );
         if status == MatchStatus::Playing && room.game.is_none() {
             room.start_game(rand::thread_rng().gen_range(0..2));
@@ -336,6 +345,7 @@ impl Session {
                 self.persist_state(&room, Some(MatchStatus::Playing)).await;
             }
             room.broadcast_state();
+            watch_absence(&self.state, &handle, &mut room);
             drop(room);
             self.room = Some(handle);
             return Ok(());
@@ -349,6 +359,7 @@ impl Session {
         if room.detach(self.conn_id, Instant::now()) {
             room.broadcast_state();
         }
+        watch_absence(&self.state, &handle, &mut room);
     }
 
     /// Saves the game (and optionally a new status) so a restart can restore the room.
@@ -386,47 +397,116 @@ impl Session {
         let seat = room.seat_of(self.user.id);
         let before = room.check_turn(seat, Instant::now())?.clone();
 
-        // The sim is CPU-bound (a few ms); keep it off the async workers.
+        // On a rule error pool-core leaves the game untouched, and so do we.
+        let (sim, outcome, state_after) = self.run_shot(before.clone(), shot, Vec::new()).await?;
+
+        let started = Instant::now();
+        room.game = Some(state_after.clone());
+        room.seq += 1;
+        room.busy_until = Some(started + animation_block(sim.duration));
+        room.rolling = Some(Rolling { before: before.clone(), shot, knocks: Vec::new(), started });
+        let seq = room.seq;
+        let shooter = outcome.shooter;
+        room.broadcast(&ServerMsg::Shot { shot, seq, shooter, state_before: Box::new(before) });
+        room.broadcast(&ServerMsg::ShotResult { seq, state: Box::new(state_after), outcome });
+        self.after_shot(&handle, &mut room).await;
+        Ok(())
+    }
+
+    /// Something the opponent threw hit a rolling ball: the shot is run again with it.
+    async fn knock(&mut self, seq: u64, knock: Knock, prop: String) -> Result<(), WsError> {
+        let handle = self.current_room()?;
+        let mut room = handle.lock().await;
+        let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+        let Some(rolling) = room.with_knock(seat, seq, knock, Instant::now()) else {
+            tracing::debug!(user = %self.user.id, seq, "knock ignored");
+            return Ok(());
+        };
+        let (sim, outcome, state) = self.run_shot(rolling.before.clone(), rolling.shot, rolling.knocks.clone()).await?;
+        room.game = Some(state.clone());
+        room.busy_until = Some(rolling.started + animation_block(sim.duration));
+        room.broadcast(&ServerMsg::Knocked { seq, seat, prop, knocks: rolling.knocks.clone(), state: Box::new(state), outcome });
+        room.rolling = Some(rolling);
+        self.after_shot(&handle, &mut room).await;
+        Ok(())
+    }
+
+    /// The sim is CPU-bound (a few ms); keep it off the async workers.
+    async fn run_shot(&self, before: Game, shot: pool_core::Shot, knocks: Vec<Knock>) -> Result<(SimResult, ShotOutcome, Game), WsError> {
         let table = Arc::clone(&self.state.table);
-        let after = before.clone();
-        let (applied, state_after) = tokio::task::spawn_blocking(move || {
-            let mut game = after;
-            let applied = game.apply_shot(&shot, &table, false);
+        let (applied, game) = tokio::task::spawn_blocking(move || {
+            let mut game = before;
+            let applied = game.apply_shot_knocked(&shot, &knocks, &table, false);
             (applied, game)
         })
         .await
         .map_err(|_| WsError::Msg("server error"))?;
-        // On a rule error pool-core leaves the game untouched, and so do we.
-        let (sim, outcome): (SimResult, ShotOutcome) = applied.map_err(RoomError::from)?;
+        let (sim, outcome) = applied.map_err(RoomError::from)?;
+        Ok((sim, outcome, game))
+    }
+
+    /// Saves the state after a shot, or, if it ended the rack, closes the match once the balls
+    /// stop: until then a knock can still change the result. Nothing is saved meanwhile, so a
+    /// restart in those seconds goes back to before the shot.
+    async fn after_shot(&self, handle: &RoomHandle, room: &mut Room) {
+        if room.check_finish(room.seq, Instant::now()).is_some() {
+            tokio::spawn(finish_when_still(self.state.clone(), Arc::clone(handle), room.seq));
+        } else {
+            self.persist_state(room, None).await;
+        }
+        // The break may have been played with the other seat empty.
+        watch_absence(&self.state, handle, room);
+    }
+
+    async fn use_item(&mut self, item: Item, x: f64, z: f64) -> Result<(), WsError> {
+        if !finite(&[x, z]) {
+            return Err(WsError::Msg("invalid position"));
+        }
+        let (x, z) = if item.needs_target() { (x, z) } else { (0.0, 0.0) };
+        let handle = self.current_room()?;
+        let mut room = handle.lock().await;
+        let (seat, before) = room.check_item(room.seat_of(self.user.id), item, Instant::now())?;
+        let before = before.clone();
+        let item_use = ItemUse { item, seat, x, z, seed: rand::thread_rng().gen() };
+
+        // A thrown TV is a full simulation, so it runs where shots do.
+        let table = Arc::clone(&self.state.table);
+        let after = before.clone();
+        let (applied, state_after) = tokio::task::spawn_blocking(move || {
+            let mut game = after;
+            let applied = game.use_item(&item_use, &table, false);
+            (applied, game)
+        })
+        .await
+        .map_err(|_| WsError::Msg("server error"))?;
+        let (sim, outcome) = applied.map_err(RoomError::from)?;
+
+        // Paid for only once the throw is known to count, and before anyone sees it.
+        if !item.is_free() && !economy::spend_item(&self.state.db, self.user.id, item, true).await? {
+            return Err(RoomError::NotCarried.into());
+        }
 
         room.game = Some(state_after.clone());
         room.seq += 1;
-        room.busy_until = Some(Instant::now() + animation_block(sim.duration));
-        let seq = room.seq;
-        let shooter = outcome.shooter;
-        room.broadcast(&ServerMsg::Shot { shot, seq, shooter, state_before: Box::new(before) });
-        room.broadcast(&ServerMsg::ShotResult { seq, state: Box::new(state_after.clone()), outcome: outcome.clone() });
+        room.rolling = None;
+        room.busy_until = Some(Instant::now() + item_block(item, sim.duration));
+        room.broadcast(&ServerMsg::ItemUsed {
+            seq: room.seq,
+            item_use,
+            state_before: Box::new(before),
+            state: Box::new(state_after),
+            outcome,
+        });
+        self.persist_state(&room, None).await;
+        drop(room);
 
-        match outcome.winner {
-            Some(winner_seat) => {
-                room.status = MatchStatus::Finished;
-                let winner_user_id = room.user_at(winner_seat).map(|u| u.id);
-                if let Some(winner_user_id) = winner_user_id {
-                    let res = sqlx::query(
-                        "UPDATE matches SET status = 'finished', winner = $2, ended_at = now(), state = $3 WHERE id = $1",
-                    )
-                    .bind(room.match_id)
-                    .bind(winner_user_id)
-                    .bind(SqlJson(&state_after))
-                    .execute(&self.state.db)
-                    .await;
-                    if let Err(e) = res {
-                        tracing::error!(error = %e, "could not record the match result");
-                    }
-                    room.broadcast(&ServerMsg::GameOver { winner_seat, winner_user_id });
+        if !item.is_free() {
+            match economy::load_profile(&self.state.db, self.user.id).await {
+                Ok(profile) => {
+                    self.state.hub.send_to_user(self.user.id, &ServerMsg::Profile { profile });
                 }
+                Err(e) => tracing::warn!(error = %e, "could not load the profile after an item use"),
             }
-            _ => self.persist_state(&room, None).await,
         }
         Ok(())
     }
@@ -449,7 +529,7 @@ impl Session {
             return Err(WsError::Msg("both players are needed for a rematch"));
         };
         let loser = room.game.as_ref().and_then(|g| g.winner).map_or(0, |w| 1 - w.min(1));
-        let (new_id, code) = matches::insert_match(&self.state.db, p1, Some(p2), MatchStatus::Playing).await?;
+        let (new_id, code) = matches::insert_match(&self.state.db, p1, Some(p2), MatchStatus::Playing, room.sabotage).await?;
         let old_id = room.match_id;
         room.match_id = new_id;
         room.code = code;
@@ -459,6 +539,106 @@ impl Session {
         self.persist_state(&room, None).await;
         room.broadcast_state();
         Ok(())
+    }
+}
+
+/// Closes the match that shot `seq` ended, records it and pays both players. A knock may start
+/// a second one of these; whichever comes first closes the match and the other finds nothing.
+async fn finish_when_still(state: AppState, handle: RoomHandle, seq: u64) {
+    loop {
+        let mut room = handle.lock().await;
+        let Some(wait) = room.check_finish(seq, Instant::now()) else { return };
+        if !wait.is_zero() {
+            drop(room);
+            tokio::time::sleep(wait).await;
+            continue;
+        }
+        let Some((game, winner)) = room.game.clone().and_then(|g| g.winner.map(|w| (g, w))) else { return };
+        room.status = MatchStatus::Finished;
+        room.rolling = None;
+        record_result(&state, &room, winner).await;
+        let finished = FinishedRack::of(&room, game);
+        // The payouts don't touch the room, so don't hold up a rematch.
+        drop(room);
+        tokio::join!(finished.pay(&state, 0), finished.pay(&state, 1));
+        return;
+    }
+}
+
+/// Saves the finished rack and tells the room who won.
+async fn record_result(state: &AppState, room: &Room, winner_seat: u8) {
+    let Some(winner_user_id) = room.user_at(winner_seat).map(|u| u.id) else { return };
+    let res = sqlx::query("UPDATE matches SET status = 'finished', winner = $2, ended_at = now(), state = $3 WHERE id = $1")
+        .bind(room.match_id)
+        .bind(winner_user_id)
+        .bind(room.game.as_ref().map(SqlJson))
+        .execute(&state.db)
+        .await;
+    if let Err(e) = res {
+        tracing::error!(error = %e, "could not record the match result");
+    }
+    room.broadcast(&ServerMsg::GameOver { winner_seat, winner_user_id });
+}
+
+/// What the payouts need, copied so the room can be unlocked (and rematched) meanwhile.
+struct FinishedRack {
+    match_id: Uuid,
+    players: [Option<Uuid>; 2],
+    game: Game,
+}
+
+impl FinishedRack {
+    fn of(room: &Room, game: Game) -> Self {
+        Self { match_id: room.match_id, players: [0, 1].map(|seat| room.user_at(seat).map(|u| u.id)), game }
+    }
+
+    /// Pays one seat and tells that player.
+    async fn pay(&self, state: &AppState, seat: u8) {
+        let [p1, p2] = self.players;
+        let (user, opponent) = if seat == 0 { (p1, p2) } else { (p2, p1) };
+        let Some(user_id) = user else { return };
+        let match_id = self.match_id;
+        match economy::grant_match(&state.db, user_id, opponent, match_id, rewards(&self.game, seat, 100)).await {
+            Ok(Some(grant)) => {
+                state.hub.send_to_user(user_id, &ServerMsg::Rewards { grant: Box::new(grant) });
+            }
+            Ok(None) => tracing::warn!(%user_id, %match_id, "this match was already paid"),
+            Err(e) => tracing::error!(error = %e, %user_id, %match_id, "could not pay the match rewards"),
+        }
+    }
+}
+
+/// Starts a forfeit timer if a player just went missing from a running rack.
+fn watch_absence(state: &AppState, handle: &RoomHandle, room: &mut Room) {
+    if let Some(since) = room.track_absence(Instant::now()) {
+        tokio::spawn(forfeit_when_due(state.clone(), Arc::clone(handle), since));
+    }
+}
+
+/// Ends the rack if the absence that began at `since` lasts too long. Everything is decided
+/// under the room lock, so a reconnect or a shot at the deadline lands before or after it.
+async fn forfeit_when_due(state: AppState, handle: RoomHandle, since: Instant) {
+    let after = state.cfg.forfeit_after;
+    let mut wait = after;
+    loop {
+        tokio::time::sleep(wait).await;
+        let mut room = handle.lock().await;
+        let winner = match room.check_forfeit(since, after, Instant::now()) {
+            Forfeit::Off => return,
+            Forfeit::Wait(left) => {
+                wait = left;
+                continue;
+            }
+            Forfeit::WonBy(seat) => seat,
+        };
+        room.end_by_forfeit(winner);
+        let Some(game) = room.game.clone() else { return };
+        room.broadcast_state();
+        record_result(&state, &room, winner).await;
+        let finished = FinishedRack::of(&room, game);
+        drop(room);
+        finished.pay(&state, winner).await;
+        return;
     }
 }
 

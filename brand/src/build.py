@@ -1,287 +1,103 @@
-"""Build Chalkhouse logo concepts and finals as clean SVG.
-
-Wordmark: outlines of Big Shoulders Display (OFL, see OFL.txt) at wght 800, set with custom
-tracking, converted to paths. Marks: hand-built geometry on a 256 grid (unit 8).
-
-Run:  python build.py
-"""
-import math, os
+"""Chalkhouse brand build: the "Door ball" mark, the wordmark (mark as the "o"), and every export.
+Run from the repo root:  python brand/src/build.py
+Needs fontTools, Pillow and Chrome (path in CHROME). Dela Gothic One is OFL (brand/src/OFL.txt)."""
+import os, subprocess, sys, tempfile
+from math import sqrt
 from fontTools.ttLib import TTFont
-from fontTools.varLib import instancer
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.boundsPen import BoundsPen
+from PIL import Image
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-BRAND = os.path.dirname(HERE)
-CON = os.path.join(BRAND, "concepts")
+HERE = os.path.dirname(os.path.abspath(__file__)); BRAND = os.path.dirname(HERE); ROOT = os.path.dirname(BRAND)
+WEB = os.path.join(ROOT, "web"); PUB = os.path.join(WEB, "public", "brand"); APP = os.path.join(WEB, "src", "app")
+EXPORT = os.path.join(BRAND, "export")
+CHROME = os.environ.get("CHROME", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+RED, INK, PAPER = "#FF5A43", "#141416", "#F5F5F6"
 
-INK = "#071A33"; CLOTH = "#1D4E8F"; DEEP = "#0F2D57"; CHALK = "#9CC3EE"
-BRASS = "#C9A04E"; IVORY = "#F3EEE2"; WALNUT = "#4A2E1C"
+def mark(R=112, cy=132, floor=216, dh=50, br=40, top=84, cx=128):
+    """A ball standing on the floor with an arched doorway cut out, and the cue ball in the door."""
+    hw = sqrt(R * R - (floor - cy) ** 2); a = top + dh; f = lambda v: f"{v:.2f}".rstrip("0").rstrip(".")
+    shell = (f"M{f(cx-hw)} {floor}A{R} {R} 0 1 1 {f(cx+hw)} {floor}H{f(cx+dh)}V{f(a)}A{dh} {dh} 0 0 0 {f(cx-dh)} {f(a)}V{floor}Z")
+    y = floor - br
+    ball = f"M{f(cx-br)} {f(y)}a{br} {br} 0 1 0 {2*br} 0a{br} {br} 0 1 0 {-2*br} 0Z"
+    return shell, ball
 
-def f(v):
-    s = f"{v:.2f}".rstrip("0").rstrip(".")
-    return "0" if s == "-0" else s
+SHELL, BALL = mark()
+SHELL_S, BALL_S = mark(R=116, cy=130, floor=220, dh=56, br=40, top=76)  # small cut: more air around the ball
 
-# ---------------------------------------------------------------- wordmark
-_font = None
-def font():
-    global _font
-    if _font is None:
-        ft = TTFont(os.path.join(HERE, "bsd.ttf"))
-        _font = instancer.instantiateVariableFont(ft, {"wght": 800})
-    return _font
+font = TTFont(os.path.join(HERE, "dela.ttf")); gs = font.getGlyphSet(); cmap = font.getBestCmap()
+def wordmark():
+    """Letters on a baseline at y=216, x-height matched so the mark replaces the "o"."""
+    def bounds(ch):
+        b = BoundsPen(gs); gs[cmap[ord(ch)]].draw(b); return b.bounds
+    xh = bounds("x")[3]; s = 0.17
+    letters, x = [], 0.0
+    gap = 12.0
+    shell = ball = None
+    for ch in "Chalkhouse":
+        x0, y0, x1, y1 = bounds(ch)
+        if ch == "o":
+            h = (xh + 24) * s; k = h / (216 - 20); w = 224 * k
+            shell = (x - 16 * k, 216 - 216 * k, k); x += w + gap; continue
+        p = SVGPathPen(gs, ntos=lambda v: f"{v:.1f}".rstrip("0").rstrip("."))
+        gs[cmap[ord(ch)]].draw(TransformPen(p, (s, 0, 0, -s, x - x0 * s, 216)))
+        letters.append(p.getCommands()); x += (x1 - x0) * s + gap
+    asc = bounds("h")[3] * s
+    return "".join(letters), shell, x - gap, 216 - asc
 
-def wordmark(text="CHALKHOUSE", cap=100.0, track=0.06, x0=0.0, baseline=0.0):
-    """Return (path_d, width). Cap height = `cap` units; track in em fractions of cap."""
-    ft = font()
-    gs = ft.getGlyphSet(); cmap = ft.getBestCmap(); hmtx = ft["hmtx"]
-    capH = ft["OS/2"].sCapHeight
-    s = cap / capH
-    x = x0; parts = []
-    names = [cmap[ord(c)] for c in text]
-    for i, n in enumerate(names):
-        pen = SVGPathPen(gs, ntos=f)
-        tp = TransformPen(pen, (s, 0, 0, -s, x, baseline))
-        gs[n].draw(tp)
-        parts.append(pen.getCommands())
-        adv = hmtx[n][0] * s
-        x += adv + (track * cap if i < len(names) - 1 else 0)
-    # trim right side bearing of last glyph
-    last = names[-1]
-    rsb = (hmtx[last][0] - (gs[last].width if False else 0))
-    return " ".join(parts), x - x0
+WORD, (OX, OY, OK), WW, WTOP = wordmark()
+PAD = 6
+WVB = f"{-PAD} {WTOP-PAD:.1f} {WW+2*PAD:.1f} {216-WTOP+2*PAD+4:.1f}"
 
-# ---------------------------------------------------------------- geometry helpers
-def circle(cx, cy, r, cw=True):
-    sw = 1 if cw else 0
-    return (f"M{f(cx - r)} {f(cy)}A{f(r)} {f(r)} 0 1 {sw} {f(cx + r)} {f(cy)}"
-            f"A{f(r)} {f(r)} 0 1 {sw} {f(cx - r)} {f(cy)}Z")
-
-def pt(cx, cy, r, deg):
-    a = math.radians(deg)
-    return cx + r * math.cos(a), cy - r * math.sin(a)  # y up angles
-
-def svg(view_w, view_h, body, title="Chalkhouse logo"):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {f(view_w)} {f(view_h)}" '
-            f'width="{f(view_w)}" height="{f(view_h)}" role="img" aria-labelledby="title">'
-            f'<title id="title">{title}</title>{body}</svg>\n')
-
-def write(path, content):
+def svg(vb, body, title="Chalkhouse"):
+    w, h = vb.split()[2:]
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" width="{w}" height="{h}" role="img" aria-label="{title}">{body}</svg>\n'
+def sym(c, b, small=False): return f'<path fill="{c}" d="{SHELL_S if small else SHELL}"/><path fill="{b}" d="{BALL_S if small else BALL}"/>'
+def lock(word, shell, ball): return f'<path fill="{word}" d="{WORD}"/><g transform="translate({OX:.2f} {OY:.2f}) scale({OK:.4f})">{sym(shell, ball)}</g>'
+def write(path, s):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(content)
+    with open(path, "w", encoding="utf-8", newline="\n") as f: f.write(s)
 
-# ---------------------------------------------------------------- concept A: Pocket C
-def mark_pocket(ink=INK, ball=None):
-    """Concept A, v2 "Rail C": a heavy ring (the cushion rail) read as a C; the missing
-    piece of the ring at 45 degrees is the ball itself, sitting on the rail at the pocket.
-    Ring R 100 / r 56 (rail 44); ball r 30 centred on the rail's mid radius; 10-unit gaps."""
-    cx = cy = 128; R = 100; r = 56; mid = (R + r) / 2; br = 30; gap = 10
-    # half-angle of the cut so the ring ends clear the ball by `gap` at mid radius
-    half = math.degrees((br + gap) / mid) + 4
-    c = 45
-    p1 = pt(cx, cy, R, c + half); p2 = pt(cx, cy, R, c - half)
-    q1 = pt(cx, cy, r, c + half); q2 = pt(cx, cy, r, c - half)
-    ring = (f"M{f(p1[0])} {f(p1[1])}A{R} {R} 0 1 0 {f(p2[0])} {f(p2[1])}"
-            f"L{f(q2[0])} {f(q2[1])}A{r} {r} 0 1 1 {f(q1[0])} {f(q1[1])}Z")
-    bx, by = pt(cx, cy, mid, c)
-    b = circle(bx, by, br)
-    return f'<path fill="{ink}" d="{ring}"/><path fill="{ball or ink}" d="{b}"/>'
-
-# ---------------------------------------------------------------- concept B: Chalk cube
-def mark_cube(top=INK, left=INK, right=INK, gap=8):
-    """Isometric chalk cube, edge 112, with the cue-tip scoop as an elliptical hollow
-    in the top face. Faces are separated by `gap` so it reads in one colour."""
-    cx, cy = 128, 128; e = 108
-    dx = e * math.cos(math.radians(30)); dy = e * 0.5
-    T = (cx, cy - e); L = (cx - dx, cy - dy); Rr = (cx + dx, cy - dy)
-    C = (cx, cy); BL = (cx - dx, cy + dy); BR = (cx + dx, cy + dy); B = (cx, cy + e)
-    g = gap / 2
-    def poly(pts):
-        return "M" + "L".join(f"{f(x)} {f(y)}" for x, y in pts) + "Z"
-    top_face = poly([(T[0], T[1]), (Rr[0], Rr[1]), (C[0], C[1] ), (L[0], L[1])])
-    # shift faces apart along their normals
-    lf = poly([(L[0], L[1] + g * 2), (C[0] - g, C[1] + g * 1.2), (B[0] - g, B[1]), (BL[0], BL[1])])
-    rf = poly([(C[0] + g, C[1] + g * 1.2), (Rr[0], Rr[1] + g * 2), (BR[0], BR[1]), (B[0] + g, B[1])])
-    # scoop: ellipse in the top face (iso circle => ellipse rx = r*1.2247.., ry = r*0.7071)
-    rr = 26; ex, ey = cx, cy - e / 2
-    rx = rr * math.sqrt(1.5); ry = rr * math.sqrt(0.5)
-    scoop = (f"M{f(ex - rx)} {f(ey)}A{f(rx)} {f(ry)} 0 1 0 {f(ex + rx)} {f(ey)}"
-             f"A{f(rx)} {f(ry)} 0 1 0 {f(ex - rx)} {f(ey)}Z")
-    return (f'<path fill="{top}" fill-rule="evenodd" d="{top_face}{scoop}"/>'
-            f'<path fill="{left}" d="{lf}"/><path fill="{right}" d="{rf}"/>')
-
-# ---------------------------------------------------------------- concept C: House rack
-def mark_house(ink=INK):
-    """A gable house (pentagon, 60-degree roof) holding three racked balls as
-    negative space: friends under one roof, the start of every game."""
-    # house: base 208 wide, walls from y=232 up to y=128, roof apex
-    x0, x1 = 28, 228; yb = 210; yw = 106
-    apex_y = yw - (x1 - x0) / 2 * math.tan(math.radians(30))
-    house = f"M{x0} {yb}L{x0} {yw}L128 {f(apex_y)}L{x1} {yw}L{x1} {yb}Z"
-    r = 26; gap = 6
-    d = 2 * r + gap
-    by = 170
-    balls = [(128 - d / 2, by), (128 + d / 2, by), (128, by - d * math.sqrt(3) / 2)]
-    holes = "".join(circle(x, y, r, cw=False) for x, y in balls)
-    return f'<path fill="{ink}" fill-rule="evenodd" d="{house}{holes}"/>'
-
-# ---------------------------------------------------------------- lockups
-def lockup(mark_body, word_fill, mark_size=256, cap=104, gap_units=40, word=None):
-    wd, ww = word or wordmark(cap=cap)
-    # wordmark baseline so caps are optically centred on the mark
-    base = mark_size / 2 + cap / 2
-    wx = mark_size + gap_units
-    wd2, ww = wordmark(cap=cap, x0=wx, baseline=base)
-    W = wx + ww + 8
-    body = (f'<g id="symbol">{mark_body}</g>'
-            f'<g id="wordmark"><path fill="{word_fill}" d="{wd2}"/></g>')
-    return W, mark_size, body
-
-def main():
-    concepts = {
-        "a-pocket": mark_pocket(),
-        "b-cube": mark_cube(),
-        "c-house": mark_house(),
-    }
-    for name, body in concepts.items():
-        write(os.path.join(CON, f"{name}-symbol.svg"), svg(256, 256, body, f"Chalkhouse concept {name}"))
-        W, H, lb = lockup(body, INK)
-        write(os.path.join(CON, f"{name}-lockup.svg"), svg(W, H, lb, f"Chalkhouse concept {name} lockup"))
-    # colour hints
-    write(os.path.join(CON, "a-pocket-color.svg"), svg(256, 256, mark_pocket(BRASS, IVORY)))
-    write(os.path.join(CON, "b-cube-color.svg"), svg(256, 256, mark_cube(IVORY, CHALK, CLOTH)))
-    write(os.path.join(CON, "c-house-color.svg"), svg(256, 256, mark_house(BRASS)))
-
-if __name__ == "__main__":
-    main()
-
-# ---------------------------------------------------------------- finals (House rack)
-def house_d(small=False):
-    body = mark_house("X")
-    return body.split(' d="')[1].split('"')[0]
-
-def house_small_d():
-    """Small-size cut: bigger balls, wider gaps, tighter crop, for 16-32 px."""
-    x0, x1 = 20, 236; yb = 220; yw = 112
-    apex_y = yw - (x1 - x0) / 2 * math.tan(math.radians(30))
-    house = f"M{x0} {yb}L{x0} {yw}L128 {f(apex_y)}L{x1} {yw}L{x1} {yb}Z"
-    r = 32; gap = 12; d = 2 * r + gap; by = 176
-    balls = [(128 - d / 2, by), (128 + d / 2, by), (128, by - d * math.sqrt(3) / 2)]
-    # nudge the top ball's clearance from the roof: keep >= 12
-    return house + "".join(circle(x, y, r, cw=False) for x, y in balls)
-
-TONES = {
-    "dark": (BRASS, IVORY),     # on dark backgrounds
-    "light": (CLOTH, INK),      # on light backgrounds
-    "black": ("#000000", "#000000"),
-    "white": ("#FFFFFF", "#FFFFFF"),
-    "brass": (BRASS, BRASS),
+SVB = "0 0 256 256"
+files = {
+    "chalkhouse-symbol": svg(SVB, sym(RED, INK)), "chalkhouse-symbol-dark": svg(SVB, sym(RED, PAPER)),
+    "chalkhouse-symbol-ink": svg(SVB, sym(INK, PAPER)), "chalkhouse-symbol-black": svg(SVB, sym("#000", "#000")),
+    "chalkhouse-symbol-white": svg(SVB, sym("#fff", "#fff")), "chalkhouse-symbol-small": svg(SVB, sym(RED, PAPER, True)),
+    "chalkhouse-wordmark-dark": svg(WVB, lock(PAPER, RED, PAPER)), "chalkhouse-wordmark-light": svg(WVB, lock(INK, "#D2301A", INK)),
+    "chalkhouse-wordmark-red": svg(WVB, lock(INK, INK, PAPER)), "chalkhouse-wordmark-black": svg(WVB, lock("#000", "#000", "#000")),
+    "chalkhouse-wordmark-white": svg(WVB, lock("#fff", "#fff", "#fff")),
 }
+for n, s in files.items(): write(os.path.join(BRAND, n + ".svg"), s)
+def tile(k, r, small=False):  # icon: black tile, red ball
+    o = (256 - 256 * k) / 2
+    return svg(SVB, f'<rect width="256" height="256" rx="{r}" fill="{INK}"/><g transform="translate({o} {o}) scale({k})">{sym(RED, PAPER, small)}</g>')
+icon, fav, maskable, square = tile(.76, 58), tile(.9, 58, True), tile(.6, 0), tile(.72, 0)
+write(os.path.join(BRAND, "chalkhouse-icon.svg"), icon); write(os.path.join(PUB, "chalkhouse-icon.svg"), icon)
+write(os.path.join(APP, "icon.svg"), fav); write(os.path.join(EXPORT, "favicon.svg"), fav)
 
-def finals():
-    md = house_d()
-    # mark bbox: x 28..228, y ~48.3..210 -> crop lockups to y 40..218
-    CAP = 104; GAP = 40
-    base = 128 + CAP / 2
-    wx = 228 + GAP
-    wd, ww = wordmark(cap=CAP, x0=wx, baseline=base)
-    LX, LY, LW, LH = 20, 40, wx + ww + 8 - 20, 178
-    for tone, (mc, wc) in TONES.items():
-        body = (f'<g id="symbol"><path fill="{mc}" fill-rule="evenodd" d="{md}"/></g>'
-                f'<g id="wordmark"><path fill="{wc}" d="{wd}"/></g>')
-        s = svg(LW, LH, body, "Chalkhouse").replace(
-            f'viewBox="0 0 {f(LW)} {f(LH)}"', f'viewBox="{LX} {LY} {f(LW)} {f(LH)}"')
-        write(os.path.join(BRAND, f"chalkhouse-lockup-{tone}.svg"), s)
-        write(os.path.join(BRAND, f"chalkhouse-symbol-{tone}.svg"),
-              svg(256, 256, f'<path fill="{mc}" fill-rule="evenodd" d="{md}"/>', "Chalkhouse"))
-    write(os.path.join(BRAND, "chalkhouse-wordmark-dark.svg"),
-          svg(ww + 8, 128, f'<path fill="{IVORY}" d="{wordmark(cap=CAP, x0=4, baseline=116)[0]}"/>', "Chalkhouse"))
-    write(os.path.join(BRAND, "chalkhouse-symbol.svg"),
-          svg(256, 256, f'<path fill="{BRASS}" fill-rule="evenodd" d="{md}"/>', "Chalkhouse"))
-    sd = house_small_d()
-    write(os.path.join(BRAND, "chalkhouse-symbol-small.svg"),
-          svg(256, 256, f'<path fill="{BRASS}" fill-rule="evenodd" d="{sd}"/>', "Chalkhouse"))
-    # favicon for Next app dir: brass house on deep cloth rounded tile
-    icon = (f'<rect width="256" height="256" rx="56" fill="{DEEP}"/>'
-            f'<g transform="translate(128 128) scale(0.86) translate(-128 -135)">'
-            f'<path fill="{BRASS}" fill-rule="evenodd" d="{sd}"/></g>')
-    write(os.path.join(BRAND, "chalkhouse-icon.svg"), svg(256, 256, icon, "Chalkhouse"))
-    # React component
-    tsx = TSX.replace("__MARK__", md).replace("__WORD__", wd).replace(
-        "__LVB__", f"{LX} {LY} {f(LW)} {f(LH)}").replace("__LW__", f(LW)).replace("__LH__", f(LH))
-    write(os.path.join(BRAND, "..", "web", "src", "ui", "Logo.tsx"), tsx)
+def png(s, size, out):
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with tempfile.TemporaryDirectory() as d:
+        big = os.path.join(d, "o.png"); h = os.path.join(d, "a.html")
+        write(h, f'<body style="margin:0">{s.replace("<svg ", "<svg style=\"display:block;width:1024px;height:1024px\" ", 1)}')
+        subprocess.run([CHROME, "--headless=new", "--hide-scrollbars", "--default-background-color=00000000", f"--user-data-dir={d}/p",
+                        "--window-size=1024,1024", f"--screenshot={big}", "file:///" + h.replace("\\", "/")], check=True, capture_output=True)
+        im = Image.open(big).convert("RGBA").crop((0, 0, 1024, 1024)); im.resize((size, size), Image.LANCZOS).save(out, optimize=True); return im
+p = lambda *a: os.path.join(*a)
+im = png(icon, 512, p(EXPORT, "icon-512.png")); im.resize((192, 192), Image.LANCZOS).save(p(EXPORT, "icon-192.png"))
+png(maskable, 512, p(EXPORT, "maskable-512.png")); png(square, 180, p(EXPORT, "apple-icon-180.png"))
+f = png(fav, 48, p(EXPORT, "favicon-48.png"))
+f.resize((256, 256), Image.LANCZOS).save(p(EXPORT, "favicon.ico"), sizes=[(16, 16), (32, 32), (48, 48)])
+import shutil
+for n in ("icon-192.png", "icon-512.png", "maskable-512.png"): shutil.copy(p(EXPORT, n), p(PUB, n))
+shutil.copy(p(EXPORT, "favicon.ico"), p(APP, "favicon.ico")); shutil.copy(p(EXPORT, "apple-icon-180.png"), p(APP, "apple-icon.png"))
 
-TSX = '''// Chalkhouse logo: the "House rack" mark (three racked balls under one roof) and the
-// wordmark outlined from Big Shoulders Display 800 (OFL). Generated by brand/src/build.py.
-import type { CSSProperties } from 'react';
-
-const MARK_D = '__MARK__';
-const WORD_D = '__WORD__';
-
-const TONES = {
-  onDark: { mark: '#C9A04E', word: '#F3EEE2' },
-  onLight: { mark: '#1D4E8F', word: '#071A33' },
-  mono: { mark: 'currentColor', word: 'currentColor' },
-} as const;
-
-export type LogoProps = {
-  variant?: 'lockup' | 'mark';
-  tone?: 'onDark' | 'onLight' | 'mono';
-  height?: number;
-  className?: string;
-  title?: string;
-  style?: CSSProperties;
-};
-
-export function Logo({
-  variant = 'lockup',
-  tone = 'onDark',
-  height = 32,
-  className,
-  title = 'Chalkhouse',
-  style,
-}: LogoProps) {
-  const c = TONES[tone];
-  if (variant === 'mark') {
-    // crop of the 256 grid around the house (x 20..236, y 40..218)
-    const vb = '20 33 216 192';
-    const width = (height * 216) / 192;
-    return (
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox={vb}
-        width={width}
-        height={height}
-        role="img"
-        aria-label={title}
-        className={className}
-        style={style}
-      >
-        <path fill={c.mark} fillRule="evenodd" d={MARK_D} />
-      </svg>
-    );
-  }
-  const width = (height * __LW__) / __LH__;
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="__LVB__"
-      width={width}
-      height={height}
-      role="img"
-      aria-label={title}
-      className={className}
-      style={style}
-    >
-      <path fill={c.mark} fillRule="evenodd" d={MARK_D} />
-      <path fill={c.word} d={WORD_D} />
-    </svg>
-  );
-}
-
-export default Logo;
-'''
-
-if __name__ == "__main__":
-    finals()
+write(p(WEB, "src", "ui", "logoPaths.ts"), f"""// Generated by brand/src/build.py. Do not edit by hand.
+export const MARK_SHELL = '{SHELL}';
+export const MARK_BALL = '{BALL}';
+export const WORD = '{WORD}';
+export const WORD_VIEWBOX = '{WVB}';
+export const WORD_O = 'translate({OX:.2f} {OY:.2f}) scale({OK:.4f})';
+""")
+print("wordmark", WVB)

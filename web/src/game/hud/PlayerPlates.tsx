@@ -5,12 +5,13 @@ import { BALL_COLORS } from "../core/constants";
 import type { GameState, Group } from "../core/pool";
 import { useGame, type SeatInfo } from "../core/store";
 import styles from "./hud.module.css";
+import { PottedBalls, usePotted } from "./PottedTray";
 
 const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
 const STRIPES = [9, 10, 11, 12, 13, 14, 15];
 
 function MiniRack({ group, game }: { group: Group | null; game: GameState }) {
-  if (!group) return <div className={styles.rackRow} aria-hidden />;
+  if (!group) return null;
   const ids = group === "solids" ? SOLIDS : STRIPES;
   const left = ids.filter((id) => game.balls[id].on_table).length;
   return (
@@ -46,13 +47,24 @@ function Plate({ seat, info, game, right }: { seat: number; info: SeatInfo | nul
             : "Open table"
           : "Open table";
   return (
-    <div className={`${styles.plate} ${right ? styles.plateRight : ""} ${active ? styles.plateActive : ""}`} aria-current={active ? "true" : undefined}>
-      <Avatar avatar={info?.avatar as never} name={info?.name ?? "?"} size={44} online={info?.connected} />
+    <div className={`${styles.plate} ${active ? "on-red" : ""} ${right ? styles.plateRight : ""} ${active ? styles.plateActive : ""}`} aria-current={active ? "true" : undefined}>
+      <Avatar avatar={info?.avatar as never} name={info?.name ?? "?"} size={54} online={info?.connected} />
       <div className={styles.plateText}>
         <span className={styles.plateName}>{info?.name ?? "Empty seat"}</span>
         <span className={styles.plateMeta}>{meta}</span>
         <MiniRack group={group} game={game} />
       </div>
+    </div>
+  );
+}
+
+/** Whose turn it is. While balls drop it shows those instead, so nothing covers the table. */
+function TurnCapsule({ label, sub }: { label: string; sub: string }) {
+  const potted = usePotted();
+  return (
+    <div className={styles.turn} data-potted={potted ? "" : undefined} aria-live="polite">
+      <span className={styles.turnLabel}>{potted ? potted.headline : label}</span>
+      {potted ? <PottedBalls key={potted.id} balls={potted.balls} /> : <span className={styles.turnSub}>{sub}</span>}
     </div>
   );
 }
@@ -70,10 +82,7 @@ export function PlayerPlates() {
     return (
       <div className={styles.top}>
         <Plate seat={0} info={seats[0]} game={game} />
-        <div className={styles.turn}>
-          <span className={styles.turnLabel}>Practice</span>
-          <span className={styles.turnSub}>{left} balls on the table</span>
-        </div>
+        <TurnCapsule label="Practice" sub={`${left} ${left === 1 ? "ball" : "balls"} on the table`} />
         <span />
       </div>
     );
@@ -84,10 +93,7 @@ export function PlayerPlates() {
   return (
     <div className={styles.top}>
       <Plate seat={mySeat} info={seats[mySeat]} game={game} />
-      <div className={styles.turn} aria-live="polite">
-        <span className={styles.turnLabel}>{label}</span>
-        <span className={styles.turnSub}>Shot {game.shot_number + 1}</span>
-      </div>
+      <TurnCapsule label={label} sub={`Shot ${game.shot_number + 1}`} />
       <Plate seat={1 - mySeat} info={seats[1 - mySeat]} game={game} right />
     </div>
   );

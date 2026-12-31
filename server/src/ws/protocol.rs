@@ -1,11 +1,12 @@
 //! WebSocket message types. Every message is a JSON object tagged by `"t"`.
 
 use chrono::{DateTime, Utc};
-use pool_core::{Game, Shot, ShotOutcome};
+use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Shot, ShotOutcome};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::db::User;
+use crate::economy::{Profile, RewardGrant};
 
 /// Client → server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17,6 +18,16 @@ pub enum ClientMsg {
     Aim { angle: f64, power: f64, spin_x: f64, spin_y: f64 },
     Shoot { shot: Shot },
     PlaceCue { x: f64, z: f64 },
+    /// `x`/`z` only matter for thrown items.
+    UseItem {
+        item: Item,
+        #[serde(default)]
+        x: f64,
+        #[serde(default)]
+        z: f64,
+    },
+    /// Something thrown hit a ball of shot `seq` while it was rolling. `prop` is what it was.
+    Knock { seq: u64, knock: Knock, prop: String },
     Rematch,
     Chat { text: String },
     Ping,
@@ -62,6 +73,21 @@ pub enum ServerMsg {
     CuePlaced { x: f64, z: f64 },
     Shot { shot: Shot, seq: u64, shooter: u8, state_before: Box<Game> },
     ShotResult { seq: u64, state: Box<Game>, outcome: ShotOutcome },
+    /// Shot `seq` goes differently from here on: replay it with all of `knocks`. Replaces its
+    /// `shot_result`. `seat` threw the last one.
+    Knocked { seq: u64, seat: u8, prop: String, knocks: Vec<Knock>, state: Box<Game>, outcome: ShotOutcome },
+    /// Like a shot: replay `use` from `state_before`, then snap to `state`.
+    ItemUsed {
+        seq: u64,
+        #[serde(rename = "use")]
+        item_use: ItemUse,
+        state_before: Box<Game>,
+        state: Box<Game>,
+        outcome: ItemOutcome,
+    },
+    /// Sent to one player only, like `Rewards`.
+    Profile { profile: Profile },
+    Rewards { grant: Box<RewardGrant> },
     GameOver { winner_seat: u8, winner_user_id: Uuid },
     RematchRequested { seat: u8 },
     Chat { user_id: Uuid, text: String },
@@ -94,6 +120,8 @@ mod tests {
             ClientMsg::Aim { angle: 1.0, power: 0.5, spin_x: 0.1, spin_y: -0.2 },
             ClientMsg::Shoot { shot: Shot { angle: 0.0, power: 0.8, spin_x: 0.0, spin_y: 0.0 } },
             ClientMsg::PlaceCue { x: -0.6, z: 0.0 },
+            ClientMsg::UseItem { item: Item::Tv, x: 0.4, z: -0.1 },
+            ClientMsg::Knock { seq: 3, knock: Knock { step: 700, ball: 4, dv: pool_core::V2::new(0.25, -0.5) }, prop: "bottle".into() },
             ClientMsg::Rematch,
             ClientMsg::Chat { text: "nice".into() },
             ClientMsg::Ping,
@@ -109,6 +137,19 @@ mod tests {
         let m: ClientMsg =
             serde_json::from_str(r#"{"t":"shoot","shot":{"angle":3.14,"power":0.7,"spin_x":0,"spin_y":-0.5}}"#).unwrap();
         assert!(matches!(m, ClientMsg::Shoot { shot } if shot.power == 0.7));
+    }
+
+    #[test]
+    fn use_item_should_parse_with_or_without_a_target() {
+        let tv: ClientMsg = serde_json::from_str(r#"{"t":"use_item","item":"tv","x":0.5,"z":0.1}"#).unwrap();
+        let horn: ClientMsg = serde_json::from_str(r#"{"t":"use_item","item":"airhorn"}"#).unwrap();
+        assert_eq!((tv, horn), (ClientMsg::UseItem { item: Item::Tv, x: 0.5, z: 0.1 }, ClientMsg::UseItem { item: Item::Airhorn, x: 0.0, z: 0.0 }));
+    }
+
+    #[test]
+    fn knock_should_parse_documented_json() {
+        let json = r#"{"t":"knock","seq":2,"knock":{"step":600,"ball":3,"dv":{"x":0.5,"z":0}},"prop":"dart"}"#;
+        assert!(matches!(serde_json::from_str(json).unwrap(), ClientMsg::Knock { seq: 2, knock, .. } if knock.ball == 3));
     }
 
     #[test]
@@ -136,6 +177,19 @@ mod tests {
             let back: ServerMsg = serde_json::from_str(&json).unwrap();
             assert_eq!(serde_json::to_string(&back).unwrap(), json);
         }
+    }
+
+    #[test]
+    fn item_used_should_round_trip_with_the_documented_fields() {
+        let before = Game { phase: pool_core::Phase::Play, ..Game::new_rack(true) };
+        let mut after = before.clone();
+        let item_use = ItemUse { item: Item::Tv, seat: 1, x: 0.6, z: 0.0, seed: 7 };
+        let (_, outcome) = after.use_item(&item_use, &Table::standard(), false).unwrap();
+        let m = ServerMsg::ItemUsed { seq: 2, item_use, state_before: Box::new(before), state: Box::new(after), outcome };
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(json.starts_with(r#"{"t":"item_used","seq":2,"use":{"item":"tv","seat":1,"#), "{json}");
+        let back: ServerMsg = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), json);
     }
 
     #[test]

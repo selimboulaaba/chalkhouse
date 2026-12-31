@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
-import { useSettings, type Quality } from "@/lib/settings";
+import { useSettings, type KeyAction } from "@/lib/settings";
+import { useKeyLabel } from "@/lib/keys";
+import { SettingsPanel } from "@/app/_components/settings/SettingsPanel";
 import type { Friend } from "@/lib/types";
 import {
   Avatar,
@@ -15,30 +17,37 @@ import {
   IconPlay,
   IconRefresh,
   IconSend,
+  IconTrophy,
   IconSettings,
   Kbd,
   Panel,
   PanelHeader,
-  Select,
   Slider,
-  Toggle,
   toast,
 } from "@/ui";
 import { director } from "../core/director";
+import { AIM_VERB } from "../core/items";
+import { isCursed } from "../core/pool";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
-import { setVolume } from "../systems/audio";
+import { useFps } from "../systems/fps";
 import styles from "./hud.module.css";
+import { InteractHud } from "./InteractHud";
 import { PlayerPlates } from "./PlayerPlates";
+import { CurseFx, CurseNotes } from "./CurseFx";
+import { ItemBar } from "./ItemBar";
+import { RewardSummary } from "./RewardSummary";
 import { SpinPicker } from "./SpinPicker";
 
 const BANNER_MS = 3600;
+/** The turn capsule already says whose shot it is. */
+const TURN_ONLY = /^(your|opponent's) (shot|turn)\.?$/i;
 
 function Banner() {
   const banner = useGame((s) => s.banner);
   return (
     <div className={styles.bannerSlot} role="status" aria-live="polite">
-      {banner && <BannerPill key={banner.id} text={banner.text} tone={banner.tone} />}
+      {banner && !TURN_ONLY.test(banner.text) && <BannerPill key={banner.id} text={banner.text} tone={banner.tone} />}
     </div>
   );
 }
@@ -65,11 +74,23 @@ function Prompt() {
   const mySeat = useGame((s) => s.mySeat);
   const mode = useGame((s) => s.mode);
   const locked = useGame((s) => s.pointerLocked);
+  const stepKey = useBoundKey("stepUp");
+  const selected = useGame((s) => s.selectedItem);
+
+  if (selected) {
+    return (
+      <div className={styles.prompt}>
+        <span>Click the table to {AIM_VERB[selected]}</span>
+        <Kbd>Esc</Kbd>
+        <span className={styles.muted}>put away</span>
+      </div>
+    );
+  }
 
   if (control === "placing") {
     return (
       <div className={styles.prompt}>
-        <span>Click the cloth to place the cue ball</span>
+        <span>Look at the cloth and click to place the cue ball</span>
         <Kbd>Esc</Kbd>
         <span className={styles.muted}>cancel</span>
       </div>
@@ -78,19 +99,25 @@ function Prompt() {
   if (control === "aim") {
     return (
       <div className={`${styles.prompt} ${styles.promptMuted}`}>
-        {locked ? "Hold the mouse button, draw back, release to shoot" : "Click the table to aim with the mouse"}
+        <span>{locked ? "Hold the mouse button, draw back, release to shoot" : "Click the table to aim with the mouse"}</span>
+        {game?.ball_in_hand && (
+          <>
+            <Kbd>{stepKey}</Kbd>
+            <span>move the ball</span>
+          </>
+        )}
       </div>
     );
   }
   if (control !== "walk" || !game) return <span />;
   const myTurn = mode === "practice" || game.turn === mySeat;
   if (!myTurn) {
-    return <div className={`${styles.prompt} ${styles.promptMuted}`}>Watch their shot, or walk around the table</div>;
+    return <div className={`${styles.prompt} ${styles.promptMuted}`}>{game.sabotage && game.phase === "play" ? "Their shot. Do your worst" : "Watch their shot, or walk around the table"}</div>;
   }
   if (canStepUp) {
     return (
-      <button type="button" className={`${styles.prompt} ${styles.interactive}`} onClick={() => director.stepUp()} style={{ cursor: "pointer", color: "inherit", border: 0, font: "inherit" }}>
-        <Kbd>E</Kbd>
+      <button type="button" className={`${styles.prompt} ${styles.interactive}`} onClick={() => director.stepUp()}>
+        <Kbd>{stepKey}</Kbd>
         <span>{game.ball_in_hand ? "Take ball in hand" : game.phase === "break" ? "Break" : "Take the shot"}</span>
       </button>
     );
@@ -103,16 +130,17 @@ function ShotPanel() {
   const power = useGame((s) => s.power);
   const spinX = useGame((s) => s.spinX);
   const spinY = useGame((s) => s.spinY);
+  const buttered = useGame((s) => isCursed(s.game, s.mySeat, "butter"));
   const [manual, setManual] = useState(0.5);
   if (control !== "aim") return <span />;
   return (
     <div className={`${styles.shotPanel} ${styles.interactive}`}>
-      <SpinPicker x={spinX} y={spinY} onChange={(x, y) => director.setSpin(x, y)} />
+      <SpinPicker x={buttered ? 0 : spinX} y={buttered ? 0 : spinY} disabled={buttered} onChange={(x, y) => director.setSpin(x, y)} />
       <div className={styles.shotCol}>
         <Slider
           orientation="vertical"
           variant="power"
-          length="132px"
+          length="164px"
           min={0}
           max={1}
           step={0.01}
@@ -133,36 +161,45 @@ function ShotPanel() {
   );
 }
 
+/** Label of the primary key bound to an action (re-renders when bindings change). */
+function useBoundKey(action: KeyAction): string {
+  const code = useSettings((s) => s.keys[action][0] ?? s.keys[action][1]);
+  const label = useKeyLabel();
+  return label(code);
+}
+
 function Hints() {
   const control = useGame((s) => s.control);
+  const showHints = useSettings((s) => s.showHints);
+  const keys = useSettings((s) => s.keys);
+  const label = useKeyLabel();
+  const k = (a: KeyAction) => label(keys[a][0] ?? keys[a][1]);
+  // Only what the screen doesn't already say. Every key is listed under Settings, Keys.
   const rows: [string[], string][] =
     control === "aim"
       ? [
-          [["Mouse"], "Aim, up/down to raise the view"],
-          [["Shift"], "Fine aim"],
-          [["Hold", "drag"], "Draw the cue back, release"],
-          [["Arrows"], "Spin"],
+          [["Right button"], "Fine aim"],
+          [[k("moveTip"), "Mouse"], "Spin"],
+          [["Wheel"], "Lean in or back"],
           [["Esc"], "Stand up"],
         ]
       : [
-          [["W", "A", "S", "D"], "Walk"],
-          [["Shift"], "Jog"],
-          [["Mouse"], "Look around"],
-          [["E"], "Step up to the shot"],
-          [["Tab"], "View from above"],
+          [[k("forward"), k("left"), k("back"), k("right")], "Walk"],
+          [[k("jog")], "Jog"],
+          [[k("interact")], "Pick up, use"],
           [["Esc"], "Menu"],
         ];
-  if (control === "loading" || control === "placing") return <span />;
+  if (!showHints || control === "loading" || control === "placing") return <span />;
   return (
     <div className={styles.hints} aria-label="Controls">
-      {rows.map(([keys, label]) => (
-        <div key={label} className={styles.hint}>
+      {rows.map(([ks, text]) => (
+        <div key={text} className={styles.hint}>
           <span>
-            {keys.map((k) => (
-              <Kbd key={k}>{k}</Kbd>
+            {ks.map((key, i) => (
+              <Kbd key={`${key}-${i}`}>{key}</Kbd>
             ))}
           </span>
-          <span>{label}</span>
+          <span>{text}</span>
         </div>
       ))}
     </div>
@@ -173,65 +210,43 @@ function PauseMenu() {
   const paused = useGame((s) => s.paused);
   const mode = useGame((s) => s.mode);
   const router = useRouter();
-  const settings = useSettings();
   const close = () => useGame.setState({ paused: false });
   return (
     <Dialog
       open={paused}
       onClose={close}
       title="Paused"
-      size="sm"
+      description="Settings save automatically and apply right away."
+      size="xl"
+      icon={<IconSettings size={22} />}
+      bodyClassName={styles.settingsBody}
       footer={
         <>
           <Button variant="ghost" icon={<IconHome />} onClick={() => router.push("/home")}>
             Leave table
           </Button>
+          {mode !== "online" && (
+            <Button variant="secondary" icon={<IconRefresh />} onClick={() => (director.rematch(), close())}>
+              Rerack
+            </Button>
+          )}
           <Button onClick={close}>Resume</Button>
         </>
       }
     >
-      <div className={styles.menuList}>
-        <Slider
-          label="Volume"
-          min={0}
-          max={1}
-          step={0.05}
-          value={settings.volume}
-          onChange={(v) => {
-            settings.setVolume(v);
-            setVolume(v);
-          }}
-          showValue
-          formatValue={(v) => `${Math.round(v * 100)}%`}
-        />
-        <Slider
-          label="Camera sensitivity"
-          min={0.2}
-          max={3}
-          step={0.1}
-          value={settings.cameraSensitivity}
-          onChange={settings.setCameraSensitivity}
-          showValue
-          formatValue={(v) => `${v.toFixed(1)}×`}
-        />
-        <Toggle label="Invert vertical look" checked={settings.invertY} onChange={settings.setInvertY} />
-        <Select<Quality>
-          label="Graphics quality"
-          value={settings.quality}
-          onChange={settings.setQuality}
-          options={[
-            { value: "high", label: "High", description: "Sharp shadows, full resolution" },
-            { value: "medium", label: "Medium", description: "Lighter shadows" },
-            { value: "low", label: "Low", description: "For older laptops" },
-          ]}
-        />
-        {mode !== "online" && (
-          <Button variant="secondary" icon={<IconRefresh />} onClick={() => (director.rematch(), close())}>
-            Rerack
-          </Button>
-        )}
-      </div>
+      <SettingsPanel fill />
     </Dialog>
+  );
+}
+
+function FpsCounter() {
+  const show = useSettings((s) => s.showFps);
+  const fps = useFps((s) => s.fps);
+  if (!show) return null;
+  return (
+    <div className={styles.fps} aria-label={`${fps} frames per second`}>
+      {fps} <span>fps</span>
+    </div>
   );
 }
 
@@ -241,6 +256,7 @@ function GameOver() {
   const mySeat = useGame((s) => s.mySeat);
   const mode = useGame((s) => s.mode);
   const seats = useGame((s) => s.seats);
+  const stats = useGame((s) => s.stats);
   const requested = useGame((s) => s.rematchRequested);
   const router = useRouter();
   // Dismissal is remembered per finished rack, so the next game-over opens again.
@@ -249,13 +265,16 @@ function GameOver() {
   const dismissed = dismissedAt === game.shot_number;
   const won = mode === "practice" || game.winner === mySeat;
   const winnerName = seats[game.winner]?.name ?? "Your opponent";
+  const order = mode === "practice" ? [0] : [mySeat, 1 - mySeat];
   return (
     <Dialog
       open={control === "over" && !dismissed}
       onClose={() => setDismissedAt(game.shot_number)}
       title={mode === "practice" ? "Rack cleared" : won ? "You won the rack" : `${winnerName} won the rack`}
       description={useGame.getState().banner?.text}
-      size="sm"
+      size="md"
+      tone={won ? "brass" : "danger"}
+      icon={<IconTrophy size={22} />}
       footer={
         <>
           <Button variant="ghost" icon={<IconHome />} onClick={() => router.push("/home")}>
@@ -266,7 +285,39 @@ function GameOver() {
           </Button>
         </>
       }
-    />
+    >
+      <div className={styles.scoreboard} data-single={order.length === 1 || undefined}>
+        {order.map((seat) => {
+          const info = seats[seat];
+          const st = stats[seat];
+          const group = game.groups?.[seat];
+          return (
+            <div key={seat} className={styles.scoreCol} data-winner={game.winner === seat || undefined}>
+              <Avatar avatar={info?.avatar as never} name={info?.name ?? "?"} size={76} decorative />
+              <div className={styles.scoreName}>{info?.name ?? "Player"}</div>
+              <div className={styles.scoreGroup}>
+                {game.winner === seat ? "Winner" : group ? (group === "solids" ? "Solids" : "Stripes") : "Open table"}
+              </div>
+              <dl className={styles.scoreStats}>
+                <div>
+                  <dt>Shots</dt>
+                  <dd>{st.shots}</dd>
+                </div>
+                <div>
+                  <dt>Potted</dt>
+                  <dd>{st.potted}</dd>
+                </div>
+                <div>
+                  <dt>Fouls</dt>
+                  <dd>{st.fouls}</dd>
+                </div>
+              </dl>
+            </div>
+          );
+        })}
+      </div>
+      {mode !== "practice" && <RewardSummary />}
+    </Dialog>
   );
 }
 
@@ -290,7 +341,7 @@ function Lobby() {
   const online = (friends ?? []).filter((f) => f.online);
   return (
     <div className={styles.center}>
-      <Panel className={styles.lobby} rail padding="lg">
+      <Panel className={styles.lobby} padding="lg">
         <PanelHeader title="Waiting for your friend" subtitle="Share the code or the link. You can walk around while you wait." />
         <div className={styles.codeRow}>
           <span className={styles.code} aria-label={`Match code ${code.split("").join(" ")}`}>
@@ -311,7 +362,7 @@ function Lobby() {
           {friends !== null && online.length === 0 && <div className={styles.muted}>None of your friends are online. Send them the link.</div>}
           {online.map((f) => (
             <div key={f.user.id} className={styles.friendRow}>
-              <Avatar avatar={f.user.avatar} name={f.user.username} size={32} online />
+              <Avatar avatar={f.user.avatar} name={f.user.username} size={40} online />
               <span className={styles.friendName}>{f.user.username}</span>
               <Button
                 size="sm"
@@ -347,14 +398,21 @@ export function Hud() {
         <Banner />
         <div className={styles.bottom}>
           <Hints />
-          <Prompt />
+          <div className={styles.bottomCenter}>
+            <InteractHud />
+            <CurseNotes />
+            <ItemBar />
+            <Prompt />
+          </div>
           <ShotPanel />
         </div>
       </div>
-      {locked && control === "walk" && <span className={styles.crosshair} aria-hidden />}
-      <div className={`${styles.topLeftButtons} ${styles.interactive}`} style={{ left: "auto", right: 16, transform: "translateY(78px)" }}>
+      {locked && control !== "aim" && control !== "loading" && <span className={styles.crosshair} aria-hidden />}
+      <div className={`${styles.menuButton} ${styles.interactive}`}>
         <IconButton label="Menu" icon={<IconSettings />} variant="solid" onClick={() => useGame.setState({ paused: true })} />
       </div>
+      <FpsCounter />
+      <CurseFx />
       <Lobby />
       <PauseMenu />
       <GameOver />

@@ -1,0 +1,267 @@
+// Room layout: where every piece of furniture stands, its walk blocker (Rig.tsx keeps the
+// player out of these) and its physics colliders. All numbers in meters; the table is at the
+// origin with its long axis on x. Walls: back = -z, front = +z, west = -x, east = +x.
+//
+// Rule: nothing stands within LANE of the table rails, so a shot can be played from every side.
+
+import { CUSHION_DEPTH, CUSHION_H, HX, HZ, RAIL_W, ROOM, TABLE_H, TABLE_L } from "../../core/constants";
+import type { SurfaceName } from "../../systems/impacts";
+import type { RoomMatKey } from "./materials";
+
+export type Blocker = { x: number; z: number; hx: number; hz: number };
+/** Static physics box: center + half extents, optional rotation around y. `on`: what it sounds like (wood if left out). */
+export type ColliderBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number; ry?: number; on?: SurfaceName };
+
+/** The rug under the table. */
+export const TABLE_RUG = { w: TABLE_L + 2.4, d: 3.6 };
+
+const { halfX: W, halfZ: D } = ROOM;
+
+/** Minimum free floor between the table rails and any furniture. */
+export const LANE = 1.3;
+export const TABLE_OUT_X = HX + RAIL_W;
+export const TABLE_OUT_Z = HZ + RAIL_W;
+
+// ---------------------------------------------------------------- zones
+
+/** Bar along the east wall: counter, back bar, four stools. */
+export const BAR = {
+  x: 4.55,
+  z: 0.2,
+  hx: 0.31,
+  hz: 2.0,
+  top: 1.1,
+  backX: W - 0.23,
+  stoolX: 3.82,
+  stoolZ: [-1.25, -0.25, 0.75, 1.75],
+  stoolH: 0.76,
+  stoolR: 0.19,
+};
+
+/** Lounge in the back-west corner. */
+export const LOUNGE = {
+  rug: { x: -4.55, z: -3.25, w: 2.9, d: 2.3 },
+  sofa: { x: -4.55, z: -4.12, w: 2.1, d: 0.88, seat: 0.46 },
+  armchair: { x: -5.6, z: -2.7, w: 0.95, d: 0.85, seat: 0.46 },
+  coffee: { x: -4.45, z: -3.05, w: 1.1, d: 0.6, h: 0.42 },
+  lamp: { x: -5.88, z: -4.28 },
+};
+
+/** Jukebox in the front-west corner, facing the room diagonally. */
+export const JUKEBOX = { x: -5.6, z: 3.98, ry: (3 * Math.PI) / 4, w: 0.8, d: 0.5, h: 1.55 };
+/** Where you stand-target the jukebox from (its front face). */
+export const JUKEBOX_FRONT = {
+  x: JUKEBOX.x + Math.sin(JUKEBOX.ry) * 0.36,
+  y: 1.0,
+  z: JUKEBOX.z + Math.cos(JUKEBOX.ry) * 0.36,
+};
+
+/** West wall: cue rack and the abacus scoreboard. */
+export const CUE_RACK = { z: -0.6, w: 1.3, ledgeY: 0.3 };
+export const SCOREBOARD = { z: 1.35, y: 1.75, w: 1.5 };
+
+/** Back wall: drink rail under the neon sign, framed posters, sconces. */
+export const DRINK_RAIL = { hx: 2.3, y: 1.12, depth: 0.24 };
+
+/** Front wall: dartboard, door, trash bin near the bar end. */
+export const DARTBOARD = { x: -2.4, y: 1.73, r: 0.225, faceZ: D - 0.0715 };
+export const DOOR = { x: 2.8, w: 1.0, h: 2.15 };
+export const BIN = { x: 4.7, z: 3.2, r: 0.2, h: 0.5 };
+
+/** TV cart against the front wall, between the poster and the door. `ry` turns it to the room. */
+export const TV_STAND = { x: 1.25, z: D - 0.3, ry: Math.PI, w: 0.58, d: 0.42, top: 0.62 };
+
+export const PLANTS: { x: number; z: number; kind: "snake" | "palm" }[] = [
+  { x: W - 0.45, z: -D + 0.45, kind: "palm" },
+  { x: W - 0.45, z: D - 0.45, kind: "snake" },
+  { x: -3.12, z: -D + 0.38, kind: "snake" },
+];
+
+// ---------------------------------------------------------------- walk blockers
+
+const STATIC_BLOCKERS: Blocker[] = [
+  // Bar counter through to the east wall (the bartender's side is off limits).
+  { x: (BAR.x - BAR.hx + W) / 2, z: BAR.z, hx: (W - (BAR.x - BAR.hx)) / 2, hz: BAR.hz },
+  ...BAR.stoolZ.map((z) => ({ x: BAR.stoolX, z, hx: 0.17, hz: 0.17 })),
+  // Lounge
+  { x: LOUNGE.sofa.x, z: LOUNGE.sofa.z, hx: LOUNGE.sofa.w / 2, hz: LOUNGE.sofa.d / 2 },
+  { x: LOUNGE.armchair.x, z: LOUNGE.armchair.z, hx: LOUNGE.armchair.d / 2, hz: LOUNGE.armchair.w / 2 },
+  { x: LOUNGE.coffee.x, z: LOUNGE.coffee.z, hx: LOUNGE.coffee.w / 2, hz: LOUNGE.coffee.d / 2 },
+  { x: LOUNGE.lamp.x, z: LOUNGE.lamp.z, hx: 0.17, hz: 0.17 },
+  // Jukebox (AABB of the rotated cabinet)
+  { x: JUKEBOX.x, z: JUKEBOX.z, hx: 0.46, hz: 0.46 },
+  // Wall pieces
+  { x: -W + 0.08, z: CUE_RACK.z, hx: 0.08, hz: CUE_RACK.w / 2 },
+  { x: 0, z: -D + DRINK_RAIL.depth / 2, hx: DRINK_RAIL.hx, hz: DRINK_RAIL.depth / 2 },
+  { x: TV_STAND.x, z: TV_STAND.z, hx: TV_STAND.w / 2, hz: TV_STAND.d / 2 },
+  // Bin and plants
+  { x: BIN.x, z: BIN.z, hx: BIN.r + 0.02, hz: BIN.r + 0.02 },
+  ...PLANTS.map((p) => ({ x: p.x, z: p.z, hx: 0.22, hz: 0.22 })),
+];
+
+/** Furniture footprints in the x/z plane. Read by Rig.tsx every frame. */
+export const ROOM_BLOCKERS: Blocker[] = [...STATIC_BLOCKERS];
+
+/** Pushes a point (the player's feet) out of every furniture footprint, padded by `radius`. */
+export function resolveRoomCollision(p: { x: number; z: number }, radius: number): void {
+  for (const b of ROOM_BLOCKERS) {
+    const ox = b.hx + radius - Math.abs(p.x - b.x);
+    const oz = b.hz + radius - Math.abs(p.z - b.z);
+    if (ox <= 0 || oz <= 0) continue;
+    if (ox < oz) p.x += Math.sign(p.x - b.x || 1) * ox;
+    else p.z += Math.sign(p.z - b.z || 1) * oz;
+  }
+}
+
+/** Where the player is allowed to stand (mirrors the clamp in Rig.tsx). */
+export const PLAYER_BOUNDS = { minX: -W + 0.45, maxX: W - 1.0, minZ: -D + 0.4, maxZ: D - 0.4 };
+
+// ---------------------------------------------------------------- physics colliders
+
+const TX = TABLE_OUT_X + 0.04;
+const TZ = TABLE_OUT_Z + 0.04;
+/** Bed up to the cloth, then the cushions and the higher wooden rails around it, so things
+ *  land on the cloth among the balls. */
+export const TABLE_COLLIDERS: ColliderBox[] = [
+  { x: 0, y: TABLE_H / 2, z: 0, hx: TX, hy: TABLE_H / 2, hz: TZ, on: "cloth" },
+  ...[-1, 1].flatMap((s): ColliderBox[] => {
+    const cushion = { y: TABLE_H + CUSHION_H / 2, hy: CUSHION_H / 2, on: "rail" as const };
+    const rail = { y: TABLE_H + 0.04, hy: 0.04 };
+    const inX = HX + CUSHION_DEPTH;
+    const inZ = HZ + CUSHION_DEPTH;
+    return [
+      { ...cushion, x: s * (HX + CUSHION_DEPTH / 2), z: 0, hx: CUSHION_DEPTH / 2, hz: HZ },
+      { ...cushion, x: 0, z: s * (HZ + CUSHION_DEPTH / 2), hx: HX, hz: CUSHION_DEPTH / 2 },
+      { ...rail, x: (s * (inX + TX)) / 2, z: 0, hx: (TX - inX) / 2, hz: TZ },
+      { ...rail, x: 0, z: (s * (inZ + TZ)) / 2, hx: TX, hz: (TZ - inZ) / 2 },
+    ];
+  }),
+];
+
+const S = LOUNGE.sofa;
+const A = LOUNGE.armchair;
+const C = LOUNGE.coffee;
+
+export const FURNITURE_COLLIDERS: ColliderBox[] = [
+  // Bar counter, back bar cabinet and the bottle shelves
+  { x: BAR.x, y: BAR.top / 2, z: BAR.z, hx: BAR.hx + 0.05, hy: BAR.top / 2, hz: BAR.hz + 0.05 },
+  { x: BAR.backX, y: 0.45, z: BAR.z, hx: 0.23, hy: 0.45, hz: 1.9 },
+  { x: W - 0.11, y: 1.65, z: BAR.z, hx: 0.11, hy: 0.75, hz: 1.8, on: "glass" },
+  // Sofa: seat, back, arms
+  { x: S.x, y: S.seat / 2, z: S.z + 0.06, hx: S.w / 2, hy: S.seat / 2, hz: S.d / 2 - 0.06, on: "soft" },
+  { x: S.x, y: 0.62, z: S.z - S.d / 2 + 0.12, hx: S.w / 2, hy: 0.24, hz: 0.12, on: "soft" },
+  { x: S.x - S.w / 2 + 0.09, y: 0.31, z: S.z, hx: 0.09, hy: 0.31, hz: S.d / 2, on: "soft" },
+  { x: S.x + S.w / 2 - 0.09, y: 0.31, z: S.z, hx: 0.09, hy: 0.31, hz: S.d / 2, on: "soft" },
+  // Armchair (faces +x): seat, back, arms
+  { x: A.x + 0.05, y: A.seat / 2, z: A.z, hx: A.d / 2 - 0.05, hy: A.seat / 2, hz: A.w / 2, on: "soft" },
+  { x: A.x - A.d / 2 + 0.11, y: 0.6, z: A.z, hx: 0.11, hy: 0.24, hz: A.w / 2, on: "soft" },
+  { x: A.x, y: 0.31, z: A.z - A.w / 2 + 0.08, hx: A.d / 2, hy: 0.31, hz: 0.08, on: "soft" },
+  { x: A.x, y: 0.31, z: A.z + A.w / 2 - 0.08, hx: A.d / 2, hy: 0.31, hz: 0.08, on: "soft" },
+  // Coffee table top (legs are open underneath for rolling balls)
+  { x: C.x, y: C.h - 0.03, z: C.z, hx: C.w / 2, hy: 0.03, hz: C.d / 2 },
+  { x: C.x, y: 0.12, z: C.z, hx: C.w / 2 - 0.06, hy: 0.02, hz: C.d / 2 - 0.06 },
+  // Floor lamp pole
+  { x: LOUNGE.lamp.x, y: 0.82, z: LOUNGE.lamp.z, hx: 0.06, hy: 0.82, hz: 0.06, on: "metal" },
+  // Jukebox
+  { x: JUKEBOX.x, y: JUKEBOX.h / 2, z: JUKEBOX.z, hx: JUKEBOX.w / 2, hy: JUKEBOX.h / 2, hz: JUKEBOX.d / 2, ry: JUKEBOX.ry },
+  // Cue rack ledge and backboard
+  { x: -W + 0.07, y: 0.85, z: CUE_RACK.z, hx: 0.07, hy: 0.65, hz: CUE_RACK.w / 2 },
+  { x: -W + 0.1, y: CUE_RACK.ledgeY - 0.02, z: CUE_RACK.z, hx: 0.1, hy: 0.02, hz: CUE_RACK.w / 2 },
+  // Drink rail
+  { x: 0, y: DRINK_RAIL.y - 0.02, z: -D + DRINK_RAIL.depth / 2, hx: DRINK_RAIL.hx, hy: 0.02, hz: DRINK_RAIL.depth / 2 },
+  // TV cart: top and lower shelf
+  { x: TV_STAND.x, y: TV_STAND.top - 0.02, z: TV_STAND.z, hx: TV_STAND.w / 2, hy: 0.02, hz: TV_STAND.d / 2 },
+  { x: TV_STAND.x, y: 0.19, z: TV_STAND.z, hx: TV_STAND.w / 2, hy: 0.1, hz: TV_STAND.d / 2 },
+  // Plant pots
+  ...PLANTS.map((p) => ({ x: p.x, y: 0.22, z: p.z, hx: 0.19, hy: 0.22, hz: 0.19, on: "pot" as const })),
+];
+
+/** Bar stools as cylinders: [halfHeight, radius] at each stool. */
+export const STOOL_COLLIDERS = BAR.stoolZ.map((z) => ({ x: BAR.stoolX, z, hh: BAR.stoolH / 2, r: BAR.stoolR }));
+
+// ---------------------------------------------------------------- props
+
+export type PropKind = "bottle" | "paper" | "rubber" | "chalk" | "cushion" | "tv" | "dart" | "coaster" | "magazine" | "tape" | "cue";
+
+export type PropSpawn = {
+  id: string;
+  kind: PropKind;
+  pos: [number, number, number];
+  /** Euler rotation in radians. */
+  rot?: [number, number, number];
+  /** Its main material, for kinds that come in several looks. */
+  skin?: RoomMatKey;
+  /** Hangs, stands or lies in its place, out of the simulation, until someone takes it. */
+  mounted?: boolean;
+  /** Left out when room detail is off. */
+  detail?: boolean;
+};
+
+const counterY = BAR.top;
+const PI = Math.PI;
+/** Half the length of a dart, and how deep its point goes into the board. */
+export const DART = { half: 0.075, depth: 0.012 };
+export const CUE_STICK = 1.42;
+const RACK_WOODS: RoomMatKey[] = ["walnut", "ivory", "walnutDark", "walnut", "leatherDark", "ivory", "walnutDark", "walnut"];
+const TAPE_SKINS: RoomMatKey[] = ["jukeGrille", "leather", "jukeGrille", "fabric", "jukeGrille"];
+
+export const PROP_SPAWNS: PropSpawn[] = [
+  { id: "bottle-1", kind: "bottle", skin: "glassAmber", pos: [BAR.x - 0.12, counterY + 0.135, -1.0] },
+  { id: "bottle-2", kind: "bottle", skin: "glassGreen", pos: [BAR.x - 0.08, counterY + 0.135, -0.72] },
+  { id: "bottle-3", kind: "bottle", skin: "glassAmber", pos: [BAR.x - 0.14, counterY + 0.135, 1.25] },
+  { id: "bottle-4", kind: "bottle", skin: "glassGreen", pos: [-0.9, DRINK_RAIL.y + 0.135, -D + 0.12] },
+  { id: "paper-1", kind: "paper", pos: [C.x + 0.28, C.h + 0.046, C.z + 0.08] },
+  { id: "paper-2", kind: "paper", pos: [C.x - 0.2, C.h + 0.046, C.z - 0.1] },
+  { id: "paper-3", kind: "paper", pos: [BIN.x - 0.6, 0.046, BIN.z + 0.35] },
+  { id: "rubber-1", kind: "rubber", pos: [-3.5, 0.061, -2.35] },
+  { id: "chalk-1", kind: "chalk", pos: [0.55, DRINK_RAIL.y + 0.0125, -D + 0.12] },
+  { id: "chalk-2", kind: "chalk", pos: [-W + 0.11, CUE_RACK.ledgeY + 0.0125, CUE_RACK.z + 0.45] },
+  { id: "cushion-1", kind: "cushion", pos: [S.x + 0.55, S.seat + 0.075, S.z + 0.02], rot: [-0.35, 0.3, 0] },
+  { id: "tv-1", kind: "tv", pos: [TV_STAND.x, TV_STAND.top + 0.18, TV_STAND.z], rot: [0, TV_STAND.ry, 0] },
+  ...([[-0.04, 0.06], [0.07, -0.02], [-0.02, -0.11]] as const).map(
+    ([x, y], i): PropSpawn => ({
+      id: `dart-${i + 1}`,
+      kind: "dart",
+      pos: [DARTBOARD.x + x, DARTBOARD.y + y, DARTBOARD.faceZ + DART.depth - DART.half],
+      mounted: true,
+    }),
+  ),
+  ...[-1.55, -0.4, 0.9, 1.7].map(
+    (z, i): PropSpawn => ({ id: `coaster-${i + 1}`, kind: "coaster", pos: [BAR.x - 0.16, counterY + 0.002, z], mounted: true, detail: true }),
+  ),
+  // House cues in the rack
+  ...RACK_WOODS.map(
+    (skin, i): PropSpawn => ({
+      id: `cue-${i + 1}`,
+      kind: "cue",
+      skin,
+      pos: [-W + 0.06, CUE_RACK.ledgeY + CUE_STICK / 2, CUE_RACK.z + CUE_RACK.w / 2 - 0.14 - i * ((CUE_RACK.w - 0.28) / 7)],
+      rot: [0, 0, -0.02],
+      mounted: true,
+      detail: true,
+    }),
+  ),
+  // Tapes under the TV: a row and one lying flat
+  ...TAPE_SKINS.map(
+    (skin, i): PropSpawn => ({ id: `tape-${i + 1}`, kind: "tape", skin, pos: [TV_STAND.x + 0.2 - i * 0.031, 0.2275, TV_STAND.z - 0.05], rot: [0, PI, 0], mounted: true, detail: true }),
+  ),
+  { id: "tape-6", kind: "tape", skin: "jukeGrille", pos: [TV_STAND.x - 0.1, 0.189, TV_STAND.z - 0.05], rot: [PI / 2, PI / 2, 0], mounted: true, detail: true },
+  // Magazines on the shelf of the coffee table
+  { id: "magazine-1", kind: "magazine", skin: "fabric", pos: [C.x - 0.2, 0.136, C.z + 0.02], rot: [0, 0.2, 0], mounted: true, detail: true },
+  { id: "magazine-2", kind: "magazine", skin: "ivory", pos: [C.x - 0.18, 0.148, C.z], rot: [0, -0.1, 0], mounted: true, detail: true },
+];
+
+export const PROP_LABELS: Record<PropKind, string> = {
+  bottle: "bottle",
+  paper: "paper ball",
+  rubber: "rubber ball",
+  chalk: "chalk",
+  cushion: "cushion",
+  tv: "TV",
+  dart: "dart",
+  coaster: "coaster",
+  magazine: "magazine",
+  tape: "tape",
+  cue: "house cue",
+};
+

@@ -1,0 +1,55 @@
+/* Pocketed balls: one small line inside the turn capsule, at the top of the screen. */
+.balls {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin: 1px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ball {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--paper);
+  border-radius: 50%;
+  background: var(--c);
+  overflow: hidden;
+  animation: drop 420ms var(--ease-out) both;
+}
+
+.ball[data-stripe] {
+  background: linear-gradient(180deg, var(--paper) 0 20%, var(--c) 20% 80%, var(--paper) 80%);
+}
+
+.ball[data-cue] {
+  background: var(--paper);
+  border: 3px solid var(--foul);
+}
+
+.num {
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  font: 800 9px / 1 var(--font-ui);
+  letter-spacing: -0.04em;
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ball {
+    animation: none;
+  }
+}

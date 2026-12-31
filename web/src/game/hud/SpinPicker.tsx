@@ -3,7 +3,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import styles from "./hud.module.css";
 
-type Props = { x: number; y: number; onChange: (x: number, y: number) => void };
+type Props = { x: number; y: number; onChange: (x: number, y: number) => void; disabled?: boolean };
 
 function describe(x: number, y: number): string {
   if (Math.hypot(x, y) < 0.08) return "Center ball";
@@ -13,12 +13,12 @@ function describe(x: number, y: number): string {
 }
 
 /** Where the tip hits the cue ball. Drag on the ball or use the arrow keys. */
-export function SpinPicker({ x, y, onChange }: Props) {
+export function SpinPicker({ x, y, onChange, disabled }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   const setFrom = (e: PointerEvent) => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || disabled) return;
     const r = el.getBoundingClientRect();
     // The usable area is the inner 70% of the face (miscue limit).
     const nx = ((e.clientX - r.left) / r.width - 0.5) / 0.35;
@@ -28,6 +28,7 @@ export function SpinPicker({ x, y, onChange }: Props) {
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (disabled) return;
     const step = 0.12;
     const map: Record<string, [number, number]> = {
       ArrowUp: [0, step],
@@ -50,7 +51,8 @@ export function SpinPicker({ x, y, onChange }: Props) {
         ref={ref}
         className={styles.spin}
         role="slider"
-        tabIndex={0}
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled || undefined}
         aria-label="Cue ball spin"
         aria-valuetext={describe(x, y)}
         onPointerDown={(e) => {
@@ -60,13 +62,13 @@ export function SpinPicker({ x, y, onChange }: Props) {
         onPointerMove={(e) => {
           if (e.buttons & 1) setFrom(e);
         }}
-        onDoubleClick={() => onChange(0, 0)}
+        onDoubleClick={() => !disabled && onChange(0, 0)}
         onKeyDown={onKey}
       >
         <span className={styles.spinLimit} />
         <span className={styles.spinDot} style={{ left: `${50 + x * 35}%`, top: `${50 - y * 35}%` }} />
       </div>
-      <span className={styles.spinReadout}>{describe(x, y)}</span>
+      <span className={styles.spinReadout}>{disabled ? "No spin: buttered" : describe(x, y)}</span>
     </div>
   );
 }

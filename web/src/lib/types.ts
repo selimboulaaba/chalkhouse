@@ -1,13 +1,20 @@
 // Shared types for the Chalkhouse web client. Mirrors PLAN.md §6.
 
-export type Hat = 'none' | 'cap' | 'fedora' | 'beanie' | 'crown';
-export type Cue = 'walnut' | 'ebony' | 'maple';
+import type { Profile, RewardGrant, SabotageId } from './economy';
+
+export type Hat = 'none' | 'cap' | 'fedora' | 'beanie' | 'crown' | 'party' | 'cowboy' | 'propeller' | 'tophat' | 'viking' | 'halo';
+export type Cue = 'walnut' | 'ebony' | 'maple' | 'bamboo' | 'cherry' | 'carbon' | 'ice' | 'neon' | 'gold';
+export type Cloth = 'blue' | 'green' | 'burgundy' | 'charcoal' | 'purple' | 'gold';
 
 export interface Avatar {
   /** Hex color, e.g. "#C9A04E". */
   color: string;
   hat: Hat;
   cue: Cue;
+  /** Table cloth you see at your own table. Missing on old accounts: blue. */
+  cloth?: Cloth;
+  /** 3D character model id (lib/characters.ts). Missing or empty: the default one. */
+  character?: string;
 }
 
 export interface User {
@@ -94,6 +101,15 @@ export interface Shot {
   spin_y: number;
 }
 
+/** A thrown object hitting a rolling ball. */
+export interface Knock {
+  /** Simulation step (1/1200 s) since the strike. */
+  step: number;
+  ball: number;
+  /** Change in velocity, m/s. */
+  dv: { x: number; z: number };
+}
+
 /** pool-core `Game` serialized as JSON. Owned and refined by the game module. */
 export type GameStateJson = Record<string, unknown>;
 /** pool-core `ShotOutcome` serialized as JSON. */
@@ -116,6 +132,8 @@ export type ClientMessage =
   | { t: 'aim'; angle: number; power: number; spin_x: number; spin_y: number }
   | { t: 'shoot'; shot: Shot }
   | { t: 'place_cue'; x: number; z: number }
+  | { t: 'use_item'; item: SabotageId; x: number; z: number }
+  | { t: 'knock'; seq: number; knock: Knock; prop: string }
   | { t: 'chat'; text: string }
   | { t: 'ping' };
 
@@ -141,6 +159,17 @@ export type ServerMessage =
   | { t: 'aim'; user_id?: string; angle: number; power: number; spin_x: number; spin_y: number }
   | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
   | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }
+  | { t: 'knocked'; seq: number; seat: number; prop: string; knocks: Knock[]; state: GameStateJson; outcome: ShotOutcomeJson }
+  | {
+      t: 'item_used';
+      seq: number;
+      use: { item: SabotageId; seat: number; x: number; z: number; seed: number };
+      state_before: GameStateJson;
+      state: GameStateJson;
+      outcome: { item: SabotageId; seat: number; pos: { x: number; z: number }; blocked: boolean; respotted: number[] };
+    }
+  | { t: 'profile'; profile: Profile }
+  | { t: 'rewards'; grant: RewardGrant }
   | { t: 'game_over'; winner_seat: number; winner_user_id: string }
   | { t: 'chat'; user_id: string; text: string; at?: string }
   | { t: 'error'; msg: string }

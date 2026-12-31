@@ -1,3 +1,4 @@
+import type { Vector3 } from "three";
 import { HX, HZ, RAIL_W, WALK } from "./constants";
 
 /** Half extents of the table footprint the avatar can't walk through. */
@@ -36,4 +37,11 @@ export function distanceToTable(x: number, z: number): number {
 
 export function wrapAngle(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+/** Right hand of someone standing at `pos`, facing `yaw`. */
+export function handPoint(body: { pos: Vector3; yaw: number }, out: Vector3): Vector3 {
+  const s = Math.sin(body.yaw);
+  const c = Math.cos(body.yaw);
+  return out.set(body.pos.x + s * 0.42 - c * 0.36, 1.24, body.pos.z + c * 0.42 + s * 0.36);
 }

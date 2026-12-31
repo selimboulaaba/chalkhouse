@@ -12,31 +12,57 @@ export class PoolGame {
         wasm.__wbg_poolgame_free(ptr, 0);
     }
     /**
-     * Applies a shot with the rules. Returns `{outcome, events, duration}` JSON;
+     * Applies a shot with the rules. `knocks_json` is a `Knock` array in order of `step`: things
+     * thrown at the rolling balls. Returns `{outcome, events, duration}` JSON;
      * frames are fetched afterwards with `frames()`.
      * @param {number} angle
      * @param {number} power
      * @param {number} spin_x
      * @param {number} spin_y
+     * @param {string} knocks_json
      * @returns {string}
      */
-    applyShot(angle, power, spin_x, spin_y) {
-        let deferred2_0;
-        let deferred2_1;
+    applyShot(angle, power, spin_x, spin_y, knocks_json) {
+        let deferred7_0;
+        let deferred7_1;
         try {
-            const ret = wasm.poolgame_applyShot(this.__wbg_ptr, angle, power, spin_x, spin_y);
-            var ptr1 = ret[0];
-            var len1 = ret[1];
+            const val2 = +angle;
+            const val3 = +power;
+            const val4 = +spin_x;
+            const val5 = +spin_y;
+            const ptr0 = passStringToWasm0(knocks_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.poolgame_applyShot(this.__wbg_ptr, val2, val3, val4, val5, ptr0, len0);
+            var ptr6 = ret[0];
+            var len6 = ret[1];
             if (ret[3]) {
-                ptr1 = 0; len1 = 0;
+                ptr6 = 0; len6 = 0;
                 throw takeFromExternrefTable0(ret[2]);
             }
-            deferred2_0 = ptr1;
-            deferred2_1 = len1;
-            return getStringFromWasm0(ptr1, len1);
+            deferred7_0 = ptr6;
+            deferred7_1 = len6;
+            return getStringFromWasm0(ptr6, len6);
         } finally {
-            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+            wasm.__wbindgen_free(deferred7_0, deferred7_1, 1);
         }
+    }
+    /**
+     * `ItemUse` JSON the bot wants to play against the current shooter, or undefined.
+     * @param {string} level
+     * @param {number} seed
+     * @returns {string | undefined}
+     */
+    botItem(level, seed) {
+        const val2 = +seed;
+        const ptr0 = passStringToWasm0(level, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.poolgame_botItem(this.__wbg_ptr, ptr0, len0, val2);
+        let v3;
+        if (ret[0] !== 0) {
+            v3 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v3;
     }
     /**
      * `level`: "easy" | "medium" | "hard". Returns `{place, shot}` JSON without applying it.
@@ -83,6 +109,24 @@ export class PoolGame {
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * Why `seat` can't use `item` now, or undefined if it can.
+     * @param {number} seat
+     * @param {string} item
+     * @returns {string | undefined}
+     */
+    itemProblem(seat, item) {
+        const val2 = +seat;
+        const ptr0 = passStringToWasm0(item, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.poolgame_itemProblem(this.__wbg_ptr, val2, ptr0, len0);
+        let v3;
+        if (ret[0] !== 0) {
+            v3 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v3;
     }
     /**
      * Replaces the state with an authoritative one from the server.
@@ -134,8 +178,39 @@ export class PoolGame {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
         }
     }
+    /**
+     * Fresh rack with sabotage allowed or not.
+     * @param {boolean} sabotage
+     */
+    resetRack(sabotage) {
+        wasm.poolgame_resetRack(this.__wbg_ptr, sabotage);
+    }
     reset() {
         wasm.poolgame_reset(this.__wbg_ptr);
+    }
+    /**
+     * `Rewards` JSON for a finished rack; `percent` scales it (100 = online).
+     * @param {number} seat
+     * @param {number} percent
+     * @returns {string}
+     */
+    rewardsJson(seat, percent) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.poolgame_rewardsJson(this.__wbg_ptr, seat, percent);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
     }
     /**
      * Physics only, no rules — used for previews.
@@ -203,6 +278,32 @@ export class PoolGame {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * Uses an item (`ItemUse` JSON). Returns `{outcome, events, duration}` JSON; for
+     * shocks, `frames()` then has the playback (otherwise it is empty).
+     * @param {string} use_json
+     * @returns {string}
+     */
+    useItem(use_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(use_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.poolgame_useItem(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
 }
