@@ -14,3 +14,6 @@ wasm = ["dep:wasm-bindgen", "dep:serde_json"]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true, features = ["float_roundtrip"] }
 wasm-bindgen = { version = "0.2", optional = true }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

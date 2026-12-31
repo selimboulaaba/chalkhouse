@@ -1,47 +1,79 @@
-.wrap {
+/* Sign in and first run: the red cloth, edge to edge, under the header. */
+.wrap,
+.split {
+  position: relative;
   flex: 1;
+  margin-top: -84px;
+  background: var(--red);
+  color: var(--ink);
+}
+
+.wrap {
   display: grid;
   place-items: center;
-  padding: clamp(24px, 6vh, 72px) var(--gutter) 64px;
+  padding: 104px var(--gutter) 64px;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 500px);
+  align-items: center;
+  gap: 40px;
+  overflow: hidden;
+  padding: 104px clamp(16px, 7vw, 120px) 48px;
+  min-height: 100dvh;
+}
+
+/* The door ball, standing on the bottom edge of the page. */
+.art {
+  position: absolute;
+  left: -90px;
+  bottom: 0;
+  --logo-shell: var(--ink);
+  --logo-ball: #ffffff;
+}
+
+.door {
+  width: auto;
+  height: min(86vh, 58vw);
+  max-width: none;
+}
+
+.split .card {
+  grid-column: 2;
 }
 
 .card {
+  position: relative;
   width: 100%;
-  max-width: 460px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 28px;
 }
 
 .wide {
-  max-width: 880px;
-}
-
-.mark {
-  color: var(--brass);
+  max-width: 1040px;
 }
 
 .title {
-  font-size: clamp(var(--fs-5), 8vw, var(--fs-6));
-  font-weight: 800;
-  line-height: 0.95;
+  font-size: clamp(2rem, 5vw, 2.75rem);
 }
 
 .lede {
-  margin-top: 10px;
+  margin-top: 18px;
   color: var(--text-2);
 }
 
 .lede strong {
-  color: var(--ivory);
-  font-weight: 600;
+  color: var(--text);
+  font-weight: 700;
   word-break: break-all;
 }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 22px;
 }
 
 .row {
@@ -58,21 +90,21 @@
 }
 
 .linkButton {
-  padding: 4px 2px;
+  padding: 8px 4px;
   border: 0;
   background: none;
-  color: var(--chalk);
+  color: var(--text);
   font-size: var(--fs-0);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  border-radius: 4px;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  border-radius: 6px;
 }
 
 .linkButton:hover:not(:disabled) {
-  color: var(--ivory);
+  text-decoration-color: var(--mark);
 }
 
 .linkButton:disabled {
@@ -81,66 +113,76 @@
   cursor: default;
 }
 
-.linkButton:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-/* Onboarding / avatar editor */
+/* Avatar editor */
 .editor {
   display: grid;
-  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
-  gap: clamp(20px, 4vw, 40px);
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 56px);
   align-items: start;
 }
 
 .preview {
+  position: sticky;
+  top: 24px;
   display: flex;
   flex-direction: column;
+  gap: 16px;
+}
+
+/* Your color, your character. */
+.stage {
+  display: grid;
+  place-items: end center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+
+.portrait {
+  width: 84%;
+  height: auto;
+}
+
+.previewId {
+  display: flex;
   align-items: center;
   gap: 14px;
-  padding: 28px 16px 22px;
-  text-align: center;
+}
+
+.previewText {
+  min-width: 0;
 }
 
 .previewName {
   font-family: var(--font-display);
-  font-size: var(--fs-4);
-  font-weight: 800;
-  line-height: 1;
-  max-width: 100%;
+  font-size: var(--fs-2);
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 
 .previewMeta {
+  margin-top: 3px;
   font-size: var(--fs-00);
-  color: rgb(243 238 226 / 0.8);
+  color: var(--text-2);
 }
 
 .fields {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 28px;
   min-width: 0;
 }
 
 .group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .groupLabel {
   font-size: var(--fs-0);
-  font-weight: 600;
-}
-
-.hatOption {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 22px;
-  overflow: hidden;
+  font-weight: 700;
 }
 
 .actions {
@@ -151,8 +193,51 @@
   padding-top: 4px;
 }
 
+@media (max-width: 960px) {
+  .split {
+    grid-template-columns: minmax(0, 540px);
+    justify-content: center;
+    align-items: start;
+    align-content: start;
+  }
+
+  .split .card {
+    grid-column: 1;
+  }
+
+  .art {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .door {
+    height: 44vh;
+  }
+}
+
+@media (max-width: 860px) {
+  .wrap,
+  .split {
+    margin-top: -72px;
+    padding-top: 88px;
+  }
+}
+
 @media (max-width: 720px) {
   .editor {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview {
+    position: static;
+  }
+
+  .stage {
+    width: 220px;
+    margin: 0 auto;
+  }
+
+  .previewId {
+    justify-content: center;
   }
 }

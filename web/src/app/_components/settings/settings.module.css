@@ -1,0 +1,244 @@
+.tab {
+  display: grid;
+  gap: var(--s-8);
+  padding-top: var(--s-4);
+}
+
+.group {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.groupTitle {
+  font-size: var(--fs-2);
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.rows {
+  display: grid;
+  gap: var(--s-6);
+}
+
+.note {
+  font-size: var(--fs-0);
+  color: var(--text-2);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.keys {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+}
+
+.keyRow {
+  display: grid;
+  grid-template-columns: minmax(120px, auto) 1fr;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--fs-0);
+}
+
+.keyRow dt {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.keyRow dd {
+  margin: 0;
+  color: var(--text-2);
+}
+
+@media (max-width: 520px) {
+  .keyRow {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+/* ---- Layout: nav + scrolling content ---- */
+.panel {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 56px);
+  min-height: 0;
+}
+
+/* Inside a dialog: take the available height; only .content scrolls. */
+.panelFill {
+  height: 100%;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font: 700 var(--fs-0) / 1.2 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.navItem:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.navItem:focus-visible {
+  outline-offset: -3px;
+}
+
+.navItemActive,
+.navItemActive:hover {
+  background: var(--pick);
+  color: var(--on-pick);
+}
+
+.navIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+}
+
+.navKbd {
+  min-width: 20px;
+  font-size: 11px;
+}
+
+.navItemActive .navKbd {
+  background: var(--on-pick);
+  color: var(--pick);
+}
+
+.content {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 10px 4px 4px;
+}
+
+.content:focus-visible {
+  outline: none;
+}
+
+.content > .tab {
+  padding-top: 0;
+}
+
+/* ---- Key bindings ---- */
+.bindings {
+  display: grid;
+  gap: var(--s-6);
+}
+
+.bindGroup {
+  display: grid;
+}
+
+.bindGroupTitle {
+  padding-bottom: 6px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-1);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.bindRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 124px 124px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 2px solid var(--line);
+}
+
+.bindName {
+  font-size: var(--fs-0);
+  color: var(--text);
+}
+
+.keyCap {
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--text);
+  font: 700 var(--fs-0) / 1 var(--font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.keyCap:hover {
+  background: var(--well-hi);
+}
+
+.keyCapEmpty {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.keyCapActive,
+.keyCapActive:hover {
+  background: var(--red);
+  color: var(--ink);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  50% {
+    background: var(--red-hi);
+  }
+}
+
+@media (max-width: 700px) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-6);
+  }
+  /* In a dialog the nav keeps its height and the content takes the rest. */
+  .panelFill {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .nav {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .navItem {
+    flex: none;
+  }
+  .navKbd {
+    display: none;
+  }
+  .bindRow {
+    grid-template-columns: minmax(0, 1fr) 92px 92px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keyCapActive {
+    animation: none;
+  }
+}

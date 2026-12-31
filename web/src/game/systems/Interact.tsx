@@ -1,0 +1,254 @@
+"use client";
+
+// Walking-around interactions: target the nearest thing you look at, pick it up, carry it,
+// throw or drop it, and switch the jukebox on and off.
+
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useRef } from "react";
+import * as THREE from "three";
+import { getSettings, isBound } from "@/lib/settings";
+import { ROOM } from "../core/constants";
+import { GESTURES, startGesture } from "../core/gestures";
+import { rt } from "../core/runtime";
+import { useGame } from "../core/store";
+import { heldPose } from "../scene/items/HandItems";
+import { JUKEBOX_FRONT, PROP_LABELS } from "../scene/room/layout";
+import { roomMaterials } from "../scene/room/materials";
+import { roomProps, unmountProp, useRoom, type InteractTarget, type PropEntry } from "../scene/room/store";
+import { unlockAudio } from "./audio";
+import { sound } from "./impacts";
+import { jukebox } from "./music";
+
+const REACH = 1.6;
+const JUKEBOX_REACH = 1.9;
+/** cos of the half-angle in front of the camera that counts as "looking at it". */
+const FACING = 0.5;
+const CHARGE_TIME = 0.8;
+/** A tap skips this much of the wind-up, so it still feels instant. */
+const QUICK = 0.55;
+/** Speeds in m/s: a tap is already a real toss. The TV starts softer, so it can be put on the cloth. */
+const THROW = { min: 5.5, max: 11, tvMin: 3, tvMax: 9, lift: 0.1 };
+/** A click that only grabs the mouse pointer is not a throw. */
+const LOCK_CLICK = 0.2;
+const holdsTv = () => rt.held?.startsWith("tv") ?? false;
+
+const fwd = new THREE.Vector3();
+const to = new THREE.Vector3();
+const from = new THREE.Vector3();
+const turned = new THREE.Quaternion();
+const dir = new THREE.Vector3();
+const FORWARD = new THREE.Vector3(0, 0, 1);
+
+/** True while the player is on foot (not aiming, placing or in a menu). */
+function onFoot(): boolean {
+  const s = useGame.getState();
+  if (s.paused) return false;
+  return s.control === "walk" || s.control === "lobby" || s.control === "over" || (s.control === "shooting" && (rt.cue.owner === "other" || !rt.cue.visible)); // yours too, once you've stood up
+}
+
+function throwSpeed(charge: number): number {
+  return holdsTv() ? THREE.MathUtils.lerp(THROW.tvMin, THROW.tvMax, charge) : THREE.MathUtils.lerp(THROW.min, THROW.max, charge);
+}
+
+const heldProp = (): PropEntry | null => (rt.held ? (roomProps.get(rt.held) ?? null) : null);
+
+function pickUp(id: string): void {
+  const p = roomProps.get(id);
+  if (!p || p.respawnIn >= 0) return;
+  unmountProp(p);
+  p.held = true;
+  p.body.setEnabled(false);
+  rt.held = id;
+  useRoom.setState({ heldId: id, holding: p.label, target: null, charge: 0 });
+  useGame.setState({ selectedItem: null });
+}
+
+/** Lets go of the held prop with a velocity (zero = drop). */
+function release(camera: THREE.Camera, speed: number): void {
+  const p = heldProp();
+  // From the hand, exactly as it was drawn there.
+  heldPose(p?.kind ?? "", from, turned);
+  rt.held = null;
+  useRoom.setState({ heldId: null, holding: null, charge: 0 });
+  if (!p) return;
+  camera.getWorldDirection(fwd);
+  from.x = THREE.MathUtils.clamp(from.x, -ROOM.halfX + 0.15, ROOM.halfX - 0.15);
+  from.y = THREE.MathUtils.clamp(from.y, 0.2, ROOM.height - 0.2);
+  from.z = THREE.MathUtils.clamp(from.z, -ROOM.halfZ + 0.15, ROOM.halfZ - 0.15);
+  // Throw at what the crosshair points to, not parallel to it.
+  dir.copy(camera.position).addScaledVector(fwd, 8).sub(from).normalize();
+  dir.y += THROW.lift;
+  dir.normalize();
+  p.held = false;
+  p.tableTime = 0;
+  p.strandedTime = 0;
+  p.flying = speed > 0;
+  p.on = null;
+  p.touching = 0;
+  for (const v of p.recent) v.set(0, 0, 0);
+  p.body.setEnabled(true);
+  p.body.setTranslation(from, true);
+  p.body.setRotation(turned, true);
+  if (speed > 0) sound("whoosh", 0.12 + 0.02 * speed, undefined, { rate: p.kind === "tv" ? 0.6 : 0.8 + speed * 0.03 });
+  p.body.setLinvel({ x: dir.x * speed, y: dir.y * speed, z: dir.z * speed }, true);
+  if (p.kind === "dart" && speed > 0) {
+    // Point first, no tumbling.
+    p.body.setRotation(turned.setFromUnitVectors(FORWARD, dir), true);
+    p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    return;
+  }
+  const spin = speed * 1.2;
+  p.body.setAngvel({ x: -dir.z * spin, y: (Math.random() - 0.5) * spin, z: dir.x * spin }, true);
+}
+
+export function Interact() {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  const press = useRef<{ at: number; locked: boolean; key: string | null }>({ at: -1, locked: false, key: null });
+
+  useEffect(() => {
+    const el = gl.domElement;
+    const now = () => performance.now() / 1000;
+    const pressState = press.current;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || !onFoot() || rt.me.gesture || (e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
+      const keys = getSettings().keys;
+      if (isBound(keys, "interact", e.code)) {
+        if (rt.held) {
+          // Same key again: hold to wind up, let go to throw.
+          e.preventDefault();
+          if (pressState.at < 0) Object.assign(pressState, { at: now(), locked: true, key: e.code });
+          return;
+        }
+        const { target } = useRoom.getState();
+        if (!target) return;
+        e.preventDefault();
+        // Reach out first: it happens when the hand gets there.
+        const { id } = target;
+        if (target.kind === "prop") {
+          const p = roomProps.get(id);
+          if (p) startGesture(rt.me, "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
+        } else {
+          unlockAudio();
+          startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => useRoom.setState({ musicOn: jukebox.toggle() }) });
+        }
+      } else if (isBound(keys, "drop", e.code) && rt.held) {
+        e.preventDefault();
+        pressState.at = -1;
+        release(camera, 0);
+      }
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 || e.target !== el || !rt.held || !onFoot() || rt.me.gesture || pressState.at >= 0) return;
+      Object.assign(pressState, { at: now(), locked: document.pointerLockElement === el, key: null });
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.button === 0 && pressState.at >= 0 && pressState.key === null) letFly();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (pressState.at >= 0 && pressState.key === e.code) letFly();
+    };
+    const letFly = () => {
+      const time = now() - pressState.at;
+      const wasLocked = pressState.locked;
+      pressState.at = -1;
+      if (!rt.held || !onFoot() || (!wasLocked && time < LOCK_CLICK)) {
+        useRoom.setState({ charge: 0 });
+        return;
+      }
+      // The arm is already back as far as the charge took it; the prop goes when the hand whips past.
+      const charge = Math.min(1, time / CHARGE_TIME);
+      const kind = holdsTv() ? "heave" : "throw";
+      const speed = throwSpeed(charge);
+      useRoom.setState({ charge: 0 });
+      startGesture(rt.me, kind, { t: Math.max(charge, QUICK) * GESTURES[kind].cocked, onRelease: () => rt.held && release(camera, speed) });
+    };
+    const cancel = () => {
+      pressState.at = -1;
+      useRoom.setState({ charge: 0 });
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("blur", cancel);
+      cancel();
+    };
+  }, [camera, gl]);
+
+  // Leaving the room: empty hands, music off.
+  useEffect(
+    () => () => {
+      rt.held = null;
+      rt.me.charge = 0;
+      jukebox.stop();
+      useRoom.setState({ heldId: null, holding: null, target: null, charge: 0, musicOn: false });
+    },
+    [],
+  );
+
+  useFrame((state) => {
+    const s = useGame.getState();
+    const room = useRoom.getState();
+    const foot = onFoot();
+
+    // Both hands are needed at the table, and one to throw a hotbar item.
+    if (rt.held && !rt.me.gesture && (s.control === "aim" || s.control === "placing" || s.selectedItem)) {
+      press.current.at = -1;
+      release(camera, 0);
+    }
+
+    // Charge meter. Steps of 1/40 keep React updates low.
+    if (press.current.at >= 0) {
+      if (!foot || !rt.held) {
+        press.current.at = -1;
+        useRoom.setState({ charge: 0 });
+      } else {
+        const c = Math.ceil(Math.min(1, (performance.now() / 1000 - press.current.at) / CHARGE_TIME) * 40) / 40;
+        if (c !== room.charge) useRoom.setState({ charge: c });
+      }
+    }
+    const wind = press.current.at >= 0 ? Math.min(1, (performance.now() / 1000 - press.current.at) / CHARGE_TIME) : 0;
+    // Eased, so letting a charge go slack brings the arm back down.
+    rt.me.charge = rt.me.gesture ? 0 : wind > 0 ? wind : Math.max(0, rt.me.charge - 0.08);
+
+    // Target: nearest thing in reach that the camera faces.
+    let best: InteractTarget | null = null;
+    if (foot && !rt.held && !s.selectedItem && !rt.me.gesture) {
+      camera.getWorldDirection(fwd);
+      let bestScore = Infinity;
+      const consider = (x: number, y: number, z: number, reach: number): boolean => {
+        const d = Math.hypot(x - rt.me.pos.x, z - rt.me.pos.z);
+        if (d > reach) return false;
+        const facing = to.set(x, y, z).sub(camera.position).normalize().dot(fwd);
+        if (facing < FACING) return false;
+        const score = d + (1 - facing) * 3;
+        if (score >= bestScore) return false;
+        bestScore = score;
+        return true;
+      };
+      if (consider(JUKEBOX_FRONT.x, JUKEBOX_FRONT.y, JUKEBOX_FRONT.z, JUKEBOX_REACH))
+        best = { id: "jukebox", kind: "jukebox", label: room.musicOn ? "Stop the music" : "Play music" };
+      for (const p of roomProps.values()) {
+        if (p.respawnIn >= 0) continue;
+        const t = p.body.translation();
+        if (consider(t.x, t.y, t.z, REACH)) best = { id: p.id, kind: "prop", label: `Pick up ${PROP_LABELS[p.kind]}` };
+      }
+    }
+    if (best?.id !== room.target?.id || best?.label !== room.target?.label) useRoom.setState({ target: best });
+
+    jukebox.update(Math.hypot(rt.me.pos.x - JUKEBOX_FRONT.x, rt.me.pos.z - JUKEBOX_FRONT.z), getSettings().musicVolume);
+    const glow = roomMaterials().jukeGlow as THREE.MeshStandardMaterial;
+    glow.emissiveIntensity = room.musicOn ? 2.2 + Math.sin(state.clock.elapsedTime * Math.PI * 3) * 0.7 : 0.35;
+  });
+
+  return null;
+}

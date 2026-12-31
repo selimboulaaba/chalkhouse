@@ -1,15 +1,55 @@
 "use client";
+/* eslint-disable react-hooks/immutability -- the render loop mutates shared cue materials and refs by design. */
 
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { AIM, BALL_R, BALL_Y, SHOT } from "../core/constants";
-import { rt } from "../core/runtime";
+import { AIM, BALL_R, BALL_Y, CUSHION_DEPTH, HX, HZ, SHOT, TABLE_H } from "../core/constants";
+import { rt, type AvatarRuntime } from "../core/runtime";
 import { useGame } from "../core/store";
-import { walnutTexture } from "./textures";
+import { CARRY_GRIP } from "./characters/pose";
+import { eyeFrame, makeFrame, toDir, toPoint } from "./characters/frame";
+import { cueLook } from "./cueLooks";
+import { cursed, type Side } from "./items/mood";
 
 const CUE_LEN = 1.47;
-const ELEVATION = 0.07; // radians, butt raised over the rail
+/** Butt raised over the rail (radians): at least this much, more when the ball is close to it. */
+const ELEVATION = { min: 0.07, max: 0.42 };
+/** Height the middle of the cue needs to pass over the wood, above the center of the ball. */
+const RAIL_CLEARANCE = TABLE_H + 0.086 + 0.016 - BALL_Y;
+
+/** How steep the cue has to be to clear the rail behind a ball at (x, z), shooting along `a`. */
+function elevation(x: number, z: number, a: number): number {
+  const bx = -Math.cos(a);
+  const bz = -Math.sin(a);
+  const dx = Math.abs(bx) < 1e-4 ? Infinity : (Math.sign(bx) * (HX + CUSHION_DEPTH) - x) / bx;
+  const dz = Math.abs(bz) < 1e-4 ? Infinity : (Math.sign(bz) * (HZ + CUSHION_DEPTH) - z) / bz;
+  return THREE.MathUtils.clamp(Math.atan2(RAIL_CLEARANCE, Math.max(0.05, Math.min(dx, dz))), ELEVATION.min, ELEVATION.max);
+}
+/** Carried in the left hand while walking: where the hand is, and where the tip points (right, up, forward of the eyes). */
+const CARRY = { grip: [-0.29, -0.34, 0.38], up: [-0.02, 0.95, 0.3] } as const;
+/** Other players keep it closer: nobody films them from the inside. */
+const CARRY_OTHER = { grip: [-0.3, -0.42, 0.2], up: [-0.04, 0.97, 0.16] } as const;
+/** Seconds to bring the cue down to the ball, or back up. */
+const SWING_TIME = 0.55;
+/** After the camera, before the bodies: the hands go where the cue is. */
+const ORDER = -25;
+
+const frame = makeFrame();
+const tip = new THREE.Vector3();
+const dir = new THREE.Vector3();
+const X = new THREE.Vector3(1, 0, 0);
+
+/** Upright in the left hand. Hangs lower with a longer stride. */
+function carried(body: AvatarRuntime, time: number): void {
+  eyeFrame(body, frame, true);
+  const c = body === rt.me ? CARRY : CARRY_OTHER;
+  toDir(frame, c.up, dir).normalize();
+  toPoint(frame, c.grip, tip);
+  if (body.speed > 0.2) tip.y += Math.sin(time * 7.5) * 0.008 * Math.min(1, body.speed / 2);
+  tip.addScaledVector(dir, CARRY_GRIP);
+  dir.negate();
+}
 
 /** Builds a cue along +x from the tip (x = 0) to the butt. */
 function cueParts() {
@@ -29,67 +69,138 @@ function cueParts() {
   };
 }
 
-export function Cue({ myCue = "walnut" }: { myCue?: string }) {
+/** Outline of the bare cue under the butter: [distance from the tip, radius]. */
+const PROFILE = [[0.12, 0.0067], [0.2, 0.0068], [0.7, 0.0095], [0.755, 0.0108], [1, 0.0125], [1.3, 0.0136], [CUE_LEN, 0.0148]];
+
+function cueRadius(x: number): number {
+  let i = 1;
+  while (i < PROFILE.length - 1 && PROFILE[i][0] < x) i++;
+  const [[x0, r0], [x1, r1]] = [PROFILE[i - 1], PROFILE[i]];
+  return THREE.MathUtils.mapLinear(x, x0, x1, r0, r1);
+}
+
+/** A sagging coat of butter from near the tip to the butt, with drips hanging below. */
+function butterGeometry(): THREE.BufferGeometry {
+  const rows = 140;
+  const seg = 20;
+  const pts = Array.from({ length: rows + 1 }, (_, i) => {
+    const t = i / rows;
+    const ends = Math.min(1, t * 14, (1 - t) * 14) ** 0.5;
+    const x = 0.14 + t * 1.28;
+    return new THREE.Vector2((cueRadius(x) * 1.12 + 0.0008) * ends, x);
+  });
+  const g = new THREE.LatheGeometry(pts, seg).rotateZ(-Math.PI / 2);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const lumps = 1.2 + 0.12 * Math.sin(x * 61 + z * 300) + 0.08 * Math.sin(x * 143 - y * 260); // never thinner than the cue
+    // Drips on the underside, at uneven spacing.
+    const drip = Math.max(0, Math.sin(x * 38 + Math.sin(x * 17) * 2)) ** 10 * 0.017 * THREE.MathUtils.smoothstep(x, 0.2, 0.75);
+    p.setXYZ(i, x, y * lumps - (y < 0 ? drip : 0), z * lumps * (y < 0 ? 1 - drip * 30 : 1));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** One player's cue: in their left hand while they walk, on the ball when it's their shot. */
+export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?: string }) {
   const group = useRef<THREE.Group>(null);
   const parts = useMemo(() => cueParts(), []);
   const mats = useMemo(() => {
-    const walnut = walnutTexture();
-    const woods: Record<string, THREE.Material> = {
-      walnut: new THREE.MeshPhysicalMaterial({ map: walnut, roughness: 0.3, clearcoat: 1 }),
-      ebony: new THREE.MeshPhysicalMaterial({ color: "#16120F", roughness: 0.25, clearcoat: 1 }),
-      maple: new THREE.MeshPhysicalMaterial({ color: "#D9B98A", roughness: 0.3, clearcoat: 1 }),
-    };
     return {
       tip: new THREE.MeshStandardMaterial({ color: "#2F6DB5", roughness: 0.9 }),
       ferrule: new THREE.MeshStandardMaterial({ color: "#F1ECE0", roughness: 0.35 }),
       shaft: new THREE.MeshPhysicalMaterial({ color: "#E3C99B", roughness: 0.35, clearcoat: 0.6 }),
       joint: new THREE.MeshStandardMaterial({ color: "#C9A04E", metalness: 1, roughness: 0.3 }),
       wrap: new THREE.MeshStandardMaterial({ color: "#1A1A1C", roughness: 0.85 }),
-      woods,
+      butter: new THREE.MeshPhysicalMaterial({ color: "#F7C93B", roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.05, emissive: "#7A5200", emissiveIntensity: 0.3, transparent: true, opacity: 0 }),
     };
   }, []);
-  const game = useGame((s) => s.game);
-  const control = useGame((s) => s.control);
-  const butt = mats.woods[myCue] ?? mats.woods.walnut;
+  const butter = useMemo(() => butterGeometry(), []);
+  const coat = useRef<THREE.Mesh>(null);
+  const swing = useRef(0);
+  const lastGap = useRef(0.012);
+  const aimTip = useRef(new THREE.Vector3());
+  const aimDir = useRef(new THREE.Vector3(1, 0, 0));
 
-  useFrame((_, delta) => {
+  useFrame(({ clock }, rawDelta) => {
     const g = group.current;
     if (!g) return;
-    const cue = game?.balls[0];
-    const show = rt.cue.visible && !!cue?.on_table && (control === "aim" || control === "shooting" || rt.cue.owner === "other");
-    g.visible = show;
-    if (!show || !cue) return;
+    const delta = Math.min(rawDelta, 0.05);
+    const side: Side = body === rt.me ? "me" : "other";
+    const { control, game } = useGame.getState();
+    const ball = game?.balls[0];
+
+    // The TV takes both hands: the cue leans on something for a moment.
+    const c = body.cue;
+    c.shown = body.visible && !body.both && body.gesture?.kind !== "heave";
+    const shooting = rt.cue.visible && rt.cue.owner === side && !!ball?.on_table && (side === "other" || control === "aim" || control === "shooting");
+    const step = delta / SWING_TIME;
+    swing.current = THREE.MathUtils.clamp(swing.current + (shooting ? step : -step), 0, 1);
+    c.aim = THREE.MathUtils.smootherstep(swing.current, 0, 1);
 
     // Gap between tip and ball: pull-back, or the quick forward stroke when striking.
-    let gap = 0.012 + rt.cue.pull * AIM.maxPullback;
-    if (rt.cue.strike >= 0) {
-      rt.cue.strike += delta;
-      const k = Math.min(rt.cue.strike / SHOT.strikeTime, 1);
-      gap = (0.012 + rt.cue.pull * AIM.maxPullback) * (1 - k * k) - 0.03 * k * k;
-      if (rt.cue.strike > SHOT.strikeTime + 0.35) {
-        rt.cue.strike = -1;
-        rt.cue.pull = 0;
-        rt.cue.visible = false;
+    if (rt.cue.owner === side) {
+      let gap = 0.012 + rt.cue.pull * AIM.maxPullback;
+      if (rt.cue.strike >= 0) {
+        rt.cue.strike += delta;
+        // Accelerates into the ball, then the arm brakes past it.
+        const k = Math.min(rt.cue.strike / SHOT.strikeTime, 1);
+        const through = 1 - Math.exp(-Math.max(0, rt.cue.strike - SHOT.strikeTime) * 16);
+        gap = gap * (1 - k * k) - BALL_R * 0.5 * k * k - (0.05 + rt.cue.pull * 0.09) * through;
+        if (rt.cue.strike > SHOT.strikeTime + SHOT.followThrough) {
+          rt.cue.strike = -1;
+          rt.cue.pull = 0;
+          rt.cue.visible = false;
+        }
+      }
+      lastGap.current = gap;
+    }
+    if (shooting && ball) {
+      // The ball has left by the time the follow-through gets there, so its old spot will do.
+      const a = rt.cue.angle;
+      const back = BALL_R + lastGap.current;
+      const lift = elevation(ball.pos.x, ball.pos.z, a);
+      const level = Math.cos(lift);
+      aimDir.current.set(-Math.cos(a) * level, Math.sin(lift), -Math.sin(a) * level);
+      aimTip.current.set(ball.pos.x, BALL_Y, ball.pos.z).addScaledVector(aimDir.current, back);
+      if (side === "me") {
+        rt.cue.lift = lift;
+        // Hit the ball where the spin says.
+        const { spinX, spinY } = useGame.getState();
+        const off = cursed("butter", "me") ? 0 : BALL_R * 0.5;
+        aimTip.current.x -= Math.sin(a) * spinX * off;
+        aimTip.current.z += Math.cos(a) * spinX * off;
+        aimTip.current.y += Math.max(-0.4, spinY) * off;
       }
     }
-    const a = rt.cue.angle;
-    const dx = Math.cos(a);
-    const dz = Math.sin(a);
-    const back = BALL_R + gap;
-    g.position.set(cue.pos.x - dx * back, BALL_Y + Math.sin(ELEVATION) * back * 0.2, cue.pos.z - dz * back);
-    // Local +x points from tip to butt: away from the shot direction, tilted up.
-    g.rotation.set(0, -Math.atan2(-dz, -dx), ELEVATION);
-  });
+    carried(body, clock.elapsedTime);
+    c.tip.lerpVectors(tip, aimTip.current, c.aim);
+    c.dir.lerpVectors(dir, aimDir.current, c.aim).normalize();
 
+    g.visible = c.shown && !body.blocking;
+    if (!c.shown) return;
+    const greasy = cursed("butter", side);
+    mats.butter.opacity += ((greasy ? 0.9 : 0) - mats.butter.opacity) * (1 - Math.exp(-6 * delta));
+    if (coat.current) coat.current.visible = mats.butter.opacity > 0.02;
+    // Local +x points from tip to butt.
+    g.position.copy(c.tip);
+    g.quaternion.setFromUnitVectors(X, c.dir);
+  }, ORDER);
+
+  const look = cueLook(cueId);
   return (
     <group ref={group} visible={false}>
       <mesh geometry={parts.tip} material={mats.tip} />
       <mesh geometry={parts.ferrule} material={mats.ferrule} />
-      <mesh geometry={parts.shaft} material={mats.shaft} castShadow />
-      <mesh geometry={parts.joint} material={mats.joint} />
-      <mesh geometry={parts.forearm} material={butt} castShadow />
-      <mesh geometry={parts.wrap} material={mats.wrap} castShadow />
-      <mesh geometry={parts.butt} material={butt} castShadow />
+      <mesh geometry={parts.shaft} material={look.shaft ?? mats.shaft} castShadow />
+      <mesh geometry={parts.joint} material={look.joint ?? mats.joint} />
+      <mesh geometry={parts.forearm} material={look.butt} castShadow />
+      <mesh geometry={parts.wrap} material={look.wrap ?? mats.wrap} castShadow />
+      <mesh geometry={parts.butt} material={look.butt} castShadow />
+      <mesh ref={coat} geometry={butter} material={mats.butter} visible={false} />
     </group>
   );
 }

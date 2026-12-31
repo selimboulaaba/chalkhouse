@@ -4,21 +4,15 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import {
   Button,
-  IconCamera,
   IconLogOut,
-  IconVolume,
-  Kbd,
   Panel,
   PanelHeader,
-  Select,
-  Slider,
   TextField,
-  Toggle,
   useToast,
 } from '@/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import { useSettings, type Quality } from '@/lib/settings';
+import { SettingsPanel } from '../../_components/settings/SettingsPanel';
 import type { Avatar as AvatarData, User } from '@/lib/types';
 import { AvatarFields, AvatarPreview, usernameProblem } from '../../_components/AvatarEditor';
 import { RequireAuth } from '../../_components/RequireAuth';
@@ -40,17 +34,21 @@ function SettingsContent({ user }: { user: User }) {
       </div>
       <div className={styles.layout}>
         <ProfileSection user={user} />
-        <div className={styles.side}>
-          <GameSection />
-          <AccountSection user={user} />
-        </div>
+        <GameSection />
+        <AccountSection user={user} />
       </div>
     </main>
   );
 }
 
 function sameAvatar(a: AvatarData, b: AvatarData) {
-  return a.color.toLowerCase() === b.color.toLowerCase() && a.hat === b.hat && a.cue === b.cue;
+  return (
+    a.color.toLowerCase() === b.color.toLowerCase() &&
+    a.hat === b.hat &&
+    a.cue === b.cue &&
+    (a.cloth ?? 'blue') === (b.cloth ?? 'blue') &&
+    (a.character ?? '') === (b.character ?? '')
+  );
 }
 
 function ProfileSection({ user }: { user: User }) {
@@ -58,6 +56,12 @@ function ProfileSection({ user }: { user: User }) {
   const setUser = useSession((s) => s.setUser);
   const [name, setName] = useState(user.username ?? '');
   const [avatar, setAvatar] = useState<AvatarData>(user.avatar);
+  // The page stays mounted while hidden; start over when the shop changed the saved look.
+  const [saved, setSaved] = useState<AvatarData>(user.avatar);
+  if (saved !== user.avatar) {
+    setSaved(user.avatar);
+    if (!sameAvatar(saved, user.avatar)) setAvatar(user.avatar);
+  }
   const [nameError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -87,7 +91,7 @@ function ProfileSection({ user }: { user: User }) {
   };
 
   return (
-    <Panel aria-labelledby="profile-title">
+    <Panel padding="lg" aria-labelledby="profile-title">
       <PanelHeader id="profile-title" title="Profile" subtitle="How friends see you in the hall." />
       <form className={styles.profile} onSubmit={onSubmit} noValidate>
         <AvatarPreview avatar={avatar} name={name.trim()} />
@@ -107,7 +111,7 @@ function ProfileSection({ user }: { user: User }) {
             error={nameError}
           />
           <AvatarFields value={avatar} onChange={setAvatar} />
-          <div className={styles.actions}>
+          <div className={styles.actions} data-dirty={dirty || undefined}>
             {dirty ? (
               <Button
                 variant="ghost"
@@ -130,61 +134,11 @@ function ProfileSection({ user }: { user: User }) {
   );
 }
 
-const QUALITY: Array<{ value: Quality; label: string; description: string }> = [
-  { value: 'low', label: 'Low', description: 'Best for older laptops and phones.' },
-  { value: 'medium', label: 'Medium', description: 'A balance of looks and speed.' },
-  { value: 'high', label: 'High', description: 'Best looking. Needs a capable graphics card.' },
-];
-
 function GameSection() {
-  const s = useSettings();
   return (
-    <Panel aria-labelledby="game-title">
-      <PanelHeader id="game-title" title="Game" subtitle="Saved on this device." />
-      <div className={styles.stack}>
-        <div className={styles.sliderRow}>
-          <IconVolume size={20} className={styles.sliderIcon} />
-          <Slider
-            label="Sound volume"
-            min={0}
-            max={1}
-            step={0.05}
-            value={s.volume}
-            onChange={s.setVolume}
-            showValue
-            formatValue={(v) => (v === 0 ? 'Muted' : `${Math.round(v * 100)}%`)}
-          />
-        </div>
-        <div className={styles.sliderRow}>
-          <IconCamera size={20} className={styles.sliderIcon} />
-          <Slider
-            label="Camera sensitivity"
-            min={0.2}
-            max={3}
-            step={0.1}
-            value={s.cameraSensitivity}
-            onChange={s.setCameraSensitivity}
-            showValue
-            formatValue={(v) => `${v.toFixed(1)}×`}
-          />
-        </div>
-        <Toggle
-          label="Invert vertical look"
-          description="Moving the mouse up looks down."
-          checked={s.invertY}
-          onChange={s.setInvertY}
-          alignEnd
-        />
-        <Select<Quality> label="Graphics quality" options={QUALITY} value={s.quality} onChange={s.setQuality} />
-        <p className={styles.note}>
-          In a game, press <Kbd>Esc</Kbd> to stand up from the table.
-        </p>
-        <div>
-          <Button variant="ghost" size="sm" onClick={s.reset}>
-            Reset game settings
-          </Button>
-        </div>
-      </div>
+    <Panel padding="lg" aria-labelledby="game-title">
+      <PanelHeader id="game-title" title="Game settings" subtitle="Saved on this device. You can also change them in a game from the menu." />
+      <SettingsPanel />
     </Panel>
   );
 }
@@ -194,8 +148,10 @@ function AccountSection({ user }: { user: User }) {
   const logout = useSession((s) => s.logout);
   const [busy, setBusy] = useState(false);
   return (
-    <Panel aria-labelledby="account-title">
-      <PanelHeader id="account-title" title="Account" />
+    <Panel tone="page" aria-labelledby="account-title" className={styles.accountPanel}>
+      <h2 id="account-title" className="sr-only">
+        Account
+      </h2>
       <div className={styles.account}>
         <div>
           <p className={styles.accountLabel}>Signed in as</p>

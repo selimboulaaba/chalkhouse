@@ -11,3 +11,4 @@ node_modules/
 .claude/settings.local.json
 .taste-skill/
 web/.taste-skill/
+server-dev.log

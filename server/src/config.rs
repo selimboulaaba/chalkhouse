@@ -1,6 +1,10 @@
 //! Runtime configuration read from the environment (and `.env` via dotenvy).
 
+use std::time::Duration;
+
 use anyhow::{bail, Context, Result};
+
+use crate::ws::room::FORFEIT_AFTER;
 
 #[derive(Debug, Clone)]
 pub struct SmtpConfig {
@@ -9,6 +13,13 @@ pub struct SmtpConfig {
     pub user: String,
     pub pass: String,
     pub from: String,
+}
+
+/// The Google Apps Script web app in `server/mail-script.gs`.
+#[derive(Debug, Clone)]
+pub struct MailScriptConfig {
+    pub url: String,
+    pub secret: String,
 }
 
 #[derive(Debug, Clone)]
@@ -21,9 +32,13 @@ pub struct Config {
     pub web_origin: String,
     /// Every allowed browser origin (`WEB_ORIGIN` is comma-separated), for CORS and the WS check.
     pub web_origins: Vec<String>,
-    /// `None` means dev mode: login codes are logged instead of emailed.
+    /// Sends mail over HTTPS. Wins over `smtp` when both are set.
+    pub mail_script: Option<MailScriptConfig>,
+    /// With no `mail_script` either, login codes are logged instead of emailed (dev mode).
     pub smtp: Option<SmtpConfig>,
     pub cookie_secure: bool,
+    /// `FORFEIT_AFTER`, unless a test run shortens it with `FORFEIT_SECONDS`.
+    pub forfeit_after: Duration,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -52,6 +67,11 @@ impl Config {
             .filter(|o| !o.is_empty())
             .collect();
         let web_origin = web_origins.first().cloned().context("WEB_ORIGIN is empty")?;
+        let mail_script = match (var("MAIL_SCRIPT_URL"), var("MAIL_SCRIPT_SECRET")) {
+            (None, None) => None,
+            (Some(url), Some(secret)) => Some(MailScriptConfig { url, secret }),
+            _ => bail!("MAIL_SCRIPT_URL and MAIL_SCRIPT_SECRET must be set together"),
+        };
         let smtp = match var("SMTP_HOST") {
             None => None,
             Some(host) => {
@@ -68,7 +88,11 @@ impl Config {
             }
         };
         let cookie_secure = var("COOKIE_SECURE").is_some_and(|v| parse_bool(&v));
-        Ok(Self { database_url, db_schema, port, web_origin, web_origins, smtp, cookie_secure })
+        let forfeit_after = match var("FORFEIT_SECONDS") {
+            Some(s) => Duration::from_secs(s.parse().with_context(|| format!("FORFEIT_SECONDS is not a number: {s}"))?),
+            None => FORFEIT_AFTER,
+        };
+        Ok(Self { database_url, db_schema, port, web_origin, web_origins, mail_script, smtp, cookie_secure, forfeit_after })
     }
 
     pub fn origin_allowed(&self, origin: &str) -> bool {

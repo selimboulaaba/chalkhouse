@@ -166,7 +166,7 @@ export function Menu({ items, trigger, placement = 'bottom-end', 'aria-label': a
             aria-label={ariaLabel}
             aria-labelledby={ariaLabel ? undefined : `${id}-trigger`}
             aria-activedescendant={active >= 0 ? `${id}-item-${active}` : undefined}
-            className={cx(styles.pop, !pos.ready && styles.pending)}
+            className={cx(styles.pop, 'on-card', !pos.ready && styles.pending)}
             data-side={pos.side}
             style={{ top: pos.top, left: pos.left }}
             onKeyDown={onMenuKey}

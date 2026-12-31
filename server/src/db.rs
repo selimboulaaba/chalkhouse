@@ -58,11 +58,21 @@ pub struct Avatar {
     pub color: String,
     pub hat: String,
     pub cue: String,
+    /// Table cloth. Avatars saved before it existed don't have one.
+    #[serde(default = "default_cloth")]
+    pub cloth: String,
+    /// 3D model id, free to pick. Empty means the default model.
+    #[serde(default)]
+    pub character: String,
+}
+
+fn default_cloth() -> String {
+    "blue".into()
 }
 
 impl Default for Avatar {
     fn default() -> Self {
-        Self { color: "#C9A04E".into(), hat: "none".into(), cue: "walnut".into() }
+        Self { color: "#C9A04E".into(), hat: "none".into(), cue: "walnut".into(), cloth: default_cloth(), character: String::new() }
     }
 }
 
@@ -129,6 +139,7 @@ pub struct MatchRow {
     pub p1: Uuid,
     pub p2: Option<Uuid>,
     pub state: Option<serde_json::Value>,
+    pub sabotage: bool,
 }
 
 impl MatchRow {
@@ -138,7 +149,10 @@ impl MatchRow {
 }
 
 pub async fn match_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<MatchRow>> {
-    sqlx::query_as::<_, MatchRow>("SELECT id, code, status, p1, p2, state FROM matches WHERE id = $1").bind(id).fetch_optional(db).await
+    sqlx::query_as::<_, MatchRow>("SELECT id, code, status, p1, p2, state, sabotage FROM matches WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await
 }
 
 /// Deletes expired login codes and sessions once an hour.
@@ -154,4 +168,15 @@ pub fn spawn_cleanup(db: PgPool) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Avatar;
+
+    #[test]
+    fn old_avatars_should_get_the_blue_cloth_and_default_character() {
+        let a: Avatar = serde_json::from_str(r##"{"color":"#C9A04E","hat":"none","cue":"walnut"}"##).unwrap();
+        assert_eq!(a, Avatar::default());
+    }
 }

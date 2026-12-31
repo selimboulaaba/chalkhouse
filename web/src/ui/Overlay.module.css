@@ -5,14 +5,12 @@
 .tooltip {
   position: fixed;
   z-index: 95;
-  max-width: 260px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: var(--felt-ink);
-  box-shadow:
-    0 8px 20px -6px rgb(0 0 0 / 0.6),
-    inset 0 0 0 1px var(--line-strong);
-  color: var(--ivory);
+  max-width: 270px;
+  padding: 10px 14px;
+  border-radius: var(--r-field);
+  background: var(--ink-2);
+  box-shadow: var(--shadow-pop);
+  color: var(--paper);
   font-size: var(--fs-00);
   line-height: 1.4;
   pointer-events: none;
@@ -31,61 +29,60 @@
   }
 }
 
-/* Kbd: a small ivory key cap */
 .kbd {
   display: inline-grid;
   place-items: center;
-  min-width: 1.75em;
-  height: 1.75em;
-  padding: 0 0.45em;
-  border-radius: 5px;
-  background: rgb(243 238 226 / 0.1);
-  box-shadow:
-    inset 0 -2px 0 rgb(0 0 0 / 0.35),
-    inset 0 0 0 1px var(--line-strong);
-  color: var(--ivory);
+  min-width: 1.9em;
+  height: 1.9em;
+  padding: 0 0.5em;
+  border-radius: 0.5em;
+  background: var(--pick);
+  color: var(--on-pick);
   font-family: var(--font-ui);
   font-size: 0.78em;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
   white-space: nowrap;
 }
 
-/* Badge: small count/status chip */
+/* Badge */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
+  min-width: 26px;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
   border-radius: var(--r-pill);
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: var(--fs-00);
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  background: rgb(243 238 226 / 0.1);
-  color: var(--ivory);
+  background: var(--well);
+  color: var(--text);
 }
 
 .badgeBrass {
-  background: var(--brass);
-  color: var(--text-on-brass);
+  background: var(--red);
+  color: var(--ink);
 }
 
 .badgeChalk {
-  background: rgb(156 195 238 / 0.16);
-  color: var(--chalk);
+  background: var(--well);
+  color: var(--text);
 }
 
 .badgeDanger {
-  background: var(--danger-fill);
-  color: var(--ivory);
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--line-strong);
+  color: var(--text-2);
 }
 
 .badgeOnline {
-  background: rgb(108 196 144 / 0.14);
-  color: var(--online);
+  background: var(--win);
+  color: var(--ink);
 }
 
 .badgeDot {
@@ -95,34 +92,11 @@
   background: currentColor;
 }
 
-/* Panel: walnut surface with an inset brass hairline (the rail). */
+/* Panel: a flat field of color. The surface class next to it sets every token inside. */
 .panel {
   position: relative;
   border-radius: var(--r-panel);
-  background: var(--walnut-mid);
-  box-shadow: var(--shadow-panel);
   min-width: 0;
-}
-
-.panelRail::before {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border-radius: var(--r-inner);
-  border: 1px solid var(--rail);
-  pointer-events: none;
-}
-
-.panelCloth {
-  background: var(--cloth);
-  box-shadow:
-    var(--shadow-panel),
-    inset 0 0 0 1px rgb(0 0 0 / 0.2);
-}
-
-.panelInk {
-  background: rgb(7 26 51 / 0.55);
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .pad0 {
@@ -134,11 +108,11 @@
 }
 
 .padMd {
-  padding: clamp(18px, 3vw, 24px);
+  padding: clamp(20px, 2.6vw, 32px);
 }
 
 .padLg {
-  padding: clamp(22px, 4vw, 36px);
+  padding: clamp(24px, 4vw, 44px);
 }
 
 .panelHeader {
@@ -146,22 +120,20 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
   min-width: 0;
 }
 
 .panelTitle {
   font-family: var(--font-display);
   font-size: var(--fs-3);
-  font-weight: 800;
-  line-height: 1;
   min-width: 0;
 }
 
 .panelSub {
-  margin-top: 6px;
-  font-size: var(--fs-00);
-  color: var(--text-3);
+  margin-top: 10px;
+  font-size: var(--fs-0);
+  color: var(--text-2);
 }
 
 .panelActions {
@@ -169,88 +141,4 @@
   align-items: center;
   gap: 6px;
   flex: none;
-}
-
-/* ScrollArea */
-.scrollRoot {
-  position: relative;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.scrollViewport {
-  height: 100%;
-  max-height: inherit;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
-  overscroll-behavior: contain;
-}
-
-.scrollViewport::-webkit-scrollbar {
-  display: none;
-}
-
-.scrollViewport:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-  border-radius: 8px;
-}
-
-.scrollTrack {
-  position: absolute;
-  top: 4px;
-  right: 2px;
-  bottom: 4px;
-  width: 8px;
-  border-radius: 8px;
-  opacity: 0;
-  transition: opacity var(--dur-2) var(--ease-out);
-  touch-action: none;
-}
-
-.scrollRoot:hover .scrollTrack,
-.scrollTrack[data-dragging="true"],
-.scrollRoot:focus-within .scrollTrack {
-  opacity: 1;
-}
-
-.scrollThumb {
-  position: absolute;
-  left: 1px;
-  right: 1px;
-  border-radius: 8px;
-  background: var(--brass-lo);
-  cursor: grab;
-}
-
-.scrollThumb:hover,
-.scrollTrack[data-dragging="true"] .scrollThumb {
-  background: var(--brass);
-}
-
-.scrollTrack[data-dragging="true"] .scrollThumb {
-  cursor: grabbing;
-}
-
-/* Fade edges hint at more content */
-.scrollRoot[data-top="false"]::before,
-.scrollRoot[data-bottom="false"]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 18px;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.scrollRoot[data-top="false"]::before {
-  top: 0;
-  background: linear-gradient(to bottom, var(--scroll-fade, var(--walnut-mid)), transparent);
-}
-
-.scrollRoot[data-bottom="false"]::after {
-  bottom: 0;
-  background: linear-gradient(to top, var(--scroll-fade, var(--walnut-mid)), transparent);
 }

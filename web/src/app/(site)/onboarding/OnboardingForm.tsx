@@ -15,7 +15,7 @@ export function Onboarding() {
   return <RequireAuth allowNoUsername>{(user) => <OnboardingForm user={user} />}</RequireAuth>;
 }
 
-const START_AVATAR: AvatarData = { color: '#B8322B', hat: 'none', cue: 'walnut' };
+const START_AVATAR: AvatarData = { color: '#FF5A43', hat: 'none', cue: 'walnut' };
 
 function OnboardingForm({ user }: { user: User }) {
   const router = useRouter();
@@ -48,7 +48,7 @@ function OnboardingForm({ user }: { user: User }) {
   };
 
   return (
-    <main className={styles.wrap}>
+    <main className={styles.wrap} data-ground="red">
       <Panel padding="lg" className={`${styles.card} ${styles.wide}`}>
         <div>
           <h1 className={styles.title}>Pick your name</h1>
@@ -74,7 +74,7 @@ function OnboardingForm({ user }: { user: User }) {
               error={nameError}
               autoFocus
             />
-            <AvatarFields value={avatar} onChange={setAvatar} />
+            <AvatarFields value={avatar} onChange={setAvatar} freeOnly />
             {formError ? (
               <p role="alert" style={{ color: 'var(--danger)', fontSize: 'var(--fs-0)' }}>
                 {formError}

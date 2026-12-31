@@ -3,7 +3,8 @@
 
 use std::time::{Duration, Instant};
 
-use pool_core::{Game, Phase, RuleError, Shot};
+use pool_core::consts::MAX_KNOCKS;
+use pool_core::{Game, Item, Knock, Phase, RuleError, Shot};
 use uuid::Uuid;
 
 use super::hub::{encode, push, Tx};
@@ -14,6 +15,16 @@ use crate::db::User;
 const MAX_SHOT_ANIMATION: Duration = Duration::from_secs(20);
 /// Clients may finish replaying slightly early; do not block them for it.
 const ANIMATION_SLACK: Duration = Duration::from_millis(500);
+/// How long a thrown item is in the air before it lands.
+const ITEM_FLIGHT: Duration = Duration::from_millis(550);
+/// Lock for items without a flight, so the victim can't shoot before seeing the effect.
+const INSTANT_ITEM_BLOCK: Duration = Duration::from_millis(400);
+/// A knock is timed by the thrower's own playback, which may run this far ahead of ours...
+const KNOCK_EARLY: Duration = Duration::from_millis(300);
+/// ...or this far behind it.
+const KNOCK_LATE: Duration = Duration::from_secs(3);
+/// A player gone for this long in the middle of a rack loses it to the one who stayed.
+pub const FORFEIT_AFTER: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchStatus {
@@ -50,6 +61,8 @@ pub enum RoomError {
     NotYourTurn,
     #[error("wait for the balls to stop")]
     ShotInProgress,
+    #[error("you don't have that with you")]
+    NotCarried,
     #[error("invalid shot values")]
     BadShot,
     #[error("{0}")]
@@ -77,6 +90,15 @@ impl Seat {
     }
 }
 
+/// The last shot, kept so it can be run again when something is thrown at its balls.
+#[derive(Debug, Clone)]
+pub struct Rolling {
+    pub before: Game,
+    pub shot: Shot,
+    pub knocks: Vec<Knock>,
+    pub started: Instant,
+}
+
 #[derive(Debug)]
 pub struct Room {
     pub match_id: Uuid,
@@ -85,10 +107,16 @@ pub struct Room {
     /// Seat 0 is the match's p1, seat 1 its p2.
     pub seats: [Option<Seat>; 2],
     pub game: Option<Game>,
-    /// Increments with every accepted shot.
+    /// Items are allowed in this match, rematches included.
+    pub sabotage: bool,
+    /// Increments with every accepted shot or item.
     pub seq: u64,
     pub busy_until: Option<Instant>,
+    /// Shot number `seq`, unless something else has happened since.
+    pub rolling: Option<Rolling>,
     pub rematch: [bool; 2],
+    /// The seat whose player is missing from a running rack, and since when.
+    absent: Option<(u8, Instant)>,
     /// Set when the last socket leaves; the hub drops the room 10 minutes later.
     pub empty_since: Option<Instant>,
     /// Set by the janitor when it drops the room; joiners holding a stale handle retry.
@@ -109,19 +137,48 @@ pub fn sanitize_shot(shot: &Shot) -> Result<Shot, RoomError> {
     })
 }
 
-/// How long the next shot is blocked after one with this simulated duration.
-pub fn animation_block(duration_secs: f64) -> Duration {
-    let d = if duration_secs.is_finite() && duration_secs > 0.0 {
-        Duration::from_secs_f64(duration_secs).min(MAX_SHOT_ANIMATION)
+fn play_time(duration_secs: f64) -> Duration {
+    if duration_secs.is_finite() && duration_secs > 0.0 {
+        Duration::from_secs_f64(duration_secs.min(MAX_SHOT_ANIMATION.as_secs_f64()))
     } else {
         Duration::ZERO
-    };
-    d.saturating_sub(ANIMATION_SLACK)
+    }
+}
+
+/// How long the next shot is blocked after one with this simulated duration.
+pub fn animation_block(duration_secs: f64) -> Duration {
+    play_time(duration_secs).saturating_sub(ANIMATION_SLACK)
+}
+
+/// How long shots and items are blocked after `item`, whose shock runs for this long. No
+/// slack here: a shot sent early would beat an item the shooter hasn't seen yet.
+pub fn item_block(item: Item, shock_secs: f64) -> Duration {
+    if !item.needs_target() {
+        return INSTANT_ITEM_BLOCK;
+    }
+    ITEM_FLIGHT + play_time(shock_secs)
+}
+
+/// What a forfeit timer should do now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Forfeit {
+    /// The player came back, the rack ended, or another timer took over.
+    Off,
+    Wait(Duration),
+    /// This seat stayed and wins.
+    WonBy(u8),
 }
 
 impl Room {
-    pub fn new(match_id: Uuid, code: String, status: MatchStatus, seats: [Option<Seat>; 2], game: Option<Game>) -> Self {
-        Self { match_id, code, status, seats, game, seq: 0, busy_until: None, rematch: [false; 2], empty_since: None, closed: false }
+    pub fn new(
+        match_id: Uuid,
+        code: String,
+        status: MatchStatus,
+        seats: [Option<Seat>; 2],
+        game: Option<Game>,
+        sabotage: bool,
+    ) -> Self {
+        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], absent: None, empty_since: None, closed: false }
     }
 
     pub fn seat_of(&self, user_id: Uuid) -> Option<u8> {
@@ -142,29 +199,128 @@ impl Room {
 
     /// Starts a fresh rack with `breaker` to shoot first.
     pub fn start_game(&mut self, breaker: u8) {
-        let mut game = Game::new();
+        let mut game = Game::new_rack(self.sabotage);
         game.turn = breaker.min(1);
         self.game = Some(game);
         self.status = MatchStatus::Playing;
         self.busy_until = None;
+        self.rolling = None;
         self.rematch = [false; 2];
+        self.absent = None;
+    }
+
+    /// The one seat missing while the other player waits in a rack that is past its break.
+    fn absent_seat(&self) -> Option<u8> {
+        let running = self.status == MatchStatus::Playing && self.game.as_ref().is_some_and(|g| g.phase == Phase::Play);
+        let [Some(a), Some(b)] = &self.seats else { return None };
+        match (running, a.connected(), b.connected()) {
+            (true, false, true) => Some(0),
+            (true, true, false) => Some(1),
+            _ => None,
+        }
+    }
+
+    /// Call after anything that may change who is missing. Returns the start of a new
+    /// countdown when one begins; that instant also identifies it.
+    pub fn track_absence(&mut self, now: Instant) -> Option<Instant> {
+        let seat = self.absent_seat();
+        if seat == self.absent.map(|(s, _)| s) {
+            return None;
+        }
+        self.absent = seat.map(|s| (s, now));
+        seat.map(|_| now)
+    }
+
+    /// Where the countdown that began at `since` stands. Waits for rolling balls, so the
+    /// player who stayed sees their last shot end.
+    pub fn check_forfeit(&self, since: Instant, after: Duration, now: Instant) -> Forfeit {
+        let gone = match self.absent {
+            Some((seat, t)) if t == since && self.absent_seat() == Some(seat) => seat,
+            _ => return Forfeit::Off,
+        };
+        let due = (since + after).max(self.busy_until.unwrap_or(since));
+        if now < due {
+            Forfeit::Wait(due - now)
+        } else {
+            Forfeit::WonBy(1 - gone)
+        }
+    }
+
+    /// Ends the rack in favor of `winner` without a shot.
+    pub fn end_by_forfeit(&mut self, winner: u8) {
+        if let Some(game) = &mut self.game {
+            game.phase = Phase::Over;
+            game.winner = Some(winner);
+        }
+        self.status = MatchStatus::Finished;
+        self.busy_until = None;
+        self.rolling = None;
+        self.absent = None;
     }
 
     /// Common gate for `shoot` and `place_cue`: it must be `seat`'s turn in a live
     /// game with nothing still rolling.
     pub fn check_turn(&self, seat: Option<u8>, now: Instant) -> Result<&Game, RoomError> {
         let seat = seat.ok_or(RoomError::NotSeated)?;
-        let game = match (&self.game, self.status) {
-            (Some(g), MatchStatus::Playing) if g.phase != Phase::Over => g,
-            _ => return Err(RoomError::NotPlaying),
-        };
+        let game = self.live_game()?;
         if game.turn != seat {
             return Err(RoomError::NotYourTurn);
         }
+        self.check_still(now)?;
+        Ok(game)
+    }
+
+    /// Gate for `use_item`. Whose turn it has to be depends on the item. Returns the
+    /// user's seat and the game.
+    pub fn check_item(&self, seat: Option<u8>, item: Item, now: Instant) -> Result<(u8, &Game), RoomError> {
+        let seat = seat.ok_or(RoomError::NotSeated)?;
+        let game = self.live_game()?;
+        // First, so a throw that lost the race against the opponent's shot hears about
+        // the rolling balls and not about a turn that isn't visible yet.
+        self.check_still(now)?;
+        game.check_item(seat, item)?;
+        Ok((seat, game))
+    }
+
+    /// The rolling shot with `knock` added, or None if it comes too late or isn't allowed.
+    /// Knocks race the end of the shot by nature, so a refusal isn't an error.
+    pub fn with_knock(&self, seat: u8, seq: u64, knock: Knock, now: Instant) -> Option<Rolling> {
+        let rolling = self.rolling.as_ref().filter(|_| seq == self.seq && self.status == MatchStatus::Playing)?;
+        let knock = knock.sanitized()?;
+        let last = rolling.knocks.last().map_or(0, |k| k.step);
+        if !rolling.before.can_knock(seat) || rolling.knocks.len() >= MAX_KNOCKS || knock.step < last || self.check_still(now).is_ok() {
+            return None;
+        }
+        let elapsed = now.saturating_duration_since(rolling.started);
+        let at = Duration::try_from_secs_f64(knock.t()).ok()?;
+        if at > elapsed + KNOCK_EARLY || elapsed > at + KNOCK_LATE {
+            return None;
+        }
+        let mut next = rolling.clone();
+        next.knocks.push(knock);
+        Some(next)
+    }
+
+    /// How long until a rack that shot `seq` ended can be closed: its balls still roll and may
+    /// still be knocked. None when there is nothing (left) to close.
+    pub fn check_finish(&self, seq: u64, now: Instant) -> Option<Duration> {
+        let over = self.game.as_ref().is_some_and(|g| g.phase == Phase::Over);
+        (over && self.seq == seq && self.status == MatchStatus::Playing)
+            .then(|| self.busy_until.map_or(Duration::ZERO, |t| t.saturating_duration_since(now)))
+    }
+
+    fn live_game(&self) -> Result<&Game, RoomError> {
+        match (&self.game, self.status) {
+            (Some(g), MatchStatus::Playing) if g.phase != Phase::Over => Ok(g),
+            _ => Err(RoomError::NotPlaying),
+        }
+    }
+
+    fn check_still(&self, now: Instant) -> Result<(), RoomError> {
         if self.busy_until.is_some_and(|t| now < t) {
             return Err(RoomError::ShotInProgress);
         }
-        Ok(game)
+        Ok(())
     }
 
     pub fn state_for(&self, your_seat: Option<u8>) -> ServerMsg {
@@ -261,6 +417,7 @@ mod tests {
             MatchStatus::Waiting,
             [Some(Seat::new(user(1))), Some(Seat::new(user(2)))],
             None,
+            true,
         );
         r.start_game(breaker);
         r
@@ -287,7 +444,7 @@ mod tests {
 
     #[test]
     fn check_turn_should_reject_while_waiting() {
-        let r = Room::new(Uuid::nil(), "X".into(), MatchStatus::Waiting, [Some(Seat::new(user(1))), None], None);
+        let r = Room::new(Uuid::nil(), "X".into(), MatchStatus::Waiting, [Some(Seat::new(user(1))), None], None, true);
         assert_eq!(r.check_turn(Some(0), Instant::now()).err(), Some(RoomError::NotPlaying));
     }
 
@@ -320,6 +477,175 @@ mod tests {
         r.rematch = [true, true];
         r.start_game(1);
         assert_eq!((r.game.as_ref().map(|g| g.turn), r.rematch, r.status), (Some(1), [false; 2], MatchStatus::Playing));
+    }
+
+    /// Seat 0 to shoot, break already done.
+    fn open_room() -> Room {
+        let mut r = playing_room(0);
+        r.game.as_mut().unwrap().phase = Phase::Play;
+        r
+    }
+
+    #[test]
+    fn check_item_should_accept_the_waiting_seat() {
+        assert_eq!(open_room().check_item(Some(1), Item::Tv, Instant::now()).map(|(s, _)| s), Ok(1));
+    }
+
+    #[test]
+    fn check_item_should_reject_own_turn_break_and_spectators() {
+        let now = Instant::now();
+        let err = |r: Room, seat| r.check_item(seat, Item::Tv, now).err();
+        assert_eq!(err(open_room(), Some(0)), Some(RoomError::Rule(RuleError::OwnTurn)));
+        assert_eq!(err(playing_room(0), Some(1)), Some(RoomError::Rule(RuleError::BeforeBreak)));
+        assert_eq!(err(open_room(), None), Some(RoomError::NotSeated));
+    }
+
+    #[test]
+    fn check_item_should_blame_the_rolling_balls_before_the_turn() {
+        // Seat 0 just missed: the turn is already seat 1's, but nobody has seen it yet.
+        let mut r = open_room();
+        let now = Instant::now();
+        r.game.as_mut().unwrap().turn = 1;
+        r.busy_until = Some(now + Duration::from_secs(2));
+        assert_eq!(r.check_item(Some(1), Item::Tv, now).err(), Some(RoomError::ShotInProgress));
+    }
+
+    /// Seat 0's shot has been rolling for a second.
+    fn rolling_room() -> (Room, Instant) {
+        let mut r = open_room();
+        let started = Instant::now();
+        r.seq = 5;
+        r.busy_until = Some(started + Duration::from_secs(6));
+        r.rolling = Some(Rolling { before: r.game.clone().unwrap(), shot: shot(), knocks: Vec::new(), started });
+        (r, started + Duration::from_secs(1))
+    }
+
+    fn knock(step: u32) -> Knock {
+        Knock { step, ball: 1, dv: pool_core::V2::new(0.5, 0.0) }
+    }
+
+    #[test]
+    fn with_knock_should_take_the_opponents_throw_at_rolling_balls_only() {
+        let (r, now) = rolling_room();
+        assert_eq!(r.with_knock(1, 5, knock(1100), now).map(|s| s.knocks.len()), Some(1));
+        assert!(r.with_knock(0, 5, knock(1100), now).is_none(), "own shot");
+        assert!(r.with_knock(1, 4, knock(1100), now).is_none(), "older shot");
+        assert!(r.with_knock(1, 5, knock(1100), now + Duration::from_secs(5)).is_none(), "balls at rest");
+    }
+
+    #[test]
+    fn with_knock_should_reject_impossible_times_and_too_many() {
+        let (mut r, now) = rolling_room();
+        assert!(r.with_knock(1, 5, knock(2400), now).is_none(), "in the future");
+        assert!(r.with_knock(1, 5, knock(120), now + Duration::from_secs(4)).is_none(), "long gone");
+        r.rolling.as_mut().unwrap().knocks = vec![knock(1000)];
+        assert!(r.with_knock(1, 5, knock(999), now).is_none(), "before the last one");
+        r.rolling.as_mut().unwrap().knocks = vec![knock(1000); MAX_KNOCKS];
+        assert!(r.with_knock(1, 5, knock(1000), now).is_none(), "too many");
+    }
+
+    #[test]
+    fn check_finish_should_wait_for_the_balls_and_run_once() {
+        let (mut r, now) = rolling_room();
+        assert_eq!(r.check_finish(5, now), None);
+        r.game.as_mut().unwrap().phase = Phase::Over;
+        assert_eq!(r.check_finish(5, now), Some(Duration::from_secs(5)));
+        assert_eq!(r.check_finish(5, now + Duration::from_secs(9)), Some(Duration::ZERO));
+        r.status = MatchStatus::Finished;
+        assert_eq!(r.check_finish(5, now), None);
+    }
+
+    #[test]
+    fn start_game_should_respect_a_clean_match() {
+        let mut r = playing_room(0);
+        r.sabotage = false;
+        r.start_game(1);
+        assert_eq!(r.game.map(|g| g.sabotage), Some(false));
+    }
+
+    #[test]
+    fn item_block_should_cover_the_flight_and_the_shock_without_slack() {
+        assert_eq!(
+            (item_block(Item::Tv, 2.0), item_block(Item::Smoke, 0.0), item_block(Item::Airhorn, 0.0)),
+            (Duration::from_millis(2_550), Duration::from_millis(550), Duration::from_millis(400))
+        );
+    }
+
+    const AFTER: Duration = Duration::from_secs(120);
+
+    fn join(r: &mut Room, n: u128) {
+        let (tx, _) = tokio::sync::mpsc::channel(1);
+        // The test user's number doubles as the connection id.
+        assert!(r.attach(Uuid::from_u128(n), Conn { id: u64::try_from(n).unwrap(), tx }));
+    }
+
+    /// Break done, both connected, then seat 0 leaves at the returned instant.
+    fn abandoned_room() -> (Room, Instant) {
+        let mut r = open_room();
+        join(&mut r, 1);
+        join(&mut r, 2);
+        let now = Instant::now();
+        assert_eq!(r.track_absence(now), None);
+        r.detach(1, now);
+        assert_eq!(r.track_absence(now), Some(now));
+        (r, now)
+    }
+
+    #[test]
+    fn forfeit_should_go_to_the_player_who_stayed_after_the_delay() {
+        let (r, t) = abandoned_room();
+        assert_eq!(r.check_forfeit(t, AFTER, t + Duration::from_secs(119)), Forfeit::Wait(Duration::from_secs(1)));
+        assert_eq!(r.check_forfeit(t, AFTER, t + AFTER), Forfeit::WonBy(1));
+    }
+
+    #[test]
+    fn forfeit_should_be_cancelled_by_a_reconnect_and_restart_on_the_next_drop() {
+        let (mut r, t) = abandoned_room();
+        let later = t + Duration::from_secs(60);
+        join(&mut r, 1);
+        assert_eq!(r.track_absence(later), None);
+        assert_eq!(r.check_forfeit(t, AFTER, t + AFTER), Forfeit::Off);
+        r.detach(1, later);
+        assert_eq!(r.track_absence(later), Some(later));
+        // The first timer must not fire for the second absence.
+        assert_eq!(r.check_forfeit(t, AFTER, later + AFTER), Forfeit::Off);
+        assert_eq!(r.check_forfeit(later, AFTER, later + AFTER), Forfeit::WonBy(1));
+    }
+
+    #[test]
+    fn forfeit_should_not_apply_when_both_left_or_the_rack_ended() {
+        let (mut r, t) = abandoned_room();
+        r.detach(2, t);
+        assert_eq!(r.check_forfeit(t, AFTER, t + AFTER), Forfeit::Off);
+        let (mut r, t) = abandoned_room();
+        r.game.as_mut().unwrap().phase = Phase::Over;
+        assert_eq!(r.check_forfeit(t, AFTER, t + AFTER), Forfeit::Off);
+    }
+
+    #[test]
+    fn absence_should_only_count_once_the_break_is_played() {
+        let mut r = playing_room(0);
+        join(&mut r, 1);
+        let now = Instant::now();
+        assert_eq!(r.track_absence(now), None);
+        r.game.as_mut().unwrap().phase = Phase::Play;
+        assert_eq!(r.track_absence(now), Some(now));
+    }
+
+    #[test]
+    fn forfeit_should_wait_for_rolling_balls() {
+        let (mut r, t) = abandoned_room();
+        r.busy_until = Some(t + AFTER + Duration::from_secs(3));
+        assert_eq!(r.check_forfeit(t, AFTER, t + AFTER), Forfeit::Wait(Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn end_by_forfeit_should_leave_a_room_ready_for_a_rematch() {
+        let (mut r, t) = abandoned_room();
+        r.end_by_forfeit(1);
+        let g = r.game.as_ref().unwrap();
+        assert_eq!((g.phase, g.winner, r.status), (Phase::Over, Some(1), MatchStatus::Finished));
+        assert_eq!(r.check_forfeit(t, AFTER, t + AFTER), Forfeit::Off);
     }
 
     #[test]

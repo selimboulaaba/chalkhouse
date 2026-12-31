@@ -1,0 +1,211 @@
+/* Sabotage hotbar: a row of pockets over the bottom prompt, clear of the table center. */
+.wrap {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+  color: var(--text-2);
+  font-size: var(--fs-00);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pips,
+.uses {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.pips > span,
+.uses > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+.pips > span[data-on] {
+  background: var(--paper);
+  box-shadow: none;
+}
+
+.note {
+  color: var(--text-3);
+}
+
+.shield {
+  color: var(--online);
+  font-weight: 700;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+  pointer-events: auto;
+  transition: opacity var(--dur-3) var(--ease-out);
+}
+
+/* Nothing to throw right now: step back, but stay readable. */
+.bar[data-off]:not(:hover, :focus-within) {
+  opacity: 0.72;
+}
+
+.slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+
+button.slot:hover:not([aria-disabled]) {
+  background: #3d3d44;
+}
+
+.slot:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.slot[aria-disabled] {
+  cursor: default;
+}
+
+.slot[aria-disabled] > svg {
+  opacity: 0.38;
+  filter: grayscale(0.7);
+}
+
+.selected,
+button.selected:hover:not([aria-disabled]) {
+  background: var(--red);
+}
+
+.empty {
+  width: 38px;
+  height: 38px;
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--line);
+  cursor: default;
+}
+
+.empty .key {
+  opacity: 0.6;
+}
+
+.key {
+  position: absolute;
+  top: -3px;
+  left: -1px;
+  font-size: 11px;
+}
+
+.qty {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 11px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.uses {
+  position: absolute;
+  bottom: 5px;
+}
+
+.uses > span {
+  width: 6px;
+  height: 6px;
+}
+
+.uses > span[data-on] {
+  background: var(--paper);
+  box-shadow: none;
+}
+
+.tv {
+  background: transparent;
+  cursor: default;
+}
+
+.tv[data-used] > svg {
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+.left {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 0 14px 0 4px;
+  color: var(--text-2);
+  font-size: var(--fs-00);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .bar {
+    gap: 6px;
+    padding: 6px;
+  }
+  .slot {
+    width: 46px;
+    height: 46px;
+  }
+  .empty {
+    width: 32px;
+    height: 32px;
+  }
+  .left {
+    padding: 0 10px 0 2px;
+  }
+}
+
+/* Short windows: the hotbar must not climb into the middle of the view. */
+@media (max-height: 620px) {
+  .status {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot {
+    transition: none;
+  }
+}

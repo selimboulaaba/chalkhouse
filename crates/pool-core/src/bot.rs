@@ -5,6 +5,7 @@ use crate::consts::*;
 use crate::physics::Shot;
 use crate::predict::predict;
 use crate::rules::{Game, Phase};
+use crate::sabotage::{Item, ItemRng, ItemUse};
 use crate::table::Table;
 use crate::vec::V2;
 use serde::{Deserialize, Serialize};
@@ -126,6 +127,13 @@ fn score(game: &Game, table: &Table, seat: u8) -> f64 {
 pub fn choose(game: &Game, table: &Table, level: BotLevel, seed: u64) -> BotMove {
     let seat = game.turn;
     let mut rng = Rng(seed | 1);
+    // The bot plans as if the table were clean: sabotage has to work on it too.
+    let cursed = game.curses.iter().any(|c| c.seat == seat && c.kind != Item::Butter);
+    let mut clean = game.clone();
+    clean.hazards.clear();
+    clean.curses.clear();
+    let game = &clean;
+    let noise = level.aim_noise() * if cursed { 2.0 } else { 1.0 } + if cursed { 0.015 } else { 0.0 };
 
     if game.phase == Phase::Break {
         let place = V2::new(HEAD_SPOT_X, (rng.next_f64() - 0.5) * 0.2);
@@ -158,8 +166,8 @@ pub fn choose(game: &Game, table: &Table, level: BotLevel, seed: u64) -> BotMove
     }
 
     let mut mv = best.map(|(_, m)| m).unwrap_or_else(|| fallback(game, seat));
-    mv.shot.angle += rng.gauss() * level.aim_noise();
-    mv.shot.power = (mv.shot.power * (1.0 + rng.gauss() * level.aim_noise())).clamp(0.05, 1.0);
+    mv.shot.angle += rng.gauss() * noise;
+    mv.shot.power = (mv.shot.power * (1.0 + rng.gauss() * noise)).clamp(0.05, 1.0);
     mv
 }
 
@@ -183,4 +191,31 @@ fn fallback(game: &Game, seat: u8) -> BotMove {
         .map(|id| game.balls[id].pos)
         .unwrap_or(V2::new(FOOT_SPOT_X, 0.0));
     BotMove { place, shot: Shot { angle: angle_of(target - cue), power: 0.45, spin_x: 0.0, spin_y: 0.0 } }
+}
+
+/// Sabotage the bot (the seat not shooting) would like to use now, or `None` if it
+/// behaves. Hazards go on the line between the cue ball and the player's nearest target.
+pub fn choose_item(game: &Game, level: BotLevel, seed: u32) -> Option<ItemUse> {
+    let seat = 1 - game.turn.min(1);
+    let mut rng = ItemRng::new(seed);
+    let (mood, max_attacks) = match level {
+        BotLevel::Easy => (0.12, 1),
+        BotLevel::Medium => (0.2, 2),
+        BotLevel::Hard => (0.28, 3),
+    };
+    if rng.next() > mood || game.items[usize::from(seat)].attacks >= max_attacks {
+        return None;
+    }
+    const BAG: [Item; 9] =
+        [Item::Spit, Item::Spit, Item::Gum, Item::Beer, Item::Chicken, Item::Airhorn, Item::Smoke, Item::Butter, Item::Tv];
+    let item = BAG[((rng.next() * BAG.len() as f64) as usize).min(BAG.len() - 1)];
+    game.check_item(seat, item).ok()?;
+    let cue = game.balls[CUE].pos;
+    let target = game
+        .legal_targets(1 - seat)
+        .into_iter()
+        .map(|id| game.balls[id].pos)
+        .min_by(|a, b| (*a - cue).len().total_cmp(&(*b - cue).len()))?;
+    let at = if item == Item::Tv { V2::ZERO } else { cue + (target - cue) * (0.45 + 0.2 * rng.next()) };
+    Some(ItemUse { item, seat, x: at.x, z: at.z, seed })
 }

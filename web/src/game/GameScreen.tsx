@@ -7,7 +7,7 @@ import { Spinner } from "@/ui";
 import { useGame } from "./core/store";
 import { Hud } from "./hud/Hud";
 import styles from "./hud/hud.module.css";
-import { setVolume } from "./systems/audio";
+import { setAudioSettings } from "./systems/audio";
 
 // WebGL only runs in the browser.
 const GameCanvas = dynamic(() => import("./GameCanvas").then((m) => m.GameCanvas), { ssr: false });
@@ -16,12 +16,13 @@ const GameCanvas = dynamic(() => import("./GameCanvas").then((m) => m.GameCanvas
 export function GameScreen() {
   const control = useGame((s) => s.control);
   const error = useGame((s) => s.error);
-  const quality = useSettings((s) => s.quality);
-  const sensitivity = useSettings((s) => s.cameraSensitivity);
-  const invertY = useSettings((s) => s.invertY);
-  const volume = useSettings((s) => s.volume);
-
-  useEffect(() => setVolume(volume), [volume]);
+  // Push the sound mix to the audio engine now and whenever it changes.
+  useEffect(() => {
+    const apply = (s: ReturnType<typeof useSettings.getState>) =>
+      setAudioSettings({ volume: s.volume, ballVolume: s.ballVolume, tableVolume: s.tableVolume, muted: s.muted, muteInBackground: s.muteInBackground });
+    apply(useSettings.getState());
+    return useSettings.subscribe(apply);
+  }, []);
 
   // Dev-only hook for scripted playtests; stripped from production builds.
   useEffect(() => {
@@ -32,8 +33,8 @@ export function GameScreen() {
   }, []);
 
   return (
-    <main className={styles.stage}>
-      <GameCanvas quality={quality} sensitivity={sensitivity} invertY={invertY} />
+    <main className={`on-night ${styles.stage}`}>
+      <GameCanvas />
       <Hud />
       {control === "loading" && (
         <div className={styles.loading} role="status">

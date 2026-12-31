@@ -1,0 +1,63 @@
+.notes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  list-style: none;
+  pointer-events: none;
+}
+
+.notes > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 18px 6px 10px;
+  border-radius: var(--r-pill);
+  background: var(--foul);
+  color: #fff;
+  font-size: var(--fs-0);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.flash {
+  position: absolute;
+  inset: 0;
+  background: #fffdf6;
+  opacity: 0;
+  pointer-events: none;
+  animation: whiteOut 1.9s linear;
+}
+
+/* In quickly but not instantly, then one slow fade. */
+@keyframes whiteOut {
+  0% {
+    opacity: 0;
+  }
+  6% {
+    opacity: 0.96;
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes whiteOutSoft {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  30%,
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash {
+    animation: whiteOutSoft 2.2s ease-in-out;
+  }
+}

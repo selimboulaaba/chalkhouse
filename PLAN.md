@@ -1,6 +1,6 @@
 # Chalkhouse — 8-ball with friends, in the browser
 
-A third-person pool hall: you walk your avatar around a real table, step up to the cue ball, and shoot.
+A first-person pool hall: you walk your avatar around a real table, step up to the cue ball, and shoot.
 Solo (vs bot or practice) and online (friends, invites, share links).
 
 ---
@@ -47,11 +47,11 @@ Phase 5  QA                threejs-debug-profiler · threejs-qa-release
 | Piece | Choice |
 |---|---|
 | Frontend | Next.js (App Router, TS) + React Three Fiber + drei + zustand. **No UI libraries.** Every control is a custom component from `web/src/ui`. |
-| Backend | Rust: axum 0.8 (REST + WebSocket), tokio, sqlx (Postgres, runtime queries + migrations), lettre (SMTP) |
+| Backend | Rust: axum 0.8 (REST + WebSocket), tokio, sqlx (Postgres, runtime queries + migrations), reqwest (mail script), lettre (optional SMTP) |
 | Shared logic | `crates/pool-core`: physics + 8-ball rules in Rust. The server runs it natively, and the browser runs the same code compiled to WASM. |
 | DB | **Neon Postgres, free plan** (no credit card, 0.5 GB). |
 | Storage | **Neon has no object storage**, so there are no file uploads. Avatars are built from presets (color + cue + hat), and no storage bucket is needed. |
-| Email | Any SMTP server (Gmail app password, Brevo free 300/day, Resend SMTP…). In dev, if SMTP is unset, codes print to the server log. |
+| Email | Google Apps Script (`server/mail-script.gs`) called over HTTPS, or any SMTP server. In dev, with neither set, codes print to the server log. |
 | Login | **Email one-time code**: enter your email, get a 6-digit code, done. No passwords and no OAuth apps to register. A username is chosen on first login. The session is an opaque token in an httpOnly cookie, hashed in the DB. |
 
 ---
@@ -83,16 +83,16 @@ Billards/
 
 **Core loop contract.** *The player walks to an angle and shoots to pocket their group while the opponent's turn and fouls create risk. Success keeps the turn and shrinks the group. Failure hands over the turn, or gives ball-in-hand on a foul.*
 
-**Space.** One pool hall room (≈12×9 m), a 9-ft table in the center under a lamp, walls, bar back, a cue rack. The avatar walks freely (collides with the table and walls). The camera is a third-person follow camera behind the shoulder.
+**Space.** One pool hall room (≈12×9 m), a 9-ft table in the center under a lamp, walls, bar back, a cue rack. The avatar walks freely (collides with the table and walls). The game is first person only: the camera is the player's eyes, with their own body, arms and cue in view.
 
 **Controls.**
 - Walk: WASD / arrows, mouse to look (drag), Shift to jog.
-- `E` or click near the table: step up to the shot (only on your turn). The camera blends to the shooting camera behind the cue ball.
-- Aim: mouse X rotates the cue around the cue ball. Hold right mouse or Ctrl for fine aim.
+- `E` or click near the table: step up to the shot (only on your turn). The player leans down over the cue behind the cue ball.
+- Aim: mouse X rotates the cue around the cue ball. Hold right mouse for fine aim, Shift to move the hit point.
 - Power: press and hold, pull back, release (the pull distance sets the power). There is also a custom power slider.
 - Spin: custom cue-ball spin widget (click a point on the ball).
-- `Esc`: stand up and walk again. `Tab`: top-down table view.
-- Ball in hand: drag the cue ball on the cloth (top-down camera).
+- `Esc`: stand up and walk again.
+- Ball in hand: look at the cloth and click to place the cue ball.
 
 **Rules (WPA-style 8-ball, simplified):** rack with the 8 in the center and the apex on the foot spot. Open table until the first legal pocket after the break. Fouls: scratch, no ball hit, wrong group first, no rail after contact, cue ball off the table. A foul gives ball-in-hand anywhere. 8 pocketed before your group is cleared, or with a foul, loses. 8 legally pocketed after your group is cleared wins. No call-shot.
 
@@ -103,7 +103,8 @@ Billards/
 Units: meters, seconds, kg. 9-ft table: playing surface 2.54 × 1.27 m, ball radius 0.028575 m.
 Coordinate system: table plane is **x (long axis) / z**, y up. The table center is the origin.
 Physics: fixed step `1/1200 s`. States are sliding → rolling → spinning → stationary. Cue-tip impulse with
-offset (side + vertical spin), ball–ball elastic collisions with throw-free friction, cushion collision with
+offset (side + vertical spin), ball–ball collisions with restitution and friction (throw); groups of touching balls
+(the break) use simultaneous Hertz contacts in micro-steps (`cluster.rs`), cushion collision with
 restitution and spin transfer, pocket capture via jaw segments and pocket circles. Only `+ - * /` and `sqrt`
 are used in the sim loop (deterministic across x86 and wasm). Trig is used only to build the shot vector.
 
@@ -150,29 +151,13 @@ DB (migrations): `users(id uuid, email citext unique, username unique, avatar js
 
 ---
 
-## 7. Design system (frontend-design token plan)
+## 7. Design system
 
-Subject: a friends' pool hall at night: tournament-blue cloth, walnut rails, brass fittings, chalk.
-Avoided defaults: cream+terracotta, black+acid green, SaaS card kit, all-caps eyebrows.
-
-| Token | Hex | Role |
-|---|---|---|
-| `--cloth` | `#1D4E8F` | Primary: tournament blue cloth |
-| `--cloth-deep` | `#0F2D57` | App background (the room in shadow) |
-| `--chalk` | `#9CC3EE` | Focus, highlights, links: the color of a chalk cube |
-| `--walnut` | `#4A2E1C` | Panels and rails (wood surfaces) |
-| `--brass` | `#C9A04E` | Primary action, accents, active states |
-| `--ivory` | `#F3EEE2` | Text on dark, the cue ball |
-| `--felt-ink` | `#071A33` | Deepest surface |
-| `--solid-red` `#B8322B`, `--stripe-gold` `#E2B33C` | | Group indicators (from the ball set) |
-
-Type: **Big Shoulders Display** (display, pool-hall signage), **Instrument Sans** (UI/body). Scale 1.25.
-Shape: panels have a 14px radius with a 1px brass hairline inset ("rail"). Buttons are pill-shaped, "cue-tip" style. Inputs look like inset slate.
-Motion: one entrance on the menu (rack break). Everything else is user-triggered. Respects `prefers-reduced-motion`.
+See `DESIGN.md` (colors, type, surfaces, layout) and `brand/README.md` (logo).
 
 **Custom component inventory (`web/src/ui`)**: Button, IconButton, TextField, OtpInput, Select (listbox),
-Toggle, Checkbox, Slider, Tabs, Dialog, Toast, Tooltip, Avatar, Badge, Panel, Spinner, Menu, SegmentedControl,
-ColorSwatchPicker, ScrollArea, Kbd. Native `<select>`, `<input type=checkbox|range>` and browser default styling
+Toggle, Slider, Tabs, Dialog, Toast, Tooltip, Avatar, Badge, Panel, Spinner, Menu, SegmentedControl,
+ColorSwatchPicker, Kbd. Native `<select>`, `<input type=checkbox|range>` and browser default styling
 are not used anywhere. Text entry uses a fully restyled field.
 
 ---
@@ -185,4 +170,50 @@ are not used anywhere. Text entry uses a fully restyled field.
 4. **3D game**: the hall, the table, the avatar walks, step up to shoot, aim/power/spin, balls simulate from WASM, rules HUD, bot, online sync.
 5. **QA**: production build of web, `cargo clippy`, `cargo test`, browser check of solo play.
 
-Progress log: `artifacts/game-progress.md`.
+---
+
+## 9. Sabotage, chips and XP
+
+**Pitch.** On your opponent's turn you're not just watching: throw the TV on the table, spit on the cloth, kill the
+lights. Rules are in `crates/pool-core/src/sabotage.rs` (shared by server and browser), prices in
+`web/src/lib/catalog.json` (also compiled into the server), TS types in `web/src/lib/economy.ts`.
+
+**Items.** *Shocks* move balls now (TV, rubber chicken; balls knocked into pockets are respotted). *Hazards* stay on the
+cloth 2-3 shots and affect both players (spit, gum, beer, soap, magnet). *Curses* spoil the victim's next shot (smoke,
+air horn, flash, blackout, butter). *Defense*: towel wipes a hazard, bouncer blocks the next attack.
+
+**Limits.** Only on the opponent's turn, only after the break, only while no ball is rolling; one attack per shot; four
+attacks per rack; per-item uses per rack. TV and spit are free for everyone. Everything else is a consumable: buy it, put
+it in one of 4 loadout slots. A miss costs nothing. A match can be created as a clean game (`sabotage: false`).
+Practice has no sabotage. The bot fights back.
+
+**Economy.** `economy.rs`: win 120 chips/100 XP, loss 45/50, +5/+5 per potted ball, +15/+10 per sabotage followed by a
+miss or foul, +40/+20 for winning with no attacks. Racks under 6 shots pay a quarter. Bot racks pay 30/50/75 % by level. Online, each player is
+paid for at most 30 racks per rolling 24 h, 10 of them against the same opponent, 90 s apart. A player who is gone for
+120 s after the break while the other stays forfeits the rack, and only the one who stayed is paid.
+Level L costs 100+50(L-1) XP and pays 40+10L chips. Cosmetics never change how the game plays.
+
+**REST** (cookie session; errors `{error}` as elsewhere)
+```
+GET  /api/profile                                          -> Profile
+POST /api/profile/loadout   {loadout: [id]}                -> Profile   max 4, no free items, no duplicates
+POST /api/profile/consume   {item}                         -> Profile   solo use of an owned consumable
+POST /api/shop/buy          {kind: item|hat|cue|cloth, id, qty?} -> Profile   400 unknown, 403 level, 409 chips/owned/max
+POST /api/rewards/solo      {level: easy|medium|hard, game: Game} -> RewardGrant   429 when capped
+POST /api/matches           {sabotage?: bool = true}       -> as before (body stays optional)
+```
+PATCH /api/me rejects cosmetics the player doesn't own (free ones are always fine). `avatar.cloth` defaults to "blue".
+Solo racks run in the browser, so the server can't verify them: it recomputes the payout from the submitted final state,
+bounds it, and caps it to 10 racks a day, at least 60 s apart.
+
+**WebSocket**
+- Client: `use_item{item,x,z}`.
+- Server to the room: `item_used{seq, use:{item,seat,x,z,seed}, state_before, state, outcome}`. Like a shot: clients load
+  `state_before`, replay `use` for the frames, then snap to `state`. The server picks `seed`.
+- Client: `knock{seq, knock:{step,ball,dv:{x,z}}, prop}`: something thrown hit a ball of shot `seq`, `step`/1200 s after
+  the strike. Server to the room: `knocked{seq, seat, prop, knocks, state, outcome}`. Everyone runs the shot again from
+  its `state_before` with all `knocks`; the frames before the new one are identical, so playback carries on from where it
+  is. Props are simulated only by the player who throws them, so the server can't check the hit itself. It checks who and
+  when, caps each push at 3 m/s and allows 8 per shot. A rack is closed and paid once its last shot stops rolling.
+- Server to one player: `profile{profile}` after a consumable is spent, `rewards{grant}` when a rack ends.
+- Shots and items are locked while either is still playing out (thrown items fly 0.55 s, then the shock runs).

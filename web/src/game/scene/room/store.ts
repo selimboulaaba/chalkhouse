@@ -1,0 +1,142 @@
+// Room interaction state: low-frequency values the InteractHud renders, plus the registry of
+// live props the interaction system queries every frame (never React state).
+
+import type { RapierRigidBody } from "@react-three/rapier";
+import * as THREE from "three";
+import { create } from "zustand";
+import { keep } from "../../core/keep";
+import type { SurfaceName } from "../../systems/impacts";
+import type { PropKind } from "./layout";
+
+export type InteractTarget = { id: string; kind: "prop" | "jukebox"; label: string };
+export type RoomToast = { id: number; text: string };
+
+type RoomStore = {
+  target: InteractTarget | null;
+  /** Id of the held prop, or null (mirrors rt.held for React). */
+  heldId: string | null;
+  /** Label of the held prop, or null. */
+  holding: string | null;
+  /** 0 when not charging a throw, else 0..1 of the full charge. */
+  charge: number;
+  binShots: number;
+  toast: RoomToast | null;
+  musicOn: boolean;
+};
+
+export const useRoom = keep("room-store", () =>
+  create<RoomStore>(() => ({ target: null, heldId: null, holding: null, charge: 0, binShots: 0, toast: null, musicOn: false })),
+);
+
+let toastId = 0;
+export function roomToast(text: string): void {
+  useRoom.setState({ toast: { id: ++toastId, text } });
+}
+
+export type PropEntry = {
+  id: string;
+  kind: PropKind;
+  label: string;
+  body: RapierRigidBody;
+  spawnPos: THREE.Vector3;
+  spawnRot: THREE.Quaternion;
+  held: boolean;
+  /** Speed at the end of the previous step, for impact sounds. */
+  lastSpeed: number;
+  /** Velocities after the last few steps, newest first: a hit is only reported after the bounce. */
+  recent: THREE.Vector3[];
+  lastKnock: number;
+  lastSound: number;
+  /** Speed of the hit that made that sound (m/s). */
+  lastLoud: number;
+  /** What it touched last, or null if nothing since it left a hand or its place. */
+  on: SurfaceName | null;
+  /** Spin at the end of the previous step (rad/s). */
+  spin: THREE.Vector3;
+  /** Seconds spent resting on the pool table. */
+  tableTime: number;
+  /** Seconds spent somewhere the player can't reach. */
+  strandedTime: number;
+  /** Seconds until a scored prop goes back to its spawn (-1 = not scheduled). */
+  respawnIn: number;
+  /** Smashed: hidden and out of the simulation until it respawns. */
+  gone: boolean;
+  /** Left the player's hands and has not hit the cloth yet (the TV's one shot at sabotage). */
+  armed: boolean;
+  /** Parts of the pool table (balls included) it is in contact with. */
+  touching: number;
+  /** Everything it is in contact with: collider handle and contact normal. */
+  contacts: Map<number, { x: number; y: number; z: number }>;
+  /** Thrown, and hasn't hit anything yet. */
+  flying: boolean;
+  /** Where it hangs or stands, out of the simulation (null: it moves freely). */
+  mount: { pos: THREE.Vector3; rot: THREE.Quaternion } | null;
+  /** Its place in the room is a mount. */
+  mounts: boolean;
+  /** Its colliders are on. */
+  solid: boolean;
+};
+
+/** Live props by id. Filled by Props.tsx, read by Interact.tsx. */
+export const roomProps = keep("room-props", () => new Map<string, PropEntry>());
+
+type BodyType = Parameters<RapierRigidBody["setBodyType"]>[0];
+const DYNAMIC = 0 as BodyType; // RigidBodyType.Dynamic and .Fixed, without loading the engine here
+const FIXED = 1 as BodyType;
+
+/** Nothing bumps into a prop that hangs in its place. Colliders appear a moment after the body. */
+export function syncSolid(p: PropEntry): void {
+  const want = p.mount === null;
+  const n = p.body.numColliders();
+  if (want === p.solid || n === 0) return;
+  for (let i = 0; i < n; i++) p.body.collider(i).setEnabled(want);
+  p.solid = want;
+}
+
+/** Fixes a prop in place: back in its rack, or a dart in the board. */
+export function mountProp(p: PropEntry, pos: THREE.Vector3, rot: THREE.Quaternion): void {
+  p.mount = { pos: pos.clone(), rot: rot.clone() };
+  p.flying = false;
+  p.body.setBodyType(FIXED, false);
+  p.body.setTranslation(pos, false);
+  p.body.setRotation(rot, false);
+  syncSolid(p);
+}
+
+export function unmountProp(p: PropEntry): void {
+  if (!p.mount) return;
+  p.mount = null;
+  p.body.setBodyType(DYNAMIC, true);
+  syncSolid(p);
+}
+
+/** Puts a prop back where it started, at rest. */
+export function respawnProp(p: PropEntry): void {
+  const b = p.body;
+  b.setTranslation(p.spawnPos, true);
+  b.setRotation(p.spawnRot, true);
+  b.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  p.on = null;
+  p.tableTime = 0;
+  p.strandedTime = 0;
+  p.respawnIn = -1;
+  p.armed = false;
+  p.touching = 0;
+  p.flying = false;
+  if (p.gone) {
+    p.gone = false;
+    b.setEnabled(true);
+  }
+  if (p.mounts) mountProp(p, p.spawnPos, p.spawnRot);
+}
+
+/** Takes a prop out of the room for `seconds`, then puts it back where it started. */
+export function removeProp(p: PropEntry, seconds: number): void {
+  p.gone = true;
+  p.on = null;
+  p.armed = false;
+  p.touching = 0;
+  p.respawnIn = seconds;
+  p.body.setEnabled(false);
+}

@@ -2,9 +2,21 @@
 // Never put this in React state: it changes every frame.
 
 import * as THREE from "three";
+import { keep } from "./keep";
+import type { SabotageId } from "@/lib/economy";
+import type { Gesture } from "./gestures";
 import type { PoolEngine, SimEvent } from "./pool";
 
 export type AvatarAnim = "idle" | "walk" | "jog" | "aim";
+
+export const JOINTS = [
+  "Hips", "Neck", "Head", "HatAt",
+  "UpperArmL", "LowerArmL", "WristL", "Middle2L",
+  "UpperArmR", "LowerArmR", "WristR", "Middle2R",
+  "UpperLegL", "LowerLegL", "FootL",
+  "UpperLegR", "LowerLegR", "FootR",
+] as const;
+export type Joint = (typeof JOINTS)[number];
 
 export type AvatarRuntime = {
   pos: THREE.Vector3;
@@ -15,6 +27,41 @@ export type AvatarRuntime = {
   target: THREE.Vector3 | null;
   targetYaw: number | null;
   visible: boolean;
+  /** Between your eyes and your shot: not drawn, but still there. Written by Rig. */
+  blocking: boolean;
+  /** Direction of travel relative to where the body faces (0 = forward, radians to the left). */
+  stride: number;
+  /** Walking backwards: the steps play in reverse. */
+  backwards: boolean;
+  /** The item move being played, if any. Started with startGesture(). */
+  gesture: Gesture | null;
+  /** 0..1 wind-up of a throw that hasn't been let go yet. */
+  charge: number;
+  /** Something is held in the right hand (or both hands). */
+  carrying: boolean;
+  both: boolean;
+  /** Written by the character each frame, once its model is loaded. */
+  rigged: boolean;
+  /** Middle of the right palm (between both hands when `both`), and how a held item sits in it. */
+  hand: { pos: THREE.Vector3; quat: THREE.Quaternion };
+  mouth: THREE.Vector3;
+  /** Where the limbs are, for the hitboxes. `fresh` is set each time the character is posed. */
+  joints: { at: Record<Joint, THREE.Vector3>; fresh: boolean };
+  /** This player's cue in world space: tip, unit direction from tip to butt, and 0..1 at the table. */
+  cue: { tip: THREE.Vector3; dir: THREE.Vector3; aim: number; shown: boolean };
+};
+
+/** Your eyes. Written by Rig before anything else moves; your own body hangs off it. */
+export type EyeRuntime = {
+  /** Where the head is, before looking down pushes the eyes forward. */
+  pos: THREE.Vector3;
+  yaw: number;
+  /** Radians, positive looks down. */
+  pitch: number;
+  /** Eye height of the current character standing up. */
+  height: number;
+  /** 0..1: bent over the table. */
+  lean: number;
 };
 
 export type Playback = {
@@ -24,7 +71,12 @@ export type Playback = {
   t: number;
   nextEvent: number;
   onDone: () => void;
+  /** Offsets (x, z per ball) that fade out after the paths changed, so nothing jumps. */
+  shift: Float32Array;
 };
+
+/** A thrown item in flight. The director adds and removes them; Projectiles.tsx draws them. */
+export type Projectile = { id: number; item: SabotageId; from: THREE.Vector3; to: THREE.Vector3; /** How it sat in the hand. */ rot: THREE.Quaternion; t: number };
 
 export type CueRuntime = {
   /** Angle the cue points along (direction of cue-ball travel). */
@@ -33,28 +85,64 @@ export type CueRuntime = {
   pull: number;
   /** Seconds since the strike started, or -1. */
   strike: number;
+  /** Slope of your cue, butt up (radians). Steeper when the ball is near the rail. */
+  lift: number;
   visible: boolean;
   owner: "me" | "other";
 };
 
 function avatar(x: number, z: number, yaw: number): AvatarRuntime {
-  return { pos: new THREE.Vector3(x, 0, z), yaw, speed: 0, anim: "idle", target: null, targetYaw: null, visible: true };
+  return {
+    pos: new THREE.Vector3(x, 0, z),
+    yaw,
+    speed: 0,
+    anim: "idle",
+    target: null,
+    targetYaw: null,
+    visible: true,
+    blocking: false,
+    stride: 0,
+    backwards: false,
+    gesture: null,
+    charge: 0,
+    carrying: false,
+    both: false,
+    rigged: false,
+    hand: { pos: new THREE.Vector3(), quat: new THREE.Quaternion() },
+    mouth: new THREE.Vector3(),
+    joints: { at: Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<Joint, THREE.Vector3>, fresh: false },
+    cue: { tip: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), aim: 0, shown: false },
+  };
 }
 
-export const rt = {
+export const rt = keep("rt", () => ({
   engine: null as PoolEngine | null,
   me: avatar(-2.3, 0.9, Math.PI * 0.5),
   other: avatar(2.4, -1.4, -Math.PI * 0.5),
-  cam: { yaw: -Math.PI * 0.55, pitch: 0.32, aimPitch: 0.22 },
-  cue: { angle: 0, pull: 0, strike: -1, visible: false, owner: "me" } as CueRuntime,
+  /** Where you look: yaw, pitch (positive = down), and how far upright you are over a shot. */
+  cam: { yaw: -Math.PI * 0.55, pitch: 0.22, aimPitch: 0.2 },
+  eye: { pos: new THREE.Vector3(-2.3, 1.6, 0.9), yaw: 0, pitch: 0, height: 1.6, lean: 0 } as EyeRuntime,
+  cue: { angle: 0, pull: 0, strike: -1, lift: 0.07, visible: false, owner: "me" } as CueRuntime,
   playback: null as Playback | null,
   /** Cue-ball preview position while placing ball in hand. */
   placing: { x: 0, z: 0, valid: false, active: false },
   keys: new Set<string>(),
   mouse: { dx: 0, dy: 0, down: false, pullStartY: 0, pullPx: 0 },
   ballDrop: new Float32Array(16).fill(-1),
-  shake: 0,
-};
+  /** Live ball positions (x, z) written by the renderer, so your eyes can follow them. */
+  ballPos: new Float32Array(32),
+  /** Live ball velocities (x, z) during playback, m/s. */
+  ballVel: new Float32Array(32),
+  /** 1 while a ball lies or rolls on the cloth. */
+  ballUp: new Uint8Array(16),
+  /** 1 while a ball is moving during playback. */
+  ballMoving: new Uint8Array(16),
+  /** Id of the room prop the player is holding, or null. Set by the interaction system. */
+  held: null as string | null,
+  projectiles: [] as Projectile[],
+  /** Where the selected throwable would land; `valid` when it's on the table. */
+  throwAim: { x: 0, z: 0, valid: false, active: false },
+}));
 
 export function resetRuntime(): void {
   rt.playback = null;
@@ -62,9 +150,23 @@ export function resetRuntime(): void {
   rt.cue.strike = -1;
   rt.cue.pull = 0;
   rt.placing.active = false;
+  rt.projectiles.length = 0;
+  rt.throwAim.active = false;
   rt.keys.clear();
   rt.ballDrop.fill(-1);
+  rt.ballUp.fill(0);
+  rt.ballVel.fill(0);
+  for (const body of [rt.me, rt.other]) {
+    body.gesture = null;
+    body.charge = 0;
+    body.speed = 0;
+    body.anim = "idle";
+    body.targetYaw = null;
+    body.cue.aim = 0;
+  }
   rt.me.pos.set(-2.3, 0, 0.9);
+  rt.cam.yaw = -Math.PI * 0.55;
+  rt.cam.pitch = 0.22;
   rt.me.yaw = Math.PI * 0.5;
   rt.other.pos.set(2.4, 0, -1.4);
   rt.other.target = null;

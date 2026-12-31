@@ -1,12 +1,15 @@
 // Low-frequency game state that the HUD renders. Per-frame values live in runtime.ts.
 
 import { create } from "zustand";
+import { keep } from "./keep";
+import type { RewardGrant, SabotageId } from "@/lib/economy";
 import type { BotLevel, GameState } from "./pool";
 
 export type Mode = "bot" | "practice" | "online";
 export type Control = "loading" | "lobby" | "walk" | "placing" | "aim" | "shooting" | "over";
-export type AvatarLook = { color: string; hat: string; cue: string };
+export type AvatarLook = { color: string; hat: string; cue: string; cloth?: string; character?: string };
 export type SeatInfo = { userId?: string; name: string; avatar: AvatarLook; isBot?: boolean; connected?: boolean };
+export type SeatStats = { shots: number; potted: number; fouls: number };
 export type Banner = { id: number; text: string; tone: "info" | "good" | "foul" | "win" | "lose" };
 
 type GameStore = {
@@ -22,13 +25,27 @@ type GameStore = {
   spinY: number;
   canStepUp: boolean;
   pointerLocked: boolean;
-  overview: boolean;
   paused: boolean;
   matchCode: string | null;
   opponentThinking: boolean;
   error: string | null;
   rematchRequested: boolean;
+  /** Per-seat stats for the current rack. */
+  stats: [SeatStats, SeatStats];
+  /** Item picked from the hotbar, ready to throw or trigger. */
+  selectedItem: SabotageId | null;
+  /** An item is in the air ("flight") or knocking the balls around ("shock"). */
+  itemPhase: "flight" | "shock" | null;
+  /** What the finished rack paid, once known. */
+  reward: RewardGrant | null;
+  /** "none": the rack paid nothing (daily cap, offline). */
+  rewardStatus: "idle" | "pending" | "none";
 };
+
+const emptyStats = (): [SeatStats, SeatStats] => [
+  { shots: 0, potted: 0, fouls: 0 },
+  { shots: 0, potted: 0, fouls: 0 },
+];
 
 const initial: GameStore = {
   mode: "bot",
@@ -43,15 +60,19 @@ const initial: GameStore = {
   spinY: 0,
   canStepUp: false,
   pointerLocked: false,
-  overview: false,
   paused: false,
   matchCode: null,
   opponentThinking: false,
   error: null,
   rematchRequested: false,
+  stats: emptyStats(),
+  selectedItem: null,
+  itemPhase: null,
+  reward: null,
+  rewardStatus: "idle",
 };
 
-export const useGame = create<GameStore>(() => ({ ...initial }));
+export const useGame = keep("game-store", () => create<GameStore>(() => ({ ...initial })));
 
 let bannerId = 0;
 export function showBanner(text: string, tone: Banner["tone"] = "info"): void {
@@ -60,7 +81,11 @@ export function showBanner(text: string, tone: Banner["tone"] = "info"): void {
 }
 
 export function resetGameStore(): void {
-  useGame.setState({ ...initial });
+  useGame.setState({ ...initial, stats: emptyStats() });
+}
+
+export function resetStats(): void {
+  useGame.setState({ stats: emptyStats() });
 }
 
 export function isMyTurn(): boolean {

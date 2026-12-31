@@ -14,7 +14,13 @@ export interface DialogProps {
   children?: ReactNode;
   /** Action buttons, right-aligned at the bottom. Put the primary action last. */
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** Round badge next to the title (an icon or a short glyph). */
+  icon?: ReactNode;
+  /** Colors the header: brass for wins and highlights, danger for losses. */
+  tone?: 'default' | 'brass' | 'danger';
+  /** Extra class for the scrolling body (e.g. to give it a fixed height). */
+  bodyClassName?: string;
   /** Clicking the backdrop closes (default true). */
   dismissable?: boolean;
   /** Element to focus first (defaults to the first focusable element). */
@@ -24,7 +30,10 @@ export interface DialogProps {
   className?: string;
 }
 
-/** Modal dialog: portal, focus trap, Esc to close, backdrop click, scroll lock, focus restore. */
+/**
+ * Modal dialog: portal, focus trap, Esc to close, backdrop click, scroll lock, focus restore.
+ * The header and footer stay fixed; only the body scrolls.
+ */
 export function Dialog({
   open,
   onClose,
@@ -37,6 +46,9 @@ export function Dialog({
   initialFocus,
   role = 'dialog',
   className,
+  icon,
+  tone = 'default',
+  bodyClassName,
 }: DialogProps) {
   const id = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -60,7 +72,7 @@ export function Dialog({
           aria-labelledby={`${id}-title`}
           aria-describedby={description ? `${id}-desc` : undefined}
           tabIndex={-1}
-          className={cx(styles.panel, styles[size], className)}
+          className={cx(styles.panel, 'on-card', styles[size], tone !== 'default' && styles[tone], className)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation();
@@ -69,6 +81,11 @@ export function Dialog({
           }}
         >
           <div className={styles.header}>
+            {icon ? (
+              <span className={styles.icon} aria-hidden>
+                {icon}
+              </span>
+            ) : null}
             <div className={styles.titles}>
               <h2 id={`${id}-title`} className={styles.title}>
                 {title}
@@ -83,7 +100,7 @@ export function Dialog({
               <IconClose size={18} />
             </button>
           </div>
-          {children ? <div className={styles.body}>{children}</div> : null}
+          {children ? <div className={cx(styles.body, bodyClassName)}>{children}</div> : null}
           {footer ? <div className={styles.footer}>{footer}</div> : null}
         </div>
       </div>

@@ -5,7 +5,9 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { BALL_R, HEAD_SPOT_X, HZ, TABLE_H } from "../core/constants";
 import { rt } from "../core/runtime";
+import { useSettings } from "@/lib/settings";
 import { useGame } from "../core/store";
+import { cursed } from "./items/mood";
 
 const Y = TABLE_H + 0.0015;
 
@@ -32,17 +34,18 @@ export function AimGuide() {
   const plane = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
   const mats = useMemo(
     () => ({
-      line: new THREE.MeshBasicMaterial({ color: "#F3EEE2", transparent: true, opacity: 0.55, depthWrite: false }),
-      obj: new THREE.MeshBasicMaterial({ color: "#C9A04E", transparent: true, opacity: 0.9, depthWrite: false }),
-      deflect: new THREE.MeshBasicMaterial({ color: "#9CC3EE", transparent: true, opacity: 0.7, depthWrite: false }),
-      ring: new THREE.MeshBasicMaterial({ color: "#F3EEE2", transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
-      ok: new THREE.MeshBasicMaterial({ color: "#9CC3EE", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }),
-      bad: new THREE.MeshBasicMaterial({ color: "#E0533F", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }),
+      line: new THREE.MeshBasicMaterial({ color: "#F5F5F6", transparent: true, opacity: 0.55, depthWrite: false }),
+      obj: new THREE.MeshBasicMaterial({ color: "#FF5A43", transparent: true, opacity: 0.9, depthWrite: false }),
+      deflect: new THREE.MeshBasicMaterial({ color: "#C4C4CB", transparent: true, opacity: 0.7, depthWrite: false }),
+      ring: new THREE.MeshBasicMaterial({ color: "#F5F5F6", transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
+      ok: new THREE.MeshBasicMaterial({ color: "#7FE0B0", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }),
+      bad: new THREE.MeshBasicMaterial({ color: "#FF3B22", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }),
     }),
     [],
   );
   const control = useGame((s) => s.control);
   const game = useGame((s) => s.game);
+  const mode = useSettings((s) => s.aimGuide);
 
   useFrame(() => {
     const g = group.current;
@@ -57,13 +60,19 @@ export function AimGuide() {
     if (!g) return;
     const engine = rt.engine;
     const cue = game?.balls[0];
-    g.visible = control === "aim" && !!engine && !!cue?.on_table;
+    // Still seeing spots from a camera flash: no aim line for this shot.
+    g.visible = mode !== "off" && control === "aim" && !!engine && !!cue?.on_table && !cursed("flash", "me");
     if (!g.visible || !engine || !cue) return;
 
     const pred = engine.predict(rt.cue.angle);
     const c = cue.pos;
-    setStrip(line.current!, c.x, c.z, pred.ghost.x, pred.ghost.z, 0.0035);
     ghost.current!.position.set(pred.ghost.x, Y + 0.0005, pred.ghost.z);
+    if (mode === "ghost") {
+      // Contact point only: no lines.
+      line.current!.visible = obj.current!.visible = deflect.current!.visible = rail.current!.visible = false;
+      return;
+    }
+    setStrip(line.current!, c.x, c.z, pred.ghost.x, pred.ghost.z, 0.0035);
 
     if (pred.hit_ball !== null && pred.object_dir) {
       const b = game!.balls[pred.hit_ball].pos;
@@ -107,7 +116,7 @@ export function KitchenLine() {
   return (
     <mesh position={[HEAD_SPOT_X, Y, 0]} rotation-x={-Math.PI / 2} renderOrder={2}>
       <planeGeometry args={[0.004, HZ * 2]} />
-      <meshBasicMaterial color="#F3EEE2" transparent opacity={0.6} depthWrite={false} />
+      <meshBasicMaterial color="#F5F5F6" transparent opacity={0.6} depthWrite={false} />
     </mesh>
   );
 }

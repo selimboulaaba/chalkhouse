@@ -82,20 +82,28 @@ export function ballTexture(id: number): THREE.Texture {
   return finish(key, c);
 }
 
-/** Worsted cloth: fine directional fibers on the tournament blue. */
-export function clothTexture(): THREE.Texture {
-  const key = "cloth";
+export const CLOTH_BLUE = "#1D4E8F";
+
+/** Worsted cloth: fine directional fibers on the chosen color. */
+export function clothTexture(color = CLOTH_BLUE): THREE.Texture {
+  const key = `cloth-${color}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const [c, g] = canvas(512, 512);
-  g.fillStyle = "#1D4E8F";
+  g.fillStyle = color;
   g.fillRect(0, 0, 512, 512);
+  // Fibers a shade lighter and darker than the cloth. The blue ones are hand picked.
+  const rgb = (c: THREE.Color) => c.getStyle().replace(/^rgb\(|\)$/g, "");
+  const blue = color === CLOTH_BLUE;
+  const light = blue ? "160,200,255" : rgb(new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.45));
+  const dark = blue ? "5,20,45" : rgb(new THREE.Color(color).multiplyScalar(0.12));
   const r = rng(7);
   for (let i = 0; i < 26000; i++) {
     const x = r() * 512;
     const y = r() * 512;
     const v = r();
-    g.fillStyle = v > 0.5 ? `rgba(160,200,255,${0.03 + r() * 0.04})` : `rgba(5,20,45,${0.04 + r() * 0.05})`;
+    // Low contrast: strong single-pixel fibers shimmer at grazing camera angles.
+    g.fillStyle = v > 0.5 ? `rgba(${light},${0.015 + r() * 0.02})` : `rgba(${dark},${0.02 + r() * 0.025})`;
     g.fillRect(x, y, 1 + r() * 2.5, 1);
   }
   return finish(key, c, { repeat: [4, 4] });
@@ -173,11 +181,11 @@ export function plasterTexture(): THREE.Texture {
   const hit = cache.get(key);
   if (hit) return hit;
   const [c, g] = canvas(512, 512);
-  g.fillStyle = "#2C3A4E";
+  g.fillStyle = "#6A6A70";
   g.fillRect(0, 0, 512, 512);
   const r = rng(3);
   for (let i = 0; i < 900; i++) {
-    g.fillStyle = r() > 0.5 ? "rgba(255,255,255,0.018)" : "rgba(0,0,0,0.04)";
+    g.fillStyle = r() > 0.5 ? "rgba(255,255,255,0.012)" : "rgba(0,0,0,0.014)";
     const s = 10 + r() * 50;
     g.beginPath();
     g.arc(r() * 512, r() * 512, s, 0, Math.PI * 2);

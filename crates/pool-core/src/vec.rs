@@ -62,6 +62,33 @@ pub fn sin_cos(a: f64) -> (f64, f64) {
     }
 }
 
+/// Deterministic e^(−x) for x ≥ 0, built from + - * / only (same reason as [`sin_cos`]).
+/// Halves the argument until it is ≤ 1/8, sums the Taylor series, then squares back.
+/// Relative error is below 1e-13 over the range the simulation uses.
+pub fn exp_neg(x: f64) -> f64 {
+    if x.is_nan() || x <= 0.0 {
+        return 1.0;
+    }
+    if x > 700.0 {
+        return 0.0;
+    }
+    let mut y = x;
+    let mut halvings = 0;
+    while y > 0.125 {
+        y *= 0.5;
+        halvings += 1;
+    }
+    // e^(−y) to y^9: the next term is below 1e-17 for y ≤ 1/8.
+    let mut r = 1.0 - y / 9.0;
+    for k in (1..=8).rev() {
+        r = 1.0 - y / f64::from(k) * r;
+    }
+    for _ in 0..halvings {
+        r *= r;
+    }
+    r
+}
+
 impl Add for V2 {
     type Output = V2;
     fn add(self, o: V2) -> V2 {

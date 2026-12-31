@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
+import { sabotageOn } from './sabotagePref';
 import type { FriendsResponse, Invite, MatchSummary } from '@/lib/types';
 
 interface Loadable<T> {
@@ -99,7 +100,7 @@ export function useHistory() {
 
 /** Create a table and invite a friend to it. Returns the match id. */
 export async function inviteFriendToNewMatch(friendId: string): Promise<string> {
-  const { match_id } = await api.matches.create();
+  const { match_id } = await api.matches.create({ sabotage: sabotageOn() });
   await api.invites.send(friendId, match_id);
   return match_id;
 }

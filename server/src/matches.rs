@@ -1,10 +1,11 @@
 //! Match rooms over REST: create, join by code, history.
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use rand::Rng;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::types::Json as SqlJson;
 use sqlx::{FromRow, PgPool};
@@ -31,17 +32,24 @@ pub fn normalize_match_code(raw: &str) -> Option<String> {
 }
 
 /// Inserts a match with a fresh code, retrying on the (rare) code collision.
-pub async fn insert_match(db: &PgPool, p1: Uuid, p2: Option<Uuid>, status: MatchStatus) -> sqlx::Result<(Uuid, String)> {
+pub async fn insert_match(
+    db: &PgPool,
+    p1: Uuid,
+    p2: Option<Uuid>,
+    status: MatchStatus,
+    sabotage: bool,
+) -> sqlx::Result<(Uuid, String)> {
     let mut attempt = 0;
     loop {
         let id = Uuid::new_v4();
         let code = generate_match_code(&mut rand::thread_rng());
-        let res = sqlx::query("INSERT INTO matches (id, code, status, p1, p2) VALUES ($1, $2, $3, $4, $5)")
+        let res = sqlx::query("INSERT INTO matches (id, code, status, p1, p2, sabotage) VALUES ($1, $2, $3, $4, $5, $6)")
             .bind(id)
             .bind(&code)
             .bind(status.as_str())
             .bind(p1)
             .bind(p2)
+            .bind(sabotage)
             .execute(db)
             .await;
         match res {
@@ -85,9 +93,29 @@ pub async fn join_match(db: &PgPool, match_id: Uuid, user: Uuid) -> AppResult<Uu
     claimed.ok_or_else(|| AppError::conflict("that match is full"))
 }
 
-pub async fn create(State(state): State<AppState>, me: AuthUser) -> AppResult<Json<Value>> {
+fn sabotage_on() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+struct CreateBody {
+    /// False for a clean game without items.
+    #[serde(default = "sabotage_on")]
+    sabotage: bool,
+}
+
+/// The body is optional: older clients send none.
+fn parse_create(body: &[u8]) -> Option<CreateBody> {
+    if body.is_empty() {
+        return Some(CreateBody { sabotage: sabotage_on() });
+    }
+    serde_json::from_slice(body).ok()
+}
+
+pub async fn create(State(state): State<AppState>, me: AuthUser, body: Bytes) -> AppResult<Json<Value>> {
     me.require_username()?;
-    let (match_id, code) = insert_match(&state.db, me.user.id, None, MatchStatus::Waiting).await?;
+    let body = parse_create(&body).ok_or_else(|| AppError::bad_request("invalid match options"))?;
+    let (match_id, code) = insert_match(&state.db, me.user.id, None, MatchStatus::Waiting, body.sabotage).await?;
     Ok(Json(json!({ "match_id": match_id, "code": code })))
 }
 
@@ -173,6 +201,12 @@ mod tests {
     #[test]
     fn alphabet_should_exclude_ambiguous_characters() {
         assert!(!CODE_ALPHABET.iter().any(|b| b"0O1I".contains(b)));
+    }
+
+    #[test]
+    fn create_body_should_be_optional_and_default_to_sabotage() {
+        let on = |b: &str| parse_create(b.as_bytes()).map(|b| b.sabotage);
+        assert_eq!((on(""), on("{}"), on(r#"{"sabotage":false}"#), on("nope")), (Some(true), Some(true), Some(false), None));
     }
 
     #[test]

@@ -1,8 +1,10 @@
 //! Chalkhouse server: REST + WebSocket backend for online 8-ball.
 
 mod auth;
+mod catalog;
 mod config;
 mod db;
+mod economy;
 mod error;
 mod friends;
 mod invites;
@@ -12,10 +14,11 @@ mod users;
 mod ws;
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use axum::extract::DefaultBodyLimit;
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, Method};
 use axum::routing::{delete, get, post};
@@ -60,6 +63,11 @@ fn router(state: AppState) -> Result<Router> {
         .route("/auth/logout", post(auth::logout))
         .route("/ws-ticket", post(ws::ticket::issue))
         .route("/me", get(users::get_me).patch(users::patch_me))
+        .route("/profile", get(economy::get_profile))
+        .route("/profile/loadout", post(economy::set_loadout))
+        .route("/profile/consume", post(economy::consume))
+        .route("/shop/buy", post(economy::buy))
+        .route("/rewards/solo", post(economy::solo).layer(DefaultBodyLimit::max(economy::SOLO_BODY_LIMIT)))
         .route("/users/search", get(users::search))
         .route("/friends", get(friends::list))
         .route("/friends/request", post(friends::request))
@@ -92,12 +100,13 @@ async fn main() -> Result<()> {
         )
         .init();
 
+    LazyLock::force(&catalog::CATALOG);
     let cfg = Config::from_env()?;
     let db = db::connect(&cfg.database_url, &cfg.db_schema).await?;
     tracing::info!(schema = %cfg.db_schema, "database connected, migrations applied");
     db::spawn_cleanup(db.clone());
 
-    let mailer = Mailer::new(cfg.smtp.as_ref(), &cfg.web_origin)?;
+    let mailer = Mailer::new(&cfg)?;
     let hub = Arc::new(Hub::new());
     hub.spawn_janitor();
 

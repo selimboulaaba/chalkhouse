@@ -1,32 +1,78 @@
-// Procedural pool-hall sounds with Web Audio: no audio files to load.
+// Pool sounds with Web Audio: recordings (sampler.ts), and synthesized stand-ins until those
+// have loaded.
 // Driven by bus events, so gameplay code never touches audio directly.
 
-import { bus } from "../core/events";
+import { SHOT } from "../core/constants";
+import { bus, type SoundSpot } from "../core/events";
+import { loadSounds, playTake } from "./sampler";
+import { renderClick, renderCushion, renderPocket, renderRackThump, renderRoom, renderStrike } from "./impactDsp";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let noise: AudioBuffer | null = null;
-let volume = 0.8;
-let lastClick = 0;
+/** Channel for ball-on-ball clicks. */
+let balls: GainNode | null = null;
+/** Channel for the cue strike, cushions and pockets. */
+let table: GainNode | null = null;
+let sounds: Sounds | null = null;
+let roll: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+
+export type AudioSettings = { volume: number; ballVolume: number; tableVolume: number; muted: boolean; muteInBackground: boolean };
+let mix: AudioSettings = { volume: 0.7, ballVolume: 1, tableVolume: 1, muted: false, muteInBackground: true };
+let hidden = false;
+
+function masterLevel(): number {
+  return mix.muted || (mix.muteInBackground && hidden) ? 0 : mix.volume;
+}
+
+function applyMix(): void {
+  if (!ctx || !master || !balls || !table) return;
+  const t = ctx.currentTime;
+  // Short ramps avoid clicks when sliders move.
+  master.gain.setTargetAtTime(masterLevel(), t, 0.02);
+  balls.gain.setTargetAtTime(mix.ballVolume, t, 0.02);
+  table.gain.setTargetAtTime(mix.tableVolume, t, 0.02);
+}
+
+/**
+ * Shared output for other sound sources (e.g. the jukebox): the context, the master bus
+ * (honours mute/volume/background), and the table-sound bus for prop impacts.
+ * Returns null until the first user gesture has created the context.
+ */
+export function getAudioOut(): { ctx: AudioContext; master: GainNode; sfx: GainNode } | null {
+  const c = ensure();
+  if (!c || !master || !table) return null;
+  return { ctx: c, master, sfx: table };
+}
+
+export function setAudioSettings(next: AudioSettings): void {
+  mix = next;
+  applyMix();
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    hidden = document.visibilityState === "hidden";
+    applyMix();
+  });
+}
 
 function ensure(): AudioContext | null {
   if (typeof window === "undefined") return null;
   if (!ctx) {
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = volume;
+    master.gain.value = masterLevel();
     master.connect(ctx.destination);
-    noise = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    balls = ctx.createGain();
+    balls.gain.value = mix.ballVolume;
+    table = ctx.createGain();
+    table.gain.value = mix.tableVolume;
+    buildOutput(ctx, master, balls, table);
+    sounds = renderSounds(ctx);
+    roll = startRoll(ctx, table);
   }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
-}
-
-export function setVolume(v: number): void {
-  volume = v;
-  if (master) master.gain.value = v;
 }
 
 /** Call from a user gesture so the browser allows playback. */
@@ -38,122 +84,211 @@ function vary(v: number, amount = 0.08): number {
   return v * (1 + (Math.random() * 2 - 1) * amount);
 }
 
-/** Hard resin click: a very short, high, damped resonance plus a noise transient. */
-function ballClick(speed: number): void {
-  const c = ensure();
-  if (!c || !master || !noise) return;
-  const now = c.currentTime;
-  if (now - lastClick < 0.012) return;
-  lastClick = now;
-  const level = Math.min(1, 0.12 + speed / 3);
-  const out = c.createGain();
-  out.gain.setValueAtTime(level, now);
-  out.gain.exponentialRampToValueAtTime(0.0008, now + 0.09);
-  out.connect(master);
+// ---- Output chain ----------------------------------------------------------
 
-  const osc = c.createOscillator();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(vary(3100), now);
-  osc.frequency.exponentialRampToValueAtTime(vary(2300), now + 0.05);
-  osc.connect(out);
-  osc.start(now);
-  osc.stop(now + 0.1);
+/** Room reflections, relative to the direct sound. */
+const ROOM_LEVEL = 0.4;
+/** Loudest sum the limiter can take before it clips flat. */
+const LIMIT_IN = 6;
 
-  const n = c.createBufferSource();
-  n.buffer = noise;
-  const bp = c.createBiquadFilter();
-  bp.type = "bandpass";
-  bp.frequency.value = vary(5200);
-  bp.Q.value = 1.4;
-  const ng = c.createGain();
-  ng.gain.setValueAtTime(level * 0.7, now);
-  ng.gain.exponentialRampToValueAtTime(0.0005, now + 0.025);
-  n.connect(bp).connect(ng).connect(master);
-  n.start(now, Math.random() * 0.4, 0.03);
-}
+/** Both channels go dry and through the room, then a soft limiter so a break never crackles. */
+function buildOutput(c: AudioContext, out: AudioNode, ...channels: AudioNode[]): void {
+  const pre = c.createGain();
+  pre.gain.value = 1 / LIMIT_IN;
+  const limiter = c.createWaveShaper();
+  const curve = new Float32Array(4097);
+  for (let i = 0; i < curve.length; i++) {
+    const x = ((i / (curve.length - 1)) * 2 - 1) * LIMIT_IN;
+    const m = Math.abs(x);
+    // Clean up to 0.6, then rounded off towards 1.
+    curve[i] = Math.sign(x) * (m < 0.6 ? m : 0.6 + 0.4 * Math.tanh((m - 0.6) / 0.4));
+  }
+  limiter.curve = curve;
+  pre.connect(limiter).connect(out);
 
-/** Rubber cushion: low, soft thump. */
-function cushion(speed: number): void {
-  const c = ensure();
-  if (!c || !master) return;
-  const now = c.currentTime;
-  const level = Math.min(0.9, 0.05 + speed / 4);
-  const g = c.createGain();
-  g.gain.setValueAtTime(level, now);
-  g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
-  g.connect(master);
-  const osc = c.createOscillator();
-  osc.type = "triangle";
-  osc.frequency.setValueAtTime(vary(150), now);
-  osc.frequency.exponentialRampToValueAtTime(70, now + 0.14);
-  osc.connect(g);
-  osc.start(now);
-  osc.stop(now + 0.18);
-}
-
-/** Pocket: a drop, a leather thud, then a short rattle down the return. */
-function pocket(): void {
-  const c = ensure();
-  if (!c || !master || !noise) return;
-  const now = c.currentTime;
-  cushionAt(now, 0.5, 95);
-  for (let i = 0; i < 4; i++) {
-    const t = now + 0.12 + i * vary(0.07, 0.3);
-    const n = c.createBufferSource();
-    n.buffer = noise;
-    const f = c.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.value = vary(900, 0.3);
-    f.Q.value = 3;
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.16 / (i + 1), t);
-    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.06);
-    n.connect(f).connect(g).connect(master);
-    n.start(t, Math.random() * 0.4, 0.07);
+  const room = c.createConvolver();
+  room.normalize = false;
+  const ir = c.createBuffer(2, Math.floor(c.sampleRate * 0.6), c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) ir.getChannelData(ch).set(renderRoom(c.sampleRate, Math.random));
+  room.buffer = ir;
+  const wet = c.createGain();
+  wet.gain.value = ROOM_LEVEL;
+  room.connect(wet).connect(pre);
+  for (const ch of channels) {
+    ch.connect(pre);
+    ch.connect(room);
   }
 }
 
-function cushionAt(t: number, level: number, freq: number): void {
-  if (!ctx || !master) return;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(level, t);
-  g.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
-  g.connect(master);
-  const osc = ctx.createOscillator();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(freq, t);
-  osc.frequency.exponentialRampToValueAtTime(freq * 0.5, t + 0.18);
-  osc.connect(g);
-  osc.start(t);
-  osc.stop(t + 0.22);
+// ---- Rendered impacts ------------------------------------------------------
+
+/** Ball speeds (m/s) the clicks are rendered at; playback picks the nearest. */
+const CLICK_SPEEDS = [0.1, 0.4, 1, 2.2, 4, 7, 11];
+const STRIKE_POWERS = [0.1, 0.4, 0.7, 1];
+const CUSHION_HARDNESS = [0, 0.5, 1];
+const TAKES = 4;
+
+type Sounds = { click: AudioBuffer[][]; strike: AudioBuffer[][]; cushion: AudioBuffer[][]; pocket: AudioBuffer[]; thump: AudioBuffer[] };
+
+function renderSounds(c: AudioContext): Sounds {
+  const sr = c.sampleRate;
+  const takes = (make: () => Float32Array): AudioBuffer[] =>
+    Array.from({ length: TAKES }, () => {
+      const data = make();
+      const buf = c.createBuffer(1, data.length, sr);
+      buf.getChannelData(0).set(data);
+      return buf;
+    });
+  return {
+    click: CLICK_SPEEDS.map((v) => takes(() => renderClick(sr, v, Math.random))),
+    strike: STRIKE_POWERS.map((p) => takes(() => renderStrike(sr, p, Math.random))),
+    cushion: CUSHION_HARDNESS.map((h) => takes(() => renderCushion(sr, h, Math.random))),
+    pocket: takes(() => renderPocket(sr, Math.random)),
+    thump: takes(() => renderRackThump(sr, Math.random)),
+  };
 }
 
-/** Leather tip on the cue ball: a duller, shorter click. */
+function nearest(steps: number[], v: number): number {
+  let best = 0;
+  for (let i = 1; i < steps.length; i++) if (Math.abs(steps[i] - v) < Math.abs(steps[best] - v)) best = i;
+  return best;
+}
+
+function play(c: AudioContext, dest: AudioNode, takes: AudioBuffer[], when: number, level: number, pan = 0): void {
+  const src = c.createBufferSource();
+  src.buffer = takes[Math.floor(Math.random() * takes.length)];
+  src.playbackRate.value = vary(1, 0.03);
+  const g = c.createGain();
+  g.gain.value = level;
+  const p = c.createStereoPanner();
+  p.pan.value = pan;
+  src.connect(g).connect(p).connect(dest);
+  src.start(when);
+}
+
+// ---- Balls -----------------------------------------------------------------
+
+/** Contacts softer than this (m/s) are balls settling against each other: silent. */
+const MIN_HIT = 0.02;
+/** Hits closer together than this belong to one cluster, such as the rack on a break. */
+const CLUSTER_GAP = 0.003;
+let cluster = { start: 0, last: -1, hits: 0, peak: 0, spread: 0, thumped: false };
+
+/** Loudness of a click: a hard hit is far louder than a kiss, but a kiss stays audible. */
+function clickLevel(speed: number): number {
+  return Math.min(1, (speed / 7) ** 0.7);
+}
+
+function ballHit(e: SoundSpot & { speed: number }): void {
+  const c = ensure();
+  if (!c || !balls || !table || !sounds || e.speed < MIN_HIT) return;
+  const when = c.currentTime + e.delay;
+  if (Math.abs(when - cluster.last) > CLUSTER_GAP) cluster = { start: when, last: when, hits: 0, peak: 0, spread: 0, thumped: false };
+  cluster.last = when;
+  cluster.hits++;
+  cluster.peak = Math.max(cluster.peak, e.speed);
+  // The simulated rack is perfectly tight, so a break resolves in a fraction of a
+  // millisecond. Real racks have hairline gaps that smear it into a ripping crack.
+  if (cluster.hits > 1) cluster.spread += 0.0002 + Math.random() * 0.0009;
+  const at = when + cluster.spread;
+  const level = clickLevel(e.speed) * e.gain;
+  const pan = spreadPan(e.pan, cluster.hits);
+  // The recordings are firm hits. Softer contacts last longer, so they lose their highs.
+  const cutoff = 5200 * e.speed ** 0.45 + 900;
+  if (!playTake(c, balls, "ball", { when: at, gain: level, pan, cutoff })) play(c, balls, sounds.click[nearest(CLICK_SPEEDS, e.speed)], at, level, pan);
+
+  if (!cluster.thumped && cluster.hits >= 8 && cluster.peak > 2) {
+    cluster.thumped = true;
+    breakBody(c, table, sounds, cluster.start, Math.min(1, cluster.peak / 7) * e.gain, e.pan);
+  }
+}
+
+function spreadPan(pan: number, hits: number): number {
+  const wide = hits > 1 ? (Math.random() - 0.5) * 0.35 : 0;
+  return Math.max(-1, Math.min(1, pan + wide));
+}
+
+/** A hard break shakes the table, and balls that hopped off the slate land again. */
+function breakBody(c: AudioContext, dest: AudioNode, s: Sounds, when: number, k: number, pan: number): void {
+  play(c, dest, s.thump, when, 0.3 * k, pan);
+  let t = when + 0.05;
+  for (let i = 0; i < Math.round(5 * k); i++) {
+    t += 0.018 + Math.random() * 0.045;
+    play(c, dest, s.cushion[2], t, (0.13 * k * (0.6 + Math.random() * 0.4)) / (1 + i * 0.35), spreadPan(pan, 2));
+  }
+}
+
+// ---- Table -----------------------------------------------------------------
+
+function cushion(e: SoundSpot & { speed: number }): void {
+  const c = ensure();
+  if (!c || !table || !sounds || e.speed < MIN_HIT) return;
+  const level = 0.6 * Math.min(1, (e.speed / 5) ** 0.85);
+  const when = c.currentTime + e.delay;
+  play(c, table, sounds.cushion[nearest(CUSHION_HARDNESS, e.speed / 4)], when, level * e.gain, e.pan);
+  // The rubber itself, over the thump of the rail behind it.
+  playTake(c, table, "rail", { when, gain: 0.5 * level * e.gain, pan: e.pan, cutoff: 700 + 900 * e.speed });
+}
+
+function pocket(e: SoundSpot): void {
+  const c = ensure();
+  if (!c || !table || !sounds) return;
+  // The ball falls a few centimetres before it meets the leather.
+  const when = c.currentTime + e.delay + 0.06;
+  if (!playTake(c, table, "pocket", { when, gain: 0.6 * e.gain, pan: e.pan })) play(c, table, sounds.pocket, when, 0.5 * e.gain, e.pan);
+}
+
+/** The event marks the start of the stroke; the tip arrives `strikeTime` later. */
 function cueStrike(power: number): void {
   const c = ensure();
-  if (!c || !master || !noise) return;
-  const now = c.currentTime;
-  const n = c.createBufferSource();
-  n.buffer = noise;
-  const f = c.createBiquadFilter();
-  f.type = "lowpass";
-  f.frequency.value = 2400;
-  const g = c.createGain();
-  g.gain.setValueAtTime(0.2 + power * 0.6, now);
-  g.gain.exponentialRampToValueAtTime(0.0005, now + 0.04);
-  n.connect(f).connect(g).connect(master);
-  n.start(now, Math.random() * 0.4, 0.05);
-  cushionAt(now, 0.15 + power * 0.25, 420);
+  if (!c || !table || !sounds) return;
+  const when = c.currentTime + SHOT.strikeTime;
+  const gain = 0.1 + 0.6 * power ** 0.8;
+  if (!playTake(c, table, "strike", { when, gain, cutoff: 1800 + 9000 * power })) play(c, table, sounds.strike[nearest(STRIKE_POWERS, power)], when, gain);
+}
+
+/** Endless soft noise, silent until balls roll over the cloth. */
+function startRoll(c: AudioContext, dest: AudioNode): { gain: GainNode; filter: BiquadFilterNode } {
+  const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.loop = true;
+  const rumble = c.createBiquadFilter();
+  rumble.type = "highpass";
+  rumble.frequency.value = 90;
+  const filter = c.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = 250;
+  const gain = c.createGain();
+  gain.gain.value = 0;
+  src.connect(rumble).connect(filter).connect(gain).connect(dest);
+  src.start();
+  return { gain, filter };
+}
+
+/** `speed` is the summed speed of all rolling balls (m/s). */
+function rolling(speed: number): void {
+  if (!ctx || !roll) return;
+  const t = ctx.currentTime;
+  roll.gain.gain.cancelScheduledValues(t);
+  roll.gain.gain.setTargetAtTime(0.05 * Math.min(1, speed / 6) ** 0.7, t, 0.04);
+  // Fades by itself if updates stop, e.g. when the tab is hidden mid-shot.
+  roll.gain.gain.setTargetAtTime(0, t + 0.25, 0.1);
+  roll.filter.frequency.setTargetAtTime(220 + 90 * Math.min(speed, 6), t, 0.05);
 }
 
 let wired = false;
 export function wireAudio(): () => void {
   if (wired) return () => {};
   wired = true;
+  void loadSounds();
   const offs = [
-    bus.on("ball:hit", (e) => ballClick(e.speed)),
-    bus.on("ball:cushion", (e) => cushion(e.speed)),
-    bus.on("ball:pocket", () => pocket()),
+    bus.on("ball:hit", ballHit),
+    bus.on("ball:cushion", cushion),
+    bus.on("ball:pocket", pocket),
+    bus.on("balls:roll", (e) => rolling(e.speed)),
     bus.on("shot:strike", (e) => cueStrike(e.power)),
   ];
   return () => {

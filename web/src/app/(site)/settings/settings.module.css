@@ -1,29 +1,27 @@
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-width: 0;
+  gap: 16px;
 }
 
 .profile {
   display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  gap: clamp(28px, 5vw, 72px);
   align-items: start;
 }
 
 .fields {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 28px;
   min-width: 0;
+}
+
+/* With unsaved changes, saving stays in reach while you scroll through the looks. */
+.actions[data-dirty] {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
 }
 
 .actions {
@@ -31,29 +29,13 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  padding: 16px 0;
+  margin-bottom: -16px;
+  background: var(--bg);
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
-
-.sliderRow {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  align-items: end;
-  gap: 12px;
-}
-
-.sliderIcon {
-  margin-bottom: 6px;
-  color: var(--brass);
-}
-
-.note {
-  font-size: var(--fs-00);
-  color: var(--text-3);
+.accountPanel {
+  background: var(--t-strip);
 }
 
 .account {
@@ -66,21 +48,21 @@
 
 .accountLabel {
   font-size: var(--fs-00);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .accountEmail {
-  font-weight: 600;
+  font-weight: 700;
   word-break: break-all;
 }
 
-@media (max-width: 1000px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 860px) {
+  .actions[data-dirty] {
+    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom));
   }
 }
 
-@media (max-width: 620px) {
+@media (max-width: 760px) {
   .profile {
     grid-template-columns: minmax(0, 1fr);
   }

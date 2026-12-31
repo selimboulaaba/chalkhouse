@@ -1,58 +1,63 @@
 'use client';
 
-import { useId } from 'react';
-import { AVATAR_COLORS, Avatar, ColorSwatchPicker, HatGlyph, Panel, SegmentedControl, Select } from '@/ui';
-import type { Avatar as AvatarData, Cue, Hat } from '@/lib/types';
+import Image from 'next/image';
+import { useEffect, useEffectEvent, useId } from 'react';
+import { AVATAR_COLORS, Avatar, ColorSwatchPicker } from '@/ui';
+import { characterPortrait, randomStarter, resolveCharacter } from '@/lib/characters';
+import { cosmeticById } from '@/lib/economy';
+import { useSession } from '@/lib/session';
+import type { Avatar as AvatarData, Cloth, Cue, Hat } from '@/lib/types';
+import { CharacterPicker } from './CharacterPicker';
+import { CosmeticPicker } from './CosmeticPicker';
 import styles from './auth.module.css';
 
-const HATS: Array<{ value: Hat; label: string }> = [
-  { value: 'none', label: 'No hat' },
-  { value: 'cap', label: 'Cap' },
-  { value: 'fedora', label: 'Fedora' },
-  { value: 'beanie', label: 'Beanie' },
-  { value: 'crown', label: 'Crown' },
-];
-
-const CUES: Array<{ value: Cue; label: string }> = [
-  { value: 'walnut', label: 'Walnut' },
-  { value: 'ebony', label: 'Ebony' },
-  { value: 'maple', label: 'Maple' },
-];
-
-function HatPreview({ hat }: { hat: Hat }) {
-  return (
-    <span className={styles.hatOption} aria-hidden="true">
-      <svg viewBox="2 0 60 30" width="26" height="14">
-        {hat === 'none' ? (
-          <path d="M20 22h24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.5" />
-        ) : (
-          <HatGlyph hat={hat} />
-        )}
-      </svg>
-    </span>
-  );
-}
-
 export function AvatarPreview({ avatar, name }: { avatar: AvatarData; name: string }) {
-  const cue = CUES.find((c) => c.value === avatar.cue)?.label ?? 'Walnut';
+  const cue = cosmeticById('cue', avatar.cue)?.name ?? 'Walnut';
+  const character = resolveCharacter(avatar.character, name || 'You');
   return (
-    <Panel tone="cloth" className={styles.preview} aria-live="polite">
-      <Avatar avatar={avatar} name={name || '?'} size={132} decorative />
-      <p className={styles.previewName}>{name || 'Your name'}</p>
-      <p className={styles.previewMeta}>{cue} cue</p>
-    </Panel>
+    <div className={styles.preview} aria-live="polite">
+      <div className={styles.stage} style={{ backgroundColor: avatar.color }}>
+        <Image src={characterPortrait(character.id)} alt="" width={288} height={336} unoptimized className={styles.portrait} />
+      </div>
+      <div className={styles.previewId}>
+        <Avatar avatar={avatar} name={name || '?'} size={64} decorative />
+        <div className={styles.previewText}>
+          <p className={styles.previewName}>{name || 'Your name'}</p>
+          <p className={styles.previewMeta}>
+            {character.label}, {cue.toLowerCase()} cue
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }
 
-/** Color, hat and cue pickers for the preset avatar. */
-export function AvatarFields({ value, onChange }: { value: AvatarData; onChange: (a: AvatarData) => void }) {
+interface AvatarFieldsProps {
+  value: AvatarData;
+  onChange: (a: AvatarData) => void;
+  /** First sign-in: only what everyone has, and nothing about the shop yet. */
+  freeOnly?: boolean;
+}
+
+/** Character, color, hat, cue and cloth pickers. */
+export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
   const colorLabel = useId();
-  const cueLabel = useId();
+  const username = useSession((s) => s.user?.username);
+  // New players start with a character of their own, which they can change here.
+  const pickStarter = useEffectEvent(() => onChange({ ...value, character: randomStarter() }));
+  const missing = !username && !value.character;
+  useEffect(() => {
+    if (missing) pickStarter();
+  }, [missing]);
   return (
     <>
+      <CharacterPicker
+        value={value.character || (username ? resolveCharacter(undefined, username).id : '')}
+        onChange={(character) => onChange({ ...value, character })}
+      />
       <div className={styles.group}>
         <span className={styles.groupLabel} id={colorLabel}>
-          Ball color
+          Ball and outfit color
         </span>
         <ColorSwatchPicker
           aria-labelledby={colorLabel}
@@ -61,23 +66,29 @@ export function AvatarFields({ value, onChange }: { value: AvatarData; onChange:
           onChange={(color) => onChange({ ...value, color })}
         />
       </div>
-      <Select<Hat>
+      <CosmeticPicker
+        kind="hat"
         label="Hat"
-        options={HATS.map((h) => ({ ...h, icon: <HatPreview hat={h.value} /> }))}
         value={value.hat}
-        onChange={(hat) => onChange({ ...value, hat })}
+        onChange={(hat) => onChange({ ...value, hat: hat as Hat })}
+        freeOnly={freeOnly}
       />
-      <div className={styles.group}>
-        <span className={styles.groupLabel} id={cueLabel}>
-          Cue
-        </span>
-        <SegmentedControl<Cue>
-          aria-labelledby={cueLabel}
-          options={CUES}
-          value={value.cue}
-          onChange={(cue) => onChange({ ...value, cue })}
+      <CosmeticPicker
+        kind="cue"
+        label="Cue"
+        value={value.cue}
+        onChange={(cue) => onChange({ ...value, cue: cue as Cue })}
+        freeOnly={freeOnly}
+      />
+      {/* Only one cloth is free, so there is nothing to choose on the first sign-in. */}
+      {freeOnly ? null : (
+        <CosmeticPicker
+          kind="cloth"
+          label="Table cloth"
+          value={value.cloth ?? 'blue'}
+          onChange={(cloth) => onChange({ ...value, cloth: cloth as Cloth })}
         />
-      </div>
+      )}
     </>
   );
 }

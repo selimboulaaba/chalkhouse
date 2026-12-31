@@ -2,61 +2,173 @@
 /* eslint-disable react-hooks/immutability -- the R3F render loop mutates runtime objects (rt, scratch vectors) by design. */
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { AIM, BALL_Y, CAMERA, HX, HZ, ROOM, SHOT, TABLE_H, WALK } from "../core/constants";
+import { useProfile } from "@/lib/profile";
+import { getSettings, isBound, ITEM_ACTIONS, type KeyAction } from "@/lib/settings";
+import { AIM, BALL_R, BALL_Y, CAMERA, HX, HZ, ITEM, ROOM, SHOT, TABLE_H, WALK } from "../core/constants";
 import { director } from "../core/director";
+import { bus } from "../core/events";
+import { bodyMotion } from "../core/gestures";
 import { distanceToTable, resolveTableCollision, wrapAngle } from "../core/geometry";
+import { slotItem } from "../core/items";
+import { isCursed } from "../core/pool";
+import { makeWay } from "../core/makeWay";
 import { rt } from "../core/runtime";
 import { isMyTurn, useGame } from "../core/store";
+import { mood, reducedMotion, STARTLE_TIME } from "../scene/items/mood";
+import { resolveRoomCollision } from "../scene/room/layout";
 import { unlockAudio } from "./audio";
+import { createMouseFilter, grabPointer } from "./mouseLook";
+import { shakeNoise, smoothDamp, smoothDampVec3 } from "./camera";
 
-type Settings = { sensitivity: number; invertY: boolean };
+/** Your head: on your feet, or bent over a shot. */
+type Stance = "stand" | "table";
+
+/** How quickly the eyes settle (seconds). Looking around on foot must feel immediate. */
+const FEEL: Record<Stance, { pos: number; look: number }> = {
+  stand: { pos: 0.012, look: 0.0001 },
+  table: { pos: 0.035, look: 0.025 },
+};
+/** Bending down and standing up: extra smoothing, fading out over BLEND_TIME. */
+const BLEND_EXTRA = 0.2;
+const BLEND_TIME = 0.75;
+/** How far the eyes drop from standing to chin over the cue. */
+const LEAN_DROP = 0.5;
+/** Looking down bends the neck: the eyes move forward and down. */
+const NECK = { forward: 0.13, down: 0.07 };
+/** After your shot the head follows the balls this quickly, until you move the mouse. */
+const FOLLOW_RATE = 2.4;
+/** Before the scene, in this order: Rig, Cue, Avatar, HandItems. */
+const ORDER = -30;
+
+const CENTER = new THREE.Vector2(0, 0);
+
+/** Opponents nearer than this (m) to the line from your eyes to the cue ball aren't drawn; `out` stops flicker. */
+const BLOCKING = { in: 0.6, out: 0.7, onFeet: 0.3 };
+
+const pressed = (action: KeyAction): boolean => getSettings().keys[action].some((c) => c !== null && rt.keys.has(c));
+
+/** Bent over the cue: lining up, or following through until the cue comes up. */
+function atTable(): boolean {
+  const c = useGame.getState().control;
+  return c === "aim" || (c === "shooting" && rt.cue.owner === "me" && rt.cue.visible);
+}
+
+/** Free to walk and look around. */
+function onFeet(): boolean {
+  const c = useGame.getState().control;
+  return c === "walk" || c === "lobby" || c === "over" || c === "placing" || (c === "shooting" && !atTable());
+}
 
 /**
- * Input → intents, avatar movement, and the camera. Update order per frame:
- * input → movement/collision → camera.
+ * Input → intents, your movement, and your eyes. First person is the only view. Update order
+ * per frame: input → movement/collision → eyes; the cue, bodies and hands follow.
  */
-export function Rig({ settings }: { settings: Settings }) {
+export function Rig() {
   const { camera, gl } = useThree();
-  const tmp = useMemo(
+  const cam = useMemo(
     () => ({
       pos: new THREE.Vector3(),
-      look: new THREE.Vector3(),
-      curLook: new THREE.Vector3(0, TABLE_H, 0),
+      posVel: new THREE.Vector3(),
+      dir: new THREE.Vector3(1, 0, 0),
+      dirVel: new THREE.Vector3(),
+      targetPos: new THREE.Vector3(),
+      targetDir: new THREE.Vector3(),
+      placed: false,
+      stance: "stand" as Stance,
+      stanceTime: BLEND_TIME,
+      reach: CAMERA.aimDistance,
+      lastPowerPush: 0,
+      shake: 0,
       raycaster: new THREE.Raycaster(),
       plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -BALL_Y),
+      cloth: new THREE.Plane(new THREE.Vector3(0, 1, 0), -TABLE_H),
       hit: new THREE.Vector3(),
-      ndc: new THREE.Vector2(),
-      shotClock: 0,
-      lastPowerPush: 0,
+      /** Free mouse pointer, for throwing and placing while it isn't grabbed yet. */
+      mouse: new THREE.Vector2(),
+      /** Air horn wobble currently included in rt.cue.angle. */
+      tremor: 0,
+      /** You moved the mouse since your last shot: stop following the balls for you. */
+      looked: false,
+      vel: new THREE.Vector2(),
+      fovOffset: 0,
+      fovVel: { v: 0 },
+      bob: 0,
     }),
     [],
   );
 
+  const castRay = useCallback(() => {
+    camera.updateMatrixWorld();
+    cam.raycaster.setFromCamera(document.pointerLockElement === gl.domElement ? CENTER : cam.mouse, camera);
+    return cam.raycaster.ray;
+  }, [cam, camera, gl]);
+
+  /** Where the selected item would land: the cloth under the crosshair, or under a free mouse pointer. */
+  const aimThrow = useCallback(() => {
+    const s = useGame.getState();
+    const aim = rt.throwAim;
+    aim.active = !!s.selectedItem && !s.paused && s.control !== "aim" && s.control !== "placing";
+    aim.valid = false;
+    if (!aim.active || !castRay().intersectPlane(cam.cloth, cam.hit)) return;
+    aim.valid = Math.abs(cam.hit.x) < HX + ITEM.railSlack && Math.abs(cam.hit.z) < HZ + ITEM.railSlack;
+    aim.x = aim.valid ? THREE.MathUtils.clamp(cam.hit.x, -HX + BALL_R, HX - BALL_R) : cam.hit.x;
+    aim.z = aim.valid ? THREE.MathUtils.clamp(cam.hit.z, -HZ + BALL_R, HZ - BALL_R) : cam.hit.z;
+  }, [cam, castRay]);
+
+  /** Ball in hand: it goes where you look. */
+  const aimPlacing = useCallback(() => {
+    if (!castRay().intersectPlane(cam.plane, cam.hit)) return;
+    rt.placing.x = THREE.MathUtils.clamp(cam.hit.x, -HX + 0.03, HX - 0.03);
+    rt.placing.z = THREE.MathUtils.clamp(cam.hit.z, -HZ + 0.03, HZ - 0.03);
+    rt.placing.valid = rt.engine?.canPlaceCue({ x: rt.placing.x, z: rt.placing.z }) ?? false;
+  }, [cam, castRay]);
+
   useEffect(() => {
     const el = gl.domElement;
-    const sens = () => settings.sensitivity;
+    const filter = createMouseFilter();
+
+    const trackMouse = (e: MouseEvent) => {
+      const r = el.getBoundingClientRect();
+      cam.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
       const s = useGame.getState();
+      const keys = getSettings().keys;
       rt.keys.add(e.code);
-      if (e.code === "KeyE" || e.code === "Enter") {
-        if (s.control === "walk") director.stepUp();
-      } else if (e.code === "Escape") {
+      if (e.code === "Escape") {
+        if (s.selectedItem && !s.paused) return useGame.setState({ selectedItem: null });
         if (s.control === "aim" || s.control === "placing") director.standUp();
         else if (s.control === "walk" || s.control === "lobby" || s.control === "over") useGame.setState({ paused: !s.paused });
-      } else if (e.code === "Tab") {
+        return;
+      }
+      if (s.paused || e.repeat) return;
+      const slot = s.control === "aim" || s.control === "placing" ? -1 : ITEM_ACTIONS.findIndex((a) => isBound(keys, a, e.code));
+      if (slot >= 0 && s.game?.sabotage) {
         e.preventDefault();
-        if (s.control !== "placing") useGame.setState({ overview: !s.overview });
-      } else if (s.control === "aim") {
+        const item = slotItem(slot, useProfile.getState().profile?.loadout);
+        if (item) director.pickItem(item);
+        return;
+      }
+      if (s.control === "walk" && isBound(keys, "stepUp", e.code)) {
+        e.preventDefault();
+        director.stepUp();
+        return;
+      }
+      if (s.control === "aim") {
         const step = AIM.spinStep;
-        if (e.code === "ArrowUp") director.setSpin(s.spinX, s.spinY + step);
-        if (e.code === "ArrowDown") director.setSpin(s.spinX, s.spinY - step);
-        if (e.code === "ArrowLeft") director.setSpin(s.spinX - step, s.spinY);
-        if (e.code === "ArrowRight") director.setSpin(s.spinX + step, s.spinY);
-        if (e.code === "KeyC") director.setSpin(0, 0);
+        if (isBound(keys, "spinUp", e.code)) director.setSpin(s.spinX, s.spinY + step);
+        else if (isBound(keys, "spinDown", e.code)) director.setSpin(s.spinX, s.spinY - step);
+        else if (isBound(keys, "spinLeft", e.code)) director.setSpin(s.spinX - step, s.spinY);
+        else if (isBound(keys, "spinRight", e.code)) director.setSpin(s.spinX + step, s.spinY);
+        else if (isBound(keys, "spinReset", e.code)) director.setSpin(0, 0);
+        // Enter on a focused button presses that button.
+        else if (isBound(keys, "stepUp", e.code) && s.game?.ball_in_hand && !(e.code === "Enter" && (e.target as HTMLElement)?.closest?.("button"))) director.moveCueBall();
+        else return;
+        e.preventDefault();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => rt.keys.delete(e.code);
@@ -66,12 +178,20 @@ export function Rig({ settings }: { settings: Settings }) {
       const s = useGame.getState();
       if (s.paused) return;
       if (s.control === "placing") {
+        if (e.button !== 0) return;
+        if (document.pointerLockElement !== el) trackMouse(e);
+        aimPlacing();
         if (rt.placing.valid) director.placeCue(rt.placing.x, rt.placing.z);
+        grabPointer(el);
         return;
       }
-      if ((s.control === "walk" || s.control === "aim" || s.control === "lobby" || s.control === "over") && document.pointerLockElement !== el) {
-        el.requestPointerLock?.()?.catch?.(() => {});
+      if (s.selectedItem && e.button === 0) {
+        if (document.pointerLockElement !== el) trackMouse(e);
+        aimThrow();
+        director.throwSelected();
+        return;
       }
+      if (document.pointerLockElement !== el) grabPointer(el);
       if (e.button === 0) {
         rt.mouse.down = true;
         rt.mouse.pullPx = 0;
@@ -91,35 +211,44 @@ export function Rig({ settings }: { settings: Settings }) {
     const onMouseMove = (e: MouseEvent) => {
       const s = useGame.getState();
       const locked = document.pointerLockElement === el;
-      if (s.control === "placing") {
-        const r = el.getBoundingClientRect();
-        tmp.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-        tmp.raycaster.setFromCamera(tmp.ndc, camera);
-        if (tmp.raycaster.ray.intersectPlane(tmp.plane, tmp.hit)) {
-          rt.placing.x = THREE.MathUtils.clamp(tmp.hit.x, -HX + 0.03, HX - 0.03);
-          rt.placing.z = THREE.MathUtils.clamp(tmp.hit.z, -HZ + 0.03, HZ - 0.03);
-          rt.placing.valid = rt.engine?.canPlaceCue({ x: rt.placing.x, z: rt.placing.z }) ?? false;
-        }
+      if (!locked) trackMouse(e);
+      const move = filter.feed(e.movementX, e.movementY, e.timeStamp);
+      const cfg = getSettings();
+      // Tip key held: the mouse moves the hit point on the cue ball and the aim stays put.
+      if (s.control === "aim" && !rt.mouse.down && pressed("moveTip")) {
+        director.setSpin(s.spinX + move.x * AIM.tipSensitivity, s.spinY - move.y * AIM.tipSensitivity);
         return;
       }
       if (!locked && !(e.buttons & 1) && !(e.buttons & 2)) return;
-      const dy = e.movementY * (settings.invertY ? -1 : 1);
+      const dy = move.y * (cfg.invertY ? -1 : 1);
       if (s.control === "aim") {
         if (rt.mouse.down) {
           // Pull the cue back by drawing the mouse toward you; push forward to ease off.
-          rt.mouse.pullPx = Math.max(0, rt.mouse.pullPx + e.movementY);
-          rt.cue.pull = Math.min(1, rt.mouse.pullPx / AIM.pullForFullPower);
+          rt.mouse.pullPx = Math.max(0, rt.mouse.pullPx + move.y);
+          rt.cue.pull = Math.min(1, rt.mouse.pullPx / cfg.strokeLength);
         } else {
-          const fine = rt.keys.has("ShiftLeft") || rt.keys.has("ShiftRight") || (e.buttons & 2) !== 0;
-          rt.cue.angle = wrapAngle(rt.cue.angle + e.movementX * (fine ? AIM.fineSensitivity : AIM.sensitivity) * sens());
-          rt.cam.aimPitch = THREE.MathUtils.clamp(rt.cam.aimPitch + dy * 0.002 * sens(), CAMERA.aimMinPitch, CAMERA.aimMaxPitch);
+          const fine = (e.buttons & 2) !== 0;
+          rt.cue.angle = wrapAngle(rt.cue.angle + move.x * AIM.sensitivity * cfg.aimSensitivity * (fine ? cfg.fineAimFactor : 1));
+          rt.cam.aimPitch = THREE.MathUtils.clamp(rt.cam.aimPitch + dy * 0.002 * cfg.cameraSensitivity, CAMERA.aimMinPitch, CAMERA.aimMaxPitch);
         }
         return;
       }
-      rt.cam.yaw -= e.movementX * CAMERA.lookSensitivity * sens();
-      rt.cam.pitch = THREE.MathUtils.clamp(rt.cam.pitch + dy * CAMERA.lookSensitivity * sens(), CAMERA.minPitch, CAMERA.maxPitch);
+      if (!onFeet()) return;
+      if (move.x || move.y) cam.looked = true;
+      rt.cam.yaw = wrapAngle(rt.cam.yaw - move.x * CAMERA.lookSensitivity * cfg.cameraSensitivity);
+      rt.cam.pitch = THREE.MathUtils.clamp(rt.cam.pitch + dy * CAMERA.lookSensitivity * cfg.cameraSensitivity, CAMERA.minPitch, CAMERA.maxPitch);
     };
-    const onLockChange = () => useGame.setState({ pointerLocked: document.pointerLockElement === el });
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      // Lean closer to the cue ball, or further back.
+      if (atTable()) cam.reach = THREE.MathUtils.clamp(cam.reach + e.deltaY * 0.0007, CAMERA.aimMinDistance, CAMERA.aimMaxDistance);
+    };
+    const onLockChange = () => {
+      const pointerLocked = document.pointerLockElement === el;
+      if (pointerLocked) filter.grabbed();
+      // Esc releases the pointer before the page sees the key, so it also puts the item away.
+      useGame.setState({ pointerLocked, ...(pointerLocked ? null : { selectedItem: null }) });
+    };
     const onContext = (e: Event) => e.preventDefault();
     const onBlur = () => {
       rt.keys.clear();
@@ -132,6 +261,7 @@ export function Rig({ settings }: { settings: Settings }) {
     el.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("mousemove", onMouseMove);
+    el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("contextmenu", onContext);
     document.addEventListener("pointerlockchange", onLockChange);
     return () => {
@@ -141,132 +271,259 @@ export function Rig({ settings }: { settings: Settings }) {
       el.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("mousemove", onMouseMove);
+      el.removeEventListener("wheel", onWheel);
       el.removeEventListener("contextmenu", onContext);
       document.removeEventListener("pointerlockchange", onLockChange);
       if (document.pointerLockElement === el) document.exitPointerLock();
     };
-  }, [gl, camera, settings, tmp]);
+  }, [gl, cam, aimThrow, aimPlacing]);
 
-  // Release the pointer when a menu or placement needs the cursor.
+  // Release the pointer when a menu needs the cursor.
   useEffect(
     () =>
       useGame.subscribe((s, prev) => {
-        const needCursor = s.paused || s.control === "placing" || s.control === "over";
-        const hadCursor = prev.paused || prev.control === "placing" || prev.control === "over";
+        const cursor = (g: typeof s) => g.paused || g.control === "over";
+        const needCursor = cursor(s);
+        const hadCursor = cursor(prev);
         if (needCursor && !hadCursor && document.pointerLockElement) document.exitPointerLock();
       }),
     [],
+  );
+
+  // Heavy things landing on the table shake the view.
+  useEffect(
+    () =>
+      bus.on("item:impact", ({ use, outcome }) => {
+        if (outcome.blocked || (use.item !== "tv" && use.item !== "chicken")) return;
+        if (reducedMotion()) return;
+        cam.shake = Math.max(cam.shake, use.item === "tv" ? 1.1 : 0.45);
+      }),
+    [cam],
+  );
+
+  // A little camera shake on hard strikes (game feel: trauma², decays quickly).
+  useEffect(
+    () =>
+      bus.on("shot:strike", ({ power }) => {
+        cam.looked = false;
+        if (!reducedMotion()) cam.shake = Math.max(cam.shake, power > 0.6 ? (power - 0.6) * 1.2 : 0);
+      }),
+    [cam],
   );
 
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const s = useGame.getState();
     const me = rt.me;
+    director.update(delta);
+    makeWay();
+
+    // Air horn: the hands shake, and the shot goes where the cue really points.
+    if (s.control === "aim" && isCursed(s.game, s.mySeat, "airhorn")) {
+      const t = state.clock.elapsedTime;
+      const wobble = ITEM.tremor * (Math.sin(t * 8.3) * 0.5 + Math.sin(t * 13.1 + 1.7) * 0.3 + Math.sin(t * 3.1 + 0.6) * 0.2);
+      rt.cue.angle += wobble - cam.tremor;
+      cam.tremor = wobble;
+    } else cam.tremor = 0;
 
     // ---- Movement ----
-    if (s.control === "walk" || s.control === "lobby" || s.control === "over" || (s.control === "shooting" && rt.cue.owner === "other")) {
+    const table = atTable();
+    const cue = s.game?.balls[0];
+    if (onFeet()) {
       let fx = 0;
       let fz = 0;
       if (!s.paused) {
-        if (rt.keys.has("KeyW") || rt.keys.has("ArrowUp") || rt.keys.has("KeyZ")) fz += 1;
-        if (rt.keys.has("KeyS") || rt.keys.has("ArrowDown")) fz -= 1;
-        if (rt.keys.has("KeyA") || rt.keys.has("ArrowLeft") || rt.keys.has("KeyQ")) fx -= 1;
-        if (rt.keys.has("KeyD") || rt.keys.has("ArrowRight")) fx += 1;
+        if (pressed("forward")) fz += 1;
+        if (pressed("back")) fz -= 1;
+        if (pressed("left")) fx -= 1;
+        if (pressed("right")) fx += 1;
       }
       const len = Math.hypot(fx, fz);
-      const jog = rt.keys.has("ShiftLeft") || rt.keys.has("ShiftRight");
-      const targetSpeed = len > 0 ? (jog ? WALK.jogSpeed : WALK.speed) : 0;
-      me.speed += (targetSpeed - me.speed) * (1 - Math.exp(-WALK.accel * delta));
-      if (len > 0) {
-        // Camera-relative: forward is where the camera looks.
-        const fwdX = -Math.sin(rt.cam.yaw);
-        const fwdZ = -Math.cos(rt.cam.yaw);
-        const rightX = -fwdZ;
-        const rightZ = fwdX;
-        const mx = (fwdX * fz + rightX * fx) / len;
-        const mz = (fwdZ * fz + rightZ * fx) / len;
-        const targetYaw = Math.atan2(mx, mz);
-        me.yaw += wrapAngle(targetYaw - me.yaw) * (1 - Math.exp(-WALK.turnRate * delta));
-        me.pos.x += mx * me.speed * delta;
-        me.pos.z += mz * me.speed * delta;
-      } else if (me.speed > 0.05) {
-        me.pos.x += Math.sin(me.yaw) * me.speed * delta;
-        me.pos.z += Math.cos(me.yaw) * me.speed * delta;
-      }
-      const p = { x: me.pos.x, z: me.pos.z };
+      // Nobody jogs backwards.
+      const top = len > 0 ? (pressed("jog") && fz >= 0 ? WALK.jogSpeed : fz < 0 ? WALK.speed * 0.8 : WALK.speed) : 0;
+      const sin = Math.sin(rt.cam.yaw);
+      const cos = Math.cos(rt.cam.yaw);
+      const vx = len > 0 ? ((-sin * fz + cos * fx) / len) * top : 0;
+      const vz = len > 0 ? ((-cos * fz - sin * fx) / len) * top : 0;
+      const k = 1 - Math.exp(-WALK.accel * delta);
+      cam.vel.x += (vx - cam.vel.x) * k;
+      cam.vel.y += (vz - cam.vel.y) * k;
+      const p = { x: me.pos.x + cam.vel.x * delta, z: me.pos.z + cam.vel.y * delta };
       resolveTableCollision(p);
+      resolveRoomCollision(p, WALK.bodyRadius);
       p.x = THREE.MathUtils.clamp(p.x, -ROOM.halfX + 0.45, ROOM.halfX - 1.0);
       p.z = THREE.MathUtils.clamp(p.z, -ROOM.halfZ + 0.4, ROOM.halfZ - 0.4);
+      // Walking into a wall is standing still.
+      if (delta > 0) cam.vel.set((p.x - me.pos.x) / delta, (p.z - me.pos.z) / delta).clampLength(0, WALK.jogSpeed);
       me.pos.x = p.x;
       me.pos.z = p.z;
+      me.speed = cam.vel.length();
       me.anim = me.speed > 2.6 ? "jog" : me.speed > 0.2 ? "walk" : "idle";
-      me.visible = true;
+
+      // The legs go where you're heading, the rest of you faces where you look.
+      let heading = me.speed > 0.2 ? wrapAngle(Math.atan2(cam.vel.x, cam.vel.y) - me.yaw) : 0;
+      me.backwards = Math.abs(heading) > 1.75;
+      if (me.backwards) heading = wrapAngle(heading + Math.PI);
+      me.stride += (heading - me.stride) * (1 - Math.exp(-10 * delta));
 
       const near = distanceToTable(me.pos.x, me.pos.z) < WALK.reach;
-      const can = near && isMyTurn() && s.control === "walk" && s.game?.phase !== "over";
+      const can = near && isMyTurn() && s.control === "walk" && s.itemPhase !== "shock" && s.game?.phase !== "over";
       if (can !== s.canStepUp) useGame.setState({ canStepUp: can });
-    } else if (s.control === "aim" || s.control === "placing" || (s.control === "shooting" && rt.cue.owner === "me")) {
-      // Stand behind the cue ball, leaning over the shot.
-      const cue = s.game?.balls[0];
-      if (cue && s.control !== "placing") {
+    } else {
+      // Feet behind the cue ball, as close as the table lets you.
+      if (cue && table) {
         const a = rt.cue.angle;
-        const tx = cue.pos.x - Math.cos(a) * 1.0;
-        const tz = cue.pos.z - Math.sin(a) * 1.0;
-        const p = { x: tx, z: tz };
+        const p = { x: cue.pos.x - Math.cos(a), z: cue.pos.z - Math.sin(a) };
         resolveTableCollision(p);
         me.pos.x += (p.x - me.pos.x) * (1 - Math.exp(-8 * delta));
         me.pos.z += (p.z - me.pos.z) * (1 - Math.exp(-8 * delta));
-        me.yaw += wrapAngle(Math.atan2(Math.cos(a), Math.sin(a)) - me.yaw) * (1 - Math.exp(-10 * delta));
         me.anim = "aim";
+        // When you stand up again you'll be looking at the cue ball.
+        rt.cam.yaw = Math.atan2(-Math.cos(a), -Math.sin(a));
+        rt.cam.pitch = Math.atan2(rt.eye.height - BALL_Y, Math.max(0.6, Math.hypot(cue.pos.x - me.pos.x, cue.pos.z - me.pos.z)));
       }
-      // The shooting camera sits where your head would be: hide your own body.
-      me.visible = false;
+      cam.vel.set(0, 0);
+      me.speed = 0;
+      me.stride = 0;
+      me.backwards = false;
       if (s.canStepUp) useGame.setState({ canStepUp: false });
     }
+    me.both = rt.held?.startsWith("tv") ?? false;
+    me.carrying = rt.held !== null || (!!s.selectedItem && s.selectedItem !== "spit");
 
     // Keep the HUD power meter in sync with the pull, ~20 Hz.
-    if (s.control === "aim" && state.clock.elapsedTime - tmp.lastPowerPush > 0.05) {
-      tmp.lastPowerPush = state.clock.elapsedTime;
+    if (s.control === "aim" && state.clock.elapsedTime - cam.lastPowerPush > 0.05) {
+      cam.lastPowerPush = state.clock.elapsedTime;
       if (Math.abs(s.power - rt.cue.pull) > 0.005) useGame.setState({ power: rt.cue.pull });
     }
+
+    // ---- Eyes ----
+    const calm = reducedMotion();
+    const stance: Stance = table && cue ? "table" : "stand";
+    if (stance !== cam.stance) {
+      cam.stance = stance;
+      cam.stanceTime = 0;
+    }
+    cam.stanceTime += delta;
+
+    if (stance === "table" && cue) {
+      const a = rt.cue.angle - cam.tremor; // steady eyes, shaky cue
+      const p = rt.cam.aimPitch;
+      const d = cam.reach;
+      // The head stays still through the stroke. Raising the view is straightening your back.
+      // Over a steep cue you have to stand taller to see past it.
+      const clear = CAMERA.aimClearance + d * Math.cos(p) * Math.tan(rt.cue.lift);
+      cam.targetPos.set(
+        cue.pos.x - Math.cos(a) * d * Math.cos(p),
+        Math.min(BALL_Y + Math.max(CAMERA.aimHeight + d * Math.sin(p), clear), rt.eye.height),
+        cue.pos.z - Math.sin(a) * d * Math.cos(p),
+      );
+      cam.targetDir.set(cue.pos.x + Math.cos(a) * 0.15, BALL_Y, cue.pos.z + Math.sin(a) * 0.15).sub(cam.targetPos).normalize();
+    } else {
+      // Your shot is rolling: watch it, unless you'd rather look around.
+      if (s.control === "shooting" && rt.cue.owner === "me" && rt.playback && !cam.looked) followBalls(delta);
+      const moving = Math.min(1, me.speed / WALK.speed);
+      cam.bob += delta * (me.speed > 2.6 ? 11 : 7.5) * moving;
+      const sway = calm ? 0 : moving;
+      const cp = Math.cos(rt.cam.pitch);
+      cam.targetDir.set(-Math.sin(rt.cam.yaw) * cp, -Math.sin(rt.cam.pitch), -Math.cos(rt.cam.yaw) * cp);
+      const side = Math.sin(cam.bob) * 0.012 * sway;
+      cam.targetPos.set(
+        me.pos.x - Math.sin(rt.cam.yaw) * 0.06 + Math.cos(rt.cam.yaw) * side,
+        rt.eye.height + Math.sin(cam.bob * 2) * 0.016 * sway,
+        me.pos.z - Math.cos(rt.cam.yaw) * 0.06 - Math.sin(rt.cam.yaw) * side,
+      );
+    }
+
+    if (!cam.placed) {
+      cam.placed = true;
+      cam.pos.copy(cam.targetPos);
+      cam.dir.copy(cam.targetDir);
+    }
+    const blend = Math.max(0, 1 - cam.stanceTime / BLEND_TIME) * BLEND_EXTRA;
+    smoothDampVec3(cam.pos, cam.targetPos, cam.posVel, FEEL[stance].pos + blend, delta);
+    smoothDampVec3(cam.dir, cam.targetDir, cam.dirVel, FEEL[stance].look + blend, delta);
+
+    // Your body hangs off the eyes.
+    const eye = rt.eye;
+    eye.pos.copy(cam.pos);
+    eye.yaw = Math.atan2(cam.dir.x, cam.dir.z);
+    eye.pitch = -Math.asin(THREE.MathUtils.clamp(cam.dir.y / (cam.dir.length() || 1), -1, 1));
+    eye.lean = THREE.MathUtils.clamp((eye.height - 0.03 - eye.pos.y) / LEAN_DROP, 0, 1);
+    me.yaw = eye.yaw;
     director.broadcast(performance.now());
 
-    // ---- Camera ----
-    const cue = s.game?.balls[0];
-    const k = 1 - Math.exp(-CAMERA.blend * delta);
-    if (s.control === "shooting") tmp.shotClock += delta;
-    else tmp.shotClock = 0;
+    camera.position.copy(cam.pos);
+    rt.other.blocking = blocksView(cam.pos, stance === "table" && cue ? cue.pos : cam.pos);
+    // The neck bends, and item moves take the head with them.
+    const upright = 1 - eye.lean;
+    const down = Math.max(0, Math.sin(eye.pitch)) * upright;
+    const m = bodyMotion(me);
+    const feel = calm ? 0.25 : 1;
+    const push = down * NECK.forward + m.lunge * feel;
+    camera.position.x += Math.sin(eye.yaw) * push;
+    camera.position.z += Math.cos(eye.yaw) * push;
+    camera.position.y -= down * down * NECK.down + Math.max(0, m.bend) * 0.12 * feel;
 
-    if (s.overview || s.control === "placing") {
-      tmp.pos.set(0, 3.0, 0.35);
-      tmp.look.set(0, TABLE_H, 0);
-    } else if ((s.control === "aim" || (s.control === "shooting" && tmp.shotClock < SHOT.watchDelay)) && cue && rt.cue.owner === "me") {
-      const a = rt.cue.angle;
-      const p = rt.cam.aimPitch;
-      const d = CAMERA.aimDistance;
-      tmp.pos.set(cue.pos.x - Math.cos(a) * d * Math.cos(p), BALL_Y + CAMERA.aimHeight * 0.4 + d * Math.sin(p), cue.pos.z - Math.sin(a) * d * Math.cos(p));
-      tmp.look.set(cue.pos.x + Math.cos(a) * 0.35, BALL_Y, cue.pos.z + Math.sin(a) * 0.35);
-    } else if (s.control === "shooting" && rt.cue.owner === "me") {
-      // Watch the shot from behind the line, below the lamp.
-      const a = rt.cue.angle;
-      const c = cue ?? { pos: { x: 0, z: 0 } };
-      tmp.pos.set(c.pos.x - Math.cos(a) * 1.45, 1.62, c.pos.z - Math.sin(a) * 1.45);
-      tmp.look.set(c.pos.x + Math.cos(a) * 0.9, TABLE_H, c.pos.z + Math.sin(a) * 0.9);
-    } else {
-      const head = 1.45;
-      const d = CAMERA.followDistance;
-      const cp = Math.cos(rt.cam.pitch);
-      tmp.look.set(me.pos.x, head, me.pos.z);
-      tmp.pos.set(me.pos.x + Math.sin(rt.cam.yaw) * d * cp, head + Math.sin(rt.cam.pitch) * d, me.pos.z + Math.cos(rt.cam.yaw) * d * cp);
-      tmp.pos.x = THREE.MathUtils.clamp(tmp.pos.x, -ROOM.halfX + 0.2, ROOM.halfX - 0.2);
-      tmp.pos.z = THREE.MathUtils.clamp(tmp.pos.z, -ROOM.halfZ + 0.2, ROOM.halfZ - 0.2);
-      tmp.pos.y = THREE.MathUtils.clamp(tmp.pos.y, 0.5, ROOM.height - 0.2);
+    const scare = calm ? 0 : mood.startle.me / STARTLE_TIME;
+    const shake = Math.max(cam.shake, scare * 0.9);
+    if (shake > 0.001) {
+      const t = state.clock.elapsedTime;
+      const k = shake * shake * 0.03;
+      camera.position.x += shakeNoise(t, 1) * k;
+      camera.position.y += shakeNoise(t, 7) * k;
+      cam.shake = Math.max(0, cam.shake - delta * 2.5);
     }
-    const kk = s.control === "aim" ? Math.max(k, 1 - Math.exp(-14 * delta)) : k;
-    camera.position.lerp(tmp.pos, kk);
-    tmp.curLook.lerp(tmp.look, kk);
-    camera.lookAt(tmp.curLook);
-  });
+    camera.lookAt(cam.hit.copy(camera.position).add(cam.dir));
+    camera.rotateX(-m.nod * feel);
+    camera.rotateY(m.twist * 0.07 * feel);
+    camera.rotateZ(m.twist * 0.05 * feel);
+
+    // FOV: tension while drawing the cue back, a punch on the strike.
+    const striking = rt.cue.owner === "me" && rt.cue.strike >= 0 && rt.cue.strike < SHOT.strikeTime + 0.03;
+    const fovTarget = calm ? 0 : striking ? 3 : s.control === "aim" ? -rt.cue.pull * 4 : 0;
+    cam.fovOffset = smoothDamp(cam.fovOffset, fovTarget, cam.fovVel, striking ? 0.04 : 0.22, delta);
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const fov = getSettings().fov + cam.fovOffset;
+      if (Math.abs(camera.fov - fov) > 0.01) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+    }
+    aimThrow();
+    if (s.control === "placing" && !s.paused) aimPlacing();
+  }, ORDER);
 
   return null;
+}
+
+/** The opponent stands on the line from your eyes to `to` (on foot: right where your eyes are). */
+function blocksView(eyes: THREE.Vector3, to: { x: number; z: number }): boolean {
+  const { pos, blocking } = rt.other;
+  const dx = to.x - eyes.x;
+  const dz = to.z - eyes.z;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 > 0 ? THREE.MathUtils.clamp(((pos.x - eyes.x) * dx + (pos.z - eyes.z) * dz) / len2, 0, 1) : 0;
+  const d = Math.hypot(pos.x - eyes.x - dx * t, pos.z - eyes.z - dz * t);
+  const limit = len2 === 0 ? BLOCKING.onFeet : blocking ? BLOCKING.out : BLOCKING.in;
+  return d < limit;
+}
+
+/** Turns the head towards the middle of everything still rolling. */
+function followBalls(delta: number): void {
+  let n = 0;
+  let x = 0;
+  let z = 0;
+  for (let i = 0; i < 16; i++) {
+    if (!rt.ballMoving[i]) continue;
+    x += rt.ballPos[i * 2];
+    z += rt.ballPos[i * 2 + 1];
+    n++;
+  }
+  if (n === 0) return;
+  const dx = x / n - rt.me.pos.x;
+  const dz = z / n - rt.me.pos.z;
+  const k = 1 - Math.exp(-FOLLOW_RATE * delta);
+  rt.cam.yaw = wrapAngle(rt.cam.yaw + wrapAngle(Math.atan2(-dx, -dz) - rt.cam.yaw) * k);
+  rt.cam.pitch += (Math.atan2(rt.eye.height - TABLE_H, Math.max(0.5, Math.hypot(dx, dz))) - rt.cam.pitch) * k;
 }

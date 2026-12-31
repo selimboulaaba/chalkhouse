@@ -1,7 +1,8 @@
 //! 8-ball rules (WPA-style, no call-shot) layered on top of the physics.
 
 use crate::consts::*;
-use crate::physics::{simulate, Ball, Event, Shot, SimResult};
+use crate::physics::{run_knocked, strike, Ball, Event, Knock, Shot, SimResult};
+use crate::sabotage::{Curse, Hazard, Item, SeatItems};
 use crate::table::{rack_positions, Table};
 use crate::vec::V2;
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,22 @@ pub struct Game {
     pub kitchen_only: bool,
     pub winner: Option<u8>,
     pub shot_number: u32,
+    // Everything below is newer than the first saved games, hence the defaults.
+    /// Sabotage items are allowed in this rack.
+    #[serde(default)]
+    pub sabotage: bool,
+    #[serde(default)]
+    pub hazards: Vec<Hazard>,
+    #[serde(default)]
+    pub curses: Vec<Curse>,
+    #[serde(default)]
+    pub items: [SeatItems; 2],
+    /// Seat whose attack landed since the last shot.
+    #[serde(default)]
+    pub attacked: Option<u8>,
+    /// Balls potted legally, per seat.
+    #[serde(default)]
+    pub potted: [u8; 2],
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,6 +104,9 @@ pub struct ShotOutcome {
     pub continues: bool,
     pub groups_assigned: bool,
     pub winner: Option<u8>,
+    /// Seat whose sabotage came before this missed or fouled shot.
+    #[serde(default)]
+    pub sabotaged_by: Option<u8>,
     pub message: String,
 }
 
@@ -96,6 +116,16 @@ pub enum RuleError {
     BallInHandPending,
     InvalidPlacement,
     NoBallInHand,
+    SabotageOff,
+    BeforeBreak,
+    OwnTurn,
+    OneAttackPerShot,
+    RackLimit,
+    ItemSpent,
+    MissedTable,
+    NothingToWipe,
+    AlreadyGuarded,
+    BadItemUse,
 }
 
 impl std::fmt::Display for RuleError {
@@ -105,6 +135,16 @@ impl std::fmt::Display for RuleError {
             RuleError::BallInHandPending => "place the cue ball first",
             RuleError::InvalidPlacement => "the cue ball can't go there",
             RuleError::NoBallInHand => "you don't have ball in hand",
+            RuleError::SabotageOff => "this is a clean game: no sabotage",
+            RuleError::BeforeBreak => "wait until after the break",
+            RuleError::OwnTurn => "it's your own shot, save it for theirs",
+            RuleError::OneAttackPerShot => "one sabotage per shot",
+            RuleError::RackLimit => "you've used all your sabotage for this rack",
+            RuleError::ItemSpent => "you can't use that again this rack",
+            RuleError::MissedTable => "that missed the table",
+            RuleError::NothingToWipe => "there's nothing to wipe there",
+            RuleError::AlreadyGuarded => "your bouncer is already on duty",
+            RuleError::BadItemUse => "you can't use that",
         })
     }
 }
@@ -133,6 +173,12 @@ impl Game {
             kitchen_only: true,
             winner: None,
             shot_number: 0,
+            sabotage: false,
+            hazards: Vec::new(),
+            curses: Vec::new(),
+            items: Default::default(),
+            attacked: None,
+            potted: [0; 2],
         }
     }
 
@@ -186,6 +232,24 @@ impl Game {
 
     /// Runs the shot and applies the rules. On error the game is unchanged.
     pub fn apply_shot(&mut self, shot: &Shot, table: &Table, record_frames: bool) -> Result<(SimResult, ShotOutcome), RuleError> {
+        self.apply_shot_knocked(shot, &[], table, record_frames)
+    }
+
+    /// Can `seat` throw things at the balls while this shot (this is the game before it) rolls?
+    /// The same people who may sabotage it: the opponent, after the break, in a sabotage game.
+    pub fn can_knock(&self, seat: u8) -> bool {
+        self.sabotage && self.phase == Phase::Play && seat < 2 && seat != self.turn
+    }
+
+    /// [`Game::apply_shot`] with thrown objects hitting balls while they roll. `knocks` must be
+    /// in order of `step`. To add one to a shot, run it again from the game before the shot.
+    pub fn apply_shot_knocked(
+        &mut self,
+        shot: &Shot,
+        knocks: &[Knock],
+        table: &Table,
+        record_frames: bool,
+    ) -> Result<(SimResult, ShotOutcome), RuleError> {
         if self.phase == Phase::Over {
             return Err(RuleError::GameOver);
         }
@@ -197,7 +261,13 @@ impl Game {
         let cleared_before = self.group_cleared(shooter);
         let legal_first = self.legal_targets(shooter);
 
-        let sim = simulate(&mut self.balls, shot, table, record_frames);
+        let mut shot = *shot;
+        if let Some(c) = self.curses.iter().find(|c| c.seat == shooter && c.kind == Item::Butter) {
+            // Greased cue: no grip for spin, and the tip slides off line.
+            shot = Shot { angle: shot.angle + c.angle_error, spin_x: 0.0, spin_y: 0.0, ..shot };
+        }
+        strike(&mut self.balls[CUE], &shot);
+        let sim = run_knocked(&mut self.balls, &self.hazards, knocks, table, record_frames);
         self.shot_number += 1;
         self.ball_in_hand = false;
         self.kitchen_only = false;
@@ -264,6 +334,11 @@ impl Game {
             None => b != 0 && b != EIGHT as u8,
         });
         let continues = winner.is_none() && foul.is_none() && made_own;
+        if foul.is_none() {
+            let made = pocketed.iter().filter(|&&b| b != 0).count() as u8;
+            self.potted[usize::from(shooter)] += made;
+        }
+        let sabotaged_by = self.settle_items(shooter, continues || (winner == Some(shooter)));
 
         if let Some(w) = winner {
             self.phase = Phase::Over;
@@ -308,6 +383,7 @@ impl Game {
                 continues,
                 groups_assigned,
                 winner,
+                sabotaged_by,
                 message: message.trim().to_string(),
             },
         ))
@@ -319,7 +395,7 @@ impl Game {
     }
 
     /// Nearest free point to `p` along the long axis, moving toward the foot rail first.
-    fn free_spot(&self, p: V2) -> V2 {
+    pub(crate) fn free_spot(&self, p: V2) -> V2 {
         let free = |q: V2| {
             Table::inside_playfield(q)
                 && self.balls.iter().all(|b| !b.on_table || (b.pos - q).len() >= BALL_D + 1e-4)

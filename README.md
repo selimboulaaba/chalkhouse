@@ -1,15 +1,15 @@
 # Chalkhouse
 
 8-ball pool with your friends, in the browser. You walk your player around a real table in a
-third-person pool hall, step up to the cue ball, and shoot. Play solo against the house bot,
+first-person pool hall, step up to the cue ball, and shoot. Play solo against the house bot,
 practice alone, or invite friends online.
 
 - **Frontend**: Next.js 16 + React Three Fiber (`web/`). Every control is a custom component from `web/src/ui`.
-- **Backend**: Rust, axum + sqlx + lettre (`server/`)
+- **Backend**: Rust, axum + sqlx (`server/`)
 - **Game core**: Rust physics and 8-ball rules (`crates/pool-core/`). The server runs it natively for
   authoritative online games, and the browser runs the same code compiled to WebAssembly.
 - **Database**: Neon Postgres (free plan, no credit card)
-- **Login**: email one-time code over SMTP. No passwords.
+- **Login**: email one-time code, sent by a Google Apps Script. No passwords.
 
 ## Run it locally
 
@@ -20,10 +20,11 @@ You need Node 20.9+, Rust (stable), and a Neon database.
    It looks like `postgresql://user:pass@ep-xxx.eu-central-1.aws.neon.tech/neondb?sslmode=require`.
    All tables go into their own schema (`DB_SCHEMA`, default `chalkhouse`), so the database can be
    shared with other projects: the `public` schema is never touched.
-2. **Server config.** `cp server/.env.example server/.env`, then set `DATABASE_URL`. SMTP is optional in
+2. **Server config.** `cp server/.env.example server/.env`, then set `DATABASE_URL`. Email is optional in
    development: without it, login codes are printed in the server log.
-3. **Start the server.** Migrations run on startup.
+3. **Start the server.** Run it from `server/`, where it finds `.env`. Migrations run on startup.
    ```sh
+   cd server
    cargo run -p chalkhouse-server
    ```
 4. **Start the web app.**
@@ -47,10 +48,9 @@ browsers don't send cookies to another site.
 |---|---|
 | `DATABASE_URL` | Neon direct connection string |
 | `WEB_ORIGIN` | Your Vercel URL, e.g. `https://chalkhouse.vercel.app` (comma-separate several) |
-| `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Brevo SMTP login, SMTP key, verified sender |
+| `MAIL_SCRIPT_URL`, `MAIL_SCRIPT_SECRET` | From the mail script, see [Email](#email) |
 
-Free Render instances block SMTP ports 465 and 587, so the blueprint uses Brevo on port 2525.
-Free instances also sleep after 15 minutes idle; the first request after that takes about a minute.
+Free instances sleep after 15 minutes idle; the first request after that takes about a minute.
 
 **2. Vercel (web).** Import the repo, set **Root Directory** to `web`, and add:
 
@@ -62,21 +62,28 @@ Free instances also sleep after 15 minutes idle; the first request after that ta
 Both are read at build time, so redeploy after changing them. Then put the final Vercel URL in
 Render's `WEB_ORIGIN`.
 
-## Email (SMTP)
+## Email
 
-Any SMTP provider works. Free options with no credit card:
+Login codes are sent by `server/mail-script.gs`, a small Google Apps Script running in your Google
+account. The server calls it over HTTPS, so it works on Render's free plan, which blocks SMTP.
 
-| Provider | Host / port | Notes |
-|---|---|---|
-| Gmail | `smtp.gmail.com` / 587 | Needs 2-step verification and an [app password](https://myaccount.google.com/apppasswords) |
-| Brevo | `smtp-relay.brevo.com` / 587 or 2525 | 300 emails a day on the free plan. Use 2525 on Render's free plan |
+1. Go to https://script.google.com, create a project, and paste in `server/mail-script.gs`.
+2. Pick `setup` in the toolbar, click **Run** and authorize it. The log shows `MAIL_SCRIPT_SECRET`.
+3. **Deploy → New deployment → Web app**, with *Execute as* **Me** and *Who has access* **Anyone**.
+   Copy the URL ending in `/exec`: that is `MAIL_SCRIPT_URL`.
 
-Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM` in `server/.env`.
+"Anyone" lets the server call it without a Google login. Requests without the secret are refused.
+After editing the script, use **Manage deployments → Edit → New version** to keep the same URL.
+
+Google limits this to 100 recipients a day on a personal account, 1,500 on paid Google Workspace.
+
+To use an SMTP server instead, leave the `MAIL_SCRIPT_*` variables empty and set `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`.
 
 ## Storage
 
 Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avatars are built from presets
-(a color, a hat and a cue) and stored as JSON on the user row.
+(a color, a hat, a cue and a cloth) and stored as JSON on the user row.
 
 ## Controls
 
@@ -84,16 +91,19 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 |---|---|
 | W A S D | Walk (Shift to jog) |
 | Mouse | Look around (click the game to capture the mouse) |
+| 1 to 5 | Take out a sabotage item on your opponent's turn. Click to throw it. 1 is spit, 2 to 5 are your pockets |
+| F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
 | E | Step up to the shot when it's your turn and you're at the table |
-| Tab | View from above |
 | Esc | Menu |
 
 | At the table | |
 |---|---|
-| Mouse left/right | Aim (Shift or right button for fine aim) |
-| Mouse up/down | Raise or lower the view |
+| Mouse left/right | Aim (hold the right button for fine aim) |
+| Mouse up/down | Stand taller or get down on the shot |
+| Mouse wheel | Lean closer to the ball or back |
+| Ball in hand | Look at the cloth and click to place the cue ball. E picks it up again until you shoot |
 | Hold left button, draw the mouse back, release | Shoot. The further you draw back, the harder the shot. |
-| Arrow keys, or the cue ball widget | Spin (follow, draw, english) |
+| Shift + mouse, arrow keys, or the cue ball widget | Spin (follow, draw, english) |
 | Power slider + Shoot button | Shoot without the mouse stroke |
 | Esc | Stand back up |
 
@@ -105,6 +115,34 @@ WPA-style 8-ball without calling pockets. The table stays open after the break. 
 ball you pocket legally. A scratch, hitting nothing, hitting the wrong group first, or no ball reaching a rail after
 contact is a foul, and your opponent gets ball in hand anywhere. Pocket the 8 after clearing your group to win.
 Pocketing it early, or on a foul, loses.
+
+## Sabotage, chips and XP
+
+On your opponent's turn you can throw the TV on the table, spit on the cloth, cut the lights and worse. Attacks
+work after the break, one per shot and four per rack, and each item has its own limit per rack. The TV and spit are
+free. Everything else is bought in the shop (`/shop`) and carried in one of four pockets. A towel wipes a mess off the
+cloth and a bouncer stops the next attack. Turn **Sabotage** off on the home page for a clean game.
+
+Things in the room can be picked up and thrown too: bottles, darts (from the board, and they stick back in it), house
+cues, tapes, magazines, coasters and more. They bounce off the other player, and one that hits a **rolling** ball sends
+it another way. That works on your opponent's shot after the break, or any time in practice; in a clean game the balls
+stay on course. It costs nothing and earns nothing.
+
+Finished racks pay chips and XP: more for a win, for potted balls and for sabotage that worked, less against an easier
+bot. Racks against the bot pay at most 10 times a day. Levels unlock more items, hats, cues and cloths. Cosmetics never
+change how the game plays. Guests have the same progress saved in their browser; it isn't moved to an account.
+
+Prices and levels are in `web/src/lib/catalog.json` (also compiled into the server), rewards in
+`crates/pool-core/src/economy.rs`, item rules in `crates/pool-core/src/sabotage.rs`.
+
+| Endpoint | |
+|---|---|
+| `GET /api/profile` | Chips, XP, inventory, pockets, cosmetics |
+| `POST /api/profile/loadout` | `{loadout: [id]}` |
+| `POST /api/profile/consume` | `{item}`: spend one in a bot game |
+| `POST /api/shop/buy` | `{kind, id, qty?}` |
+| `POST /api/rewards/solo` | `{level, game}`: claim a bot rack |
+| `POST /api/matches` | `{sabotage?}`: `false` opens a clean table |
 
 ## Development
 

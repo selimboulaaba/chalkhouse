@@ -1,59 +1,30 @@
-/* Chalkhouse design tokens (PLAN.md §7).
-   A friends' pool hall at night: tournament-blue cloth, walnut rails, brass fittings, chalk. */
+/* Chalkhouse design tokens. See DESIGN.md.
+   The ball set is the system: flat colors, circles and capsules, solids and stripes.
+   Every surface class (.on-page, .on-card, .on-feature, .on-red, .on-night) redefines the same semantic
+   tokens, so a component looks right on whatever it is placed on. */
 
 :root {
-  /* Core palette */
-  --cloth: #1d4e8f;
-  --cloth-deep: #0f2d57;
-  --chalk: #9cc3ee;
-  --walnut: #4a2e1c;
-  --brass: #c9a04e;
-  --ivory: #f3eee2;
-  --felt-ink: #071a33;
-  --solid-red: #b8322b;
-  --stripe-gold: #e2b33c;
-
-  /* Derived */
-  --cloth-mid: #173f74;
-  --cloth-hi: #2a5fa3;
-  --walnut-deep: #2a190e;
-  --walnut-mid: #3a2415;
-  --walnut-hi: #5e3b25;
-  --brass-hi: #dfbb6c;
-  --brass-lo: #9a7834;
-  --chalk-soft: rgb(156 195 238 / 0.16);
-  --slate: #0a1d38;
-  --slate-hi: #10284a;
-  --slate-edge: rgb(0 0 0 / 0.45);
-
-  --text: var(--ivory);
-  --text-2: rgb(243 238 226 / 0.76);
-  --text-3: rgb(243 238 226 / 0.58);
-  --text-on-brass: #1d1408;
-  --line: rgb(243 238 226 / 0.12);
-  --line-strong: rgb(243 238 226 / 0.22);
-  --rail: rgb(201 160 78 / 0.5);
-  --rail-strong: rgb(201 160 78 / 0.85);
-
-  --danger: #ec7b70;
-  --danger-fill: var(--solid-red);
-  --online: #6cc490;
-  --focus: var(--chalk);
+  /* The set: black, white and one red. The same in both themes. */
+  --ink: #141416;
+  --ink-2: #29292e;
+  --paper: #f5f5f6;
+  --red: #ff5a43;
+  --red-hi: #ff8370;
+  --foul: #c42a16;
+  --win: #7fe0b0;
 
   /* Type */
-  --font-display: var(--font-big-shoulders), "Arial Narrow", "Roboto Condensed", sans-serif;
-  --font-ui: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
-  /* 1.25 modular scale */
+  --font-display: var(--font-dela), "Arial Black", sans-serif;
+  --font-ui: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
   --fs-00: 0.8125rem;
-  --fs-0: 0.875rem;
+  --fs-0: 0.9375rem;
   --fs-1: 1rem;
-  --fs-2: 1.25rem;
-  --fs-3: 1.5625rem;
-  --fs-4: 1.953rem;
-  --fs-5: 2.441rem;
-  --fs-6: 3.052rem;
-  --fs-7: 3.815rem;
-  --fs-8: 4.768rem;
+  --fs-2: 1.1875rem;
+  --fs-3: 1.4375rem;
+  --fs-4: 1.75rem;
+  --fs-5: 2.25rem;
+  --fs-6: 3rem;
+  --fs-7: 4rem;
 
   /* Space (4px grid) */
   --s-1: 4px;
@@ -66,29 +37,188 @@
   --s-10: 40px;
   --s-12: 48px;
   --s-16: 64px;
-  --gutter: clamp(16px, 4vw, 40px);
-  --content: 1160px;
+  --gutter: clamp(16px, 4vw, 48px);
+  --content: 1240px;
+  --rail: 104px;
+  --tabbar: 68px;
 
   /* Shape */
-  --r-panel: 14px;
-  --r-inner: 9px;
-  --r-field: 10px;
-  --r-sm: 7px;
+  --r-panel: 28px;
+  --r-inner: 18px;
+  --r-field: 16px;
+  --r-sm: 12px;
   --r-pill: 999px;
 
-  /* Depth */
-  --shadow-panel: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 22px 40px -22px rgb(2 8 20 / 0.85), 0 2px 6px rgb(2 8 20 / 0.35);
-  --shadow-pop: 0 18px 44px -12px rgb(2 8 20 / 0.8), 0 3px 10px rgb(2 8 20 / 0.45);
-  --shadow-field: inset 0 2px 3px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 255 255 / 0.05);
+  /* Only things that float cast a shadow. */
+  --shadow-pop: 0 20px 44px -14px rgb(0 0 0 / 0.55), 0 4px 12px rgb(0 0 0 / 0.18);
 
   /* Motion */
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-1: 120ms;
-  --dur-2: 200ms;
-  --dur-3: 320ms;
+  --dur-2: 220ms;
+  --dur-3: 380ms;
 
+}
+
+/* ---------- Themes ----------
+   data-theme on <html> is always "light" or "dark" (lib/theme.ts sets it before the first paint).
+   Only this block changes between them. .on-night is dark in both: the 3D game and its HUD. */
+:root,
+.on-night {
+  --t-page: #111113;
+  --t-strip: #222226;
+  --t-rail: #09090a;
+  --t-card: #1b1b1e;
+  --t-text: #f5f5f6;
+  --t-text-2: #b8b8c0;
+  --t-text-3: #a0a0a9;
+  --t-lines: 245 245 246;
+  --t-well: #2a2a2f;
+  --t-well-hi: #36363c;
+  --t-solid: #ff6b55;
+  --t-solid-hi: #ff8d7b;
+  --t-on-solid: #1a0603;
+  --t-danger: #ff9c8c;
+  --t-online: #7fe0b0;
+  --t-disc: #dcdce0;
+  --t-feature: #f1f1f2;
+  --t-feature-text: #141416;
+  --t-feature-text-2: #4a4a51;
+  --t-feature-lines: 20 20 22;
+  --t-feature-well: #dadade;
+  --t-feature-well-hi: #cdcdd2;
+  --t-feature-solid: #141416;
+  --t-feature-solid-hi: #36363c;
+  --t-feature-on-solid: #ffffff;
+  --t-feature-danger: #b3200f;
+  --t-feature-online: #0b6b49;
+  --t-feature-shell: #e0402a;
   color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --t-page: #f1f1f2;
+  --t-strip: #e2e2e5;
+  --t-rail: #ffffff;
+  --t-card: #ffffff;
+  --t-text: #141416;
+  --t-text-2: #505057;
+  --t-text-3: #5f5f67;
+  --t-lines: 20 20 22;
+  --t-well: #ececee;
+  --t-well-hi: #dfdfe2;
+  --t-solid: #d2301a;
+  --t-solid-hi: #b32412;
+  --t-on-solid: #ffffff;
+  --t-danger: #b3200f;
+  --t-online: #0b6b49;
+  --t-disc: #e2e2e5;
+  --t-feature: #18181b;
+  --t-feature-text: #ffffff;
+  --t-feature-text-2: #c4c4cb;
+  --t-feature-lines: 245 245 246;
+  --t-feature-well: #303036;
+  --t-feature-well-hi: #3d3d44;
+  --t-feature-solid: #ff5a43;
+  --t-feature-solid-hi: #ff8370;
+  --t-feature-on-solid: #1a0603;
+  --t-feature-danger: #ff9c8c;
+  --t-feature-online: #7fe0b0;
+  --t-feature-shell: #ff5a43;
+  color-scheme: light;
+}
+
+/* ---------- Surfaces ---------- */
+:root,
+.on-page,
+.on-night,
+.on-card {
+  --bg: var(--t-page);
+  --text: var(--t-text);
+  --text-2: var(--t-text-2);
+  --text-3: var(--t-text-3);
+  --line: rgb(var(--t-lines) / 0.14);
+  --line-strong: rgb(var(--t-lines) / 0.32);
+  --well: var(--t-well);
+  --well-hi: var(--t-well-hi);
+  --hover: rgb(var(--t-lines) / 0.09);
+  --solid: var(--t-solid);
+  --solid-hi: var(--t-solid-hi);
+  --on-solid: var(--t-on-solid);
+  --pick: var(--t-text);
+  --on-pick: var(--t-page);
+  --mark: var(--t-solid);
+  --logo-shell: var(--t-solid);
+  --logo-ball: var(--t-text);
+  --danger: var(--t-danger);
+  --online: var(--t-online);
+  --focus: var(--t-text);
+  --disc: var(--t-disc);
+}
+
+.on-card {
+  --bg: var(--t-card);
+}
+
+/* The big panel: black on a light page, white on a dark one. */
+.on-feature {
+  --bg: var(--t-feature);
+  --text: var(--t-feature-text);
+  --text-2: var(--t-feature-text-2);
+  --text-3: var(--t-feature-text-2);
+  --line: rgb(var(--t-feature-lines) / 0.16);
+  --line-strong: rgb(var(--t-feature-lines) / 0.36);
+  --well: var(--t-feature-well);
+  --well-hi: var(--t-feature-well-hi);
+  --hover: rgb(var(--t-feature-lines) / 0.1);
+  --solid: var(--t-feature-solid);
+  --solid-hi: var(--t-feature-solid-hi);
+  --on-solid: var(--t-feature-on-solid);
+  --pick: var(--t-feature-text);
+  --on-pick: var(--t-feature);
+  --mark: var(--t-feature-shell);
+  --logo-shell: var(--t-feature-shell);
+  --logo-ball: var(--t-feature-text);
+  --danger: var(--t-feature-danger);
+  --online: var(--t-feature-online);
+  --focus: var(--t-feature-text);
+}
+
+/* The page being shown has a red ground, so the bar on top of it does too. Next keeps the pages
+   you left in the document with an inline display: none, and those must not count. The signed-in
+   rail has its own ground. */
+body:has([data-ground="red"]:not([style*="none"])) [data-header]:not([data-rail]),
+.on-red {
+  --bg: var(--red);
+  --text: var(--ink);
+  --text-2: #3a0d06;
+  --text-3: #3a0d06;
+  --line: rgb(20 20 22 / 0.22);
+  --line-strong: rgb(20 20 22 / 0.45);
+  --well: #ff8b79;
+  --well-hi: #ffa395;
+  --hover: rgb(20 20 22 / 0.12);
+  --solid: var(--ink);
+  --solid-hi: var(--ink-2);
+  --on-solid: #ffffff;
+  --pick: var(--ink);
+  --on-pick: #ffffff;
+  --mark: var(--ink);
+  --logo-shell: var(--ink);
+  --logo-ball: #ffffff;
+  --danger: var(--ink);
+  --online: var(--ink);
+  --focus: var(--ink);
+}
+
+.on-page,
+.on-night,
+.on-card,
+.on-feature,
+.on-red {
+  background-color: var(--bg);
+  color: var(--text);
+  --avatar-ring: var(--bg);
 }
 
 *,
@@ -100,8 +230,8 @@
 html {
   height: 100%;
   overflow-x: clip;
+  background: var(--bg);
   -webkit-text-size-adjust: 100%;
-  scrollbar-color: var(--brass-lo) var(--felt-ink);
 }
 
 body {
@@ -110,17 +240,27 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background-color: var(--cloth-deep);
-  /* The lamp over the table: one light source, top center. */
-  background-image: radial-gradient(120% 70% at 50% -20%, rgb(42 95 163 / 0.35), transparent 62%);
-  background-attachment: fixed;
+  background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--fs-1);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
+  --avatar-ring: var(--bg);
+}
+
+/* Signed in: the nav is a rail on the left, or a tab bar at the bottom of a phone. */
+body:has([data-rail]:not([style*="none"])) {
+  padding-left: var(--rail);
+}
+
+@media (max-width: 860px) {
+  body:has([data-rail]:not([style*="none"])) {
+    padding-left: 0;
+    padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom));
+  }
 }
 
 h1,
@@ -145,9 +285,9 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.005em;
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
@@ -156,13 +296,10 @@ p {
 }
 
 a {
-  color: var(--chalk);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-}
-
-a:hover {
-  color: var(--ivory);
+  color: inherit;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--mark);
+  text-underline-offset: 4px;
 }
 
 button,
@@ -183,8 +320,8 @@ svg {
 }
 
 ::selection {
-  background: var(--brass);
-  color: var(--text-on-brass);
+  background: var(--red);
+  color: var(--ink);
 }
 
 :focus {
@@ -192,7 +329,7 @@ svg {
 }
 
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -200,46 +337,20 @@ svg {
   display: none !important;
 }
 
-/* Custom scrollbars everywhere */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--brass-lo) transparent;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--brass-lo);
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background-clip: padding-box;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--brass);
-}
-
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-/* Autofill: keep the slate look instead of the browser's yellow/blue */
+/* Autofill: keep the field color instead of the browser's yellow or blue. */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus,
 textarea:-webkit-autofill {
-  -webkit-text-fill-color: var(--ivory);
-  caret-color: var(--brass);
-  -webkit-box-shadow: 0 0 0 1000px var(--slate) inset;
-  box-shadow: 0 0 0 1000px var(--slate) inset;
-  transition: background-color 99999s ease-out 0s;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  /* Holds back the browser's autofill color, so the field keeps its own fill and focus ring. */
+  transition: background-color 99999s ease-out 99999s;
 }
 
 .sr-only {

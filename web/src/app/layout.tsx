@@ -1,21 +1,19 @@
 import type { Metadata, Viewport } from "next";
-import { Big_Shoulders, Instrument_Sans } from "next/font/google";
+import { Dela_Gothic_One, Onest } from "next/font/google";
 import { Providers } from "./_components/Providers";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-// Big Shoulders with the optical-size axis: at display sizes it renders as Big Shoulders Display.
-const bigShoulders = Big_Shoulders({
-  variable: "--font-big-shoulders",
+// Wide and heavy, one weight only: headings, names and scores.
+const display = Dela_Gothic_One({
+  variable: "--font-dela",
+  weight: "400",
   subsets: ["latin"],
-  axes: ["opsz"],
   display: "swap",
-  // next/font has no metric overrides for this family yet; use a named fallback instead.
-  adjustFontFallback: false,
-  fallback: ["Arial Narrow", "Roboto Condensed", "sans-serif"],
 });
 
-const instrumentSans = Instrument_Sans({
-  variable: "--font-instrument",
+const ui = Onest({
+  variable: "--font-onest",
   subsets: ["latin"],
   display: "swap",
 });
@@ -33,13 +31,19 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0F2D57",
-  colorScheme: "dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f1f1f2" },
+    { media: "(prefers-color-scheme: dark)", color: "#111113" },
+  ],
+  colorScheme: "light dark",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${bigShoulders.variable} ${instrumentSans.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${display.variable} ${ui.variable}`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         <Providers>{children}</Providers>
       </body>

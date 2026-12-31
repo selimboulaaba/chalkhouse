@@ -1,5 +1,7 @@
 // Typed wrapper around the Rust pool-core engine compiled to WASM.
 
+import type { Knock } from "@/lib/types";
+import type { Rewards, SabotageId } from "@/lib/economy";
 import init, { PoolGame } from "../wasm/pool_core";
 
 export type V2 = { x: number; z: number };
@@ -18,7 +20,39 @@ export type GameState = {
   kitchen_only: boolean;
   winner: number | null;
   shot_number: number;
+  /** Sabotage items are allowed in this rack. */
+  sabotage: boolean;
+  hazards: Hazard[];
+  curses: Curse[];
+  items: [SeatItems, SeatItems];
+  /** Seat whose attack landed since the last shot. */
+  attacked: number | null;
+  potted: [number, number];
 };
+
+/** Something on the cloth; affects every ball until `shots_left` runs out. */
+export type Hazard = { kind: SabotageId; pos: V2; r: number; swirl: number; shots_left: number; by: number };
+/** Spoils `seat`'s next shot. */
+export type Curse = { kind: SabotageId; seat: number; pos: V2; angle_error: number };
+export type SeatItems = {
+  attacks: number;
+  last_attack: number | null;
+  used: Partial<Record<SabotageId, number>>;
+  shield: boolean;
+  paid_off: number;
+};
+
+export const MAX_ATTACKS_PER_RACK = 4;
+
+/** `seat` has this curse on until its next shot. */
+export function isCursed(game: GameState | null, seat: number, kind: SabotageId): boolean {
+  return !!game?.curses.some((c) => c.seat === seat && c.kind === kind);
+}
+
+export type ItemUse = { item: SabotageId; seat: number; x: number; z: number; seed: number };
+export type ItemOutcome = { item: SabotageId; seat: number; pos: V2; blocked: boolean; respotted: number[] };
+/** `frames` is empty (duration 0) for everything except table shocks. */
+export type ItemResult = { outcome: ItemOutcome; events: SimEvent[]; duration: number; frames: Float32Array };
 
 export type Shot = { angle: number; power: number; spin_x: number; spin_y: number };
 
@@ -30,6 +64,8 @@ export type ShotOutcome = {
   continues: boolean;
   groups_assigned: boolean;
   winner: number | null;
+  /** Seat whose sabotage came before this missed or fouled shot. */
+  sabotaged_by: number | null;
   message: string;
 };
 
@@ -82,8 +118,31 @@ export class PoolEngine {
     return new PoolEngine();
   }
 
-  reset(): void {
-    this.g.reset();
+  /** Fresh rack, with or without sabotage. */
+  reset(sabotage = false): void {
+    this.g.resetRack(sabotage);
+  }
+
+  /** Throws with a readable message when the use is not allowed; the game is then unchanged. */
+  useItem(use: ItemUse): ItemResult {
+    const raw = JSON.parse(this.g.useItem(JSON.stringify(use))) as Omit<ItemResult, "frames">;
+    return { ...raw, frames: this.g.frames() };
+  }
+
+  /** Why `seat` can't use `item` right now, or null if it can (ignores inventory). */
+  itemProblem(seat: number, item: SabotageId): string | null {
+    return this.g.itemProblem(seat, item) ?? null;
+  }
+
+  /** What the bot wants to pull on the current shooter, or null. */
+  botItem(level: BotLevel, seed: number): ItemUse | null {
+    const json = this.g.botItem(level, seed >>> 0);
+    return json ? (JSON.parse(json) as ItemUse) : null;
+  }
+
+  /** What `seat` earns for the finished rack, scaled by `percent`. */
+  rewards(seat: number, percent: number): Rewards {
+    return JSON.parse(this.g.rewardsJson(seat, percent)) as Rewards;
   }
 
   state(): GameState {
@@ -103,8 +162,9 @@ export class PoolEngine {
     this.g.placeCue(p.x, p.z);
   }
 
-  applyShot(s: Shot): ShotResult {
-    const raw = JSON.parse(this.g.applyShot(s.angle, s.power, s.spin_x, s.spin_y)) as Omit<ShotResult, "frames">;
+  /** `knocks`: things thrown at the rolling balls, in order of `step`. */
+  applyShot(s: Shot, knocks: Knock[] = []): ShotResult {
+    const raw = JSON.parse(this.g.applyShot(s.angle, s.power, s.spin_x, s.spin_y, JSON.stringify(knocks))) as Omit<ShotResult, "frames">;
     return { ...raw, frames: this.g.frames() };
   }
 
@@ -121,8 +181,3 @@ export class PoolEngine {
   }
 }
 
-export function groupOf(ball: number): Group | null {
-  if (ball >= 1 && ball <= 7) return "solids";
-  if (ball >= 9 && ball <= 15) return "stripes";
-  return null;
-}

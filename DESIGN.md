@@ -1,0 +1,50 @@
+# Chalkhouse design system
+
+**The ball set is the design system.** Everything is a flat field of color, a circle or a capsule. Main
+buttons are *solids*, second choices are a soft flat tint of the text color, with no outline or caps. No gradients on surfaces, no wood, no glass, no glow.
+
+Tokens live in `web/src/app/globals.css`, components in `web/src/ui`.
+
+## Color: Eight Ball
+
+Black, white and one red. The balls, hats and items keep their own colors; the interface doesn't add any.
+
+| Token | Hex | Use |
+|---|---|---|
+| `--ink` | `#141416` | Black: HUD plates, text on red |
+| `--ink-2` | `#29292E` | A raised step on black |
+| `--paper` | `#F5F5F6` | White on black |
+| `--red` | `#FF5A43` | The accent: whoever's turn it is, badges, the red panels. Text on it is always `--ink` |
+| `--foul` | `#C42A16` | Fouls and destructive actions, with white text |
+| `--win` | `#7FE0B0` | Success and "Won" |
+
+**Light and dark.** `<html data-theme>` is always `light` or `dark`. The setting (`theme`: system, light, dark) is in
+`lib/settings.ts`; `lib/theme.ts` applies it, before the first paint. In `globals.css` only the `--t-*` values differ between themes.
+The game is dark in both: its root has `on-night`.
+
+**Surfaces.** Put `on-page`, `on-card`, `on-feature` or `on-red` on a container (or `<Panel tone>`), and it redefines
+`--text`, `--text-2`, `--text-3`, `--line`, `--well`, `--solid`, `--pick`, `--danger`, `--online` and `--focus`.
+`on-feature` is black on a light page and white on a dark one. `--solid` is the main action, `--pick` the chosen option.
+Components use only those, so they work on any surface in both themes. Every text pair is at least 4.5:1; keep it that way.
+
+## Type
+
+- **Dela Gothic One** (`--font-display`): headings, names, big numbers. One weight, 400. Never bold it.
+- **Onest** (`--font-ui`): everything else.
+
+## Shape and motion
+
+- Panels 28px, fields 16px, everything you press is a capsule or a circle. Only floating things cast a shadow.
+- Motion answers the player: buttons deepen on hover, balls roll. `prefers-reduced-motion` is respected.
+- The landing hero (`HeroTable.tsx`) is a playable table. Mark an element `data-cushion` and balls bounce off it.
+
+## Layout
+
+- Signed in: ball nav in a left rail (`data-rail`); at 860px and below, a bottom tab bar.
+- Signed out: a plain top bar. `data-ground="red"` on `<main>` recolors the header.
+  Next keeps pages you left in the document, hidden: any `:has()` that looks at the page must skip `display: none`.
+- HUD: capsules along the edges, center clear. The active player's plate turns red.
+
+## Avoid
+
+Small labels above headings, colored strips on card edges, gradient text, emoji as icons, native form controls.

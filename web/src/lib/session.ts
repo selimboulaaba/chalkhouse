@@ -15,6 +15,29 @@ interface SessionState {
   logout: () => Promise<void>;
 }
 
+const ACCOUNT_KEY = 'ch-has-account';
+
+/** Remembers that this browser is signed in, for when the server can't be asked. */
+function rememberAccount(yes: boolean) {
+  try {
+    if (yes) window.localStorage.setItem(ACCOUNT_KEY, '1');
+    else window.localStorage.removeItem(ACCOUNT_KEY);
+  } catch {
+    // Storage blocked: an unreachable server then looks like being signed out.
+  }
+}
+
+/** The server is unreachable, but the player was signed in: they are not a guest. */
+export function accountUnreachable(): boolean {
+  const s = useSession.getState();
+  if (s.user || !s.offline) return false;
+  try {
+    return window.localStorage.getItem(ACCOUNT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 let inflight: Promise<User | null> | null = null;
 
 export const useSession = create<SessionState>((set) => ({
@@ -26,11 +49,13 @@ export const useSession = create<SessionState>((set) => ({
     inflight = api.me
       .get()
       .then((user) => {
+        rememberAccount(!!user);
         set({ user, loading: false, offline: false });
         return user;
       })
       .catch((err: unknown) => {
         const offline = err instanceof ApiError && (err.isNetwork || err.status >= 500);
+        if (!offline) rememberAccount(false);
         set({ user: null, loading: false, offline });
         return null;
       })
@@ -39,14 +64,18 @@ export const useSession = create<SessionState>((set) => ({
       });
     return inflight;
   },
-  setUser: (user) => set({ user, loading: false, offline: false }),
+  setUser: (user) => {
+    rememberAccount(!!user);
+    set({ user, loading: false, offline: false });
+  },
   logout: async () => {
     try {
       await api.auth.logout();
     } catch {
       // The cookie may already be gone; the local state still resets.
     }
-    set({ user: null, loading: false });
+    rememberAccount(false);
+    set({ user: null, loading: false, offline: false });
   },
 }));
 

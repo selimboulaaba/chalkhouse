@@ -1,13 +1,26 @@
 // Cross-module messaging (game-architecture: modules never call each other directly).
 
+import type { ItemOutcome, ItemUse } from "./pool";
+
+/** Where and when an impact is heard: seconds from now, -1..1 left to right, and loudness by distance. */
+export type SoundSpot = { delay: number; pan: number; gain: number };
+
 export type GameEvents = {
   "shot:strike": { power: number };
-  "ball:hit": { speed: number };
-  "ball:cushion": { speed: number };
-  "ball:pocket": { ball: number; pocket: number };
+  "ball:hit": SoundSpot & { speed: number };
+  "ball:cushion": SoundSpot & { speed: number };
+  "ball:pocket": SoundSpot & { ball: number; pocket: number };
+  /** Every playback frame: summed speed of the rolling balls (m/s). */
+  "balls:roll": { speed: number };
   "shot:settled": { message: string };
   "turn:changed": { seat: number };
   "game:over": { winnerSeat: number };
+  /** Something thrown sent a rolling ball another way. `mine`: this player threw it. */
+  "ball:knocked": { ball: number; prop: string; mine: boolean };
+  /** An item left someone's hand or mouth (or was triggered), after the wind-up. `mine`: this player did it. */
+  "item:used": { use: ItemUse; outcome: ItemOutcome; mine: boolean };
+  /** It landed or took effect, ITEM.flightTime after item:used for thrown ones. */
+  "item:impact": { use: ItemUse; outcome: ItemOutcome; mine: boolean };
 };
 
 type Handler<T> = (payload: T) => void;
