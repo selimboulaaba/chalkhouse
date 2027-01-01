@@ -17,7 +17,7 @@ import { bus } from "./events";
 import { advanceGesture, ITEM_GESTURE, startGesture } from "./gestures";
 import { updateHands } from "./hands";
 import { handPoint, standPoint, wrapAngle, yawFacing } from "./geometry";
-import { describeUse, sentence, stockProblem } from "./items";
+import { describeUse, limitProblem, sentence, stockProblem } from "./items";
 import { isCursed, PoolEngine, type BotLevel, type GameState, type ItemOutcome, type ItemUse, type Shot, type ShotOutcome, type SimEvent } from "./pool";
 import { keep } from "./keep";
 import { resetRuntime, rt, type Projectile } from "./runtime";
@@ -48,6 +48,8 @@ type KnockedMsg = Settled & { seq: number; seat: number; prop: string; knocks: K
 type Sim = { frames: Float32Array; events: SimEvent[]; duration: number };
 /** The shot now playing: everything needed to run it again when something hits a ball. */
 type LiveShot = { shot: Shot; before: GameState; knocks: Knock[]; sim: Sim; outcome: ShotOutcome; seq: number | null };
+/** An item on its way to (x, z) on the cloth. */
+type QueuedItem = { item: SabotageId; x: number; z: number };
 /** One thing that plays out on the table. Resolves when it's over. */
 type Step = () => void | Promise<void>;
 
@@ -65,11 +67,6 @@ const BOT_SHOWS = 1;
 const kindOf = (propId: string | null) => (propId ? (roomProps.get(propId)?.kind ?? null) : null);
 
 const sleep = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
-
-const onFoot = (): boolean => {
-  const c = useGame.getState().control;
-  return c === "walk" || c === "over" || (c === "shooting" && rt.cue.owner === "other");
-};
 
 class Director {
   private engine: PoolEngine | null = null;
@@ -98,7 +95,9 @@ class Director {
   private shotSent = false;
   /** Tells a late reply timer apart from the shot now waiting. */
   private shotId = 0;
-  private itemSent: { item: SabotageId; landed: boolean } | null = null;
+  private itemSent: (QueuedItem & { landed: boolean }) | null = null;
+  /** Used while the balls were rolling: goes off once the table is still. */
+  private queued: QueuedItem | null = null;
 
   get currentMatchId(): string | null {
     return this.matchId;
@@ -148,6 +147,8 @@ class Director {
         rt.other.targetYaw = m.yaw;
         rt.other.anim = m.anim;
         rt.other.wants = m.item && handModel(m.item) ? m.item : null;
+        // They stood up from the shot, maybe to throw something: the cue goes with them.
+        if (m.anim !== "aim" && rt.cue.owner === "other" && useGame.getState().control !== "shooting") rt.cue.visible = false;
       }),
       net.on("aim", (m) => {
         const s = useGame.getState();
@@ -252,6 +253,7 @@ class Director {
     this.live = null;
     this.shotSent = false;
     this.itemSent = null;
+    this.queue(null);
     rt.playback = null;
     rt.projectiles.length = 0;
     rt.throwAim.active = false;
@@ -289,9 +291,11 @@ class Director {
     advanceGesture(rt.me, delta);
     advanceGesture(rt.other, delta);
     updateEmotes(delta);
+    this.fireQueued();
     const { selectedItem } = useGame.getState();
     // Sent, but the server hasn't answered yet: it stays in your hand until you throw it.
-    const item = selectedItem ?? (this.itemSent && !this.itemSent.landed && itemById(this.itemSent.item).use === "throw" ? this.itemSent.item : null);
+    const waiting = this.itemSent && !this.itemSent.landed ? this.itemSent.item : rt.held ? undefined : this.queued?.item;
+    const item = selectedItem ?? (waiting && itemById(waiting).use === "throw" ? waiting : null);
     rt.me.wants = item && item !== "spit" ? item : null;
     const { heldId, otherHeldId } = useRoom.getState();
     updateHands(rt.me, kindOf(heldId));
@@ -372,6 +376,7 @@ class Director {
     if (s.itemPhase === "shock") return showBanner("Wait for the balls to stop", "info");
     if (!isMyTurn()) return showBanner("It's your opponent's shot. Wait for your turn.", "info");
     if (!s.canStepUp) return showBanner("Walk up to the table first", "info");
+    if (rt.me.gesture?.item || (this.itemSent && !this.itemSent.landed)) return roomToast("Finish your throw first.");
     useGame.setState({ selectedItem: null });
     if (s.game.ball_in_hand) this.takeCueBall(s.game);
     else this.enterAim();
@@ -534,8 +539,11 @@ class Director {
 
   private onError(msg: string): void {
     if (this.itemSent) {
+      const { landed, ...use } = this.itemSent;
       this.itemSent = null;
-      roomToast(sentence(msg));
+      // The other player was quicker: it goes off after what they did.
+      if (!landed && this.unsettled) this.queue(use);
+      else roomToast(sentence(msg));
       return;
     }
     showBanner(sentence(msg), "foul");
@@ -552,24 +560,43 @@ class Director {
     const s = useGame.getState();
     if (!this.engine || !s.game) return "the game hasn't started";
     if (s.mode === "practice") return "no sabotage in practice";
-    if (s.control === "aim" || s.control === "placing") return "step back from the table first";
-    if (this.itemSent) return "one at a time";
+    if (this.itemSent || this.queued) return "one at a time";
     // The engine may already be ahead of what's on screen, so don't ask it mid-shot.
-    if (this.busy || s.control === "shooting") return s.itemPhase === "flight" ? "wait for it to land" : "wait for the balls to stop";
+    if (this.unsettled) return stockProblem(item) ?? limitProblem(s.game, s.mySeat, item);
     return stockProblem(item) ?? this.engine.itemProblem(s.mySeat, item);
   }
 
-  /** Hotbar key or click: uses an instant item, or readies a throwable (again: puts it away). */
+  /** Something is rolling or in the air, or a shot is on its way to the server. */
+  private get unsettled(): boolean {
+    return this.busy || useGame.getState().control === "shooting";
+  }
+
+  private queue(use: QueuedItem | null): void {
+    this.queued = use;
+    useGame.setState({ itemQueued: use !== null });
+  }
+
+  /** Per frame: uses what was waiting for the table to be still. */
+  private fireQueued(): void {
+    const use = this.queued;
+    if (!use || this.unsettled || this.itemSent) return;
+    this.queue(null);
+    if (useGame.getState().game?.phase === "over") return;
+    this.standUp();
+    this.useItem(use.item, use.x, use.z);
+  }
+
+  /**
+   * Hotbar key or click: uses an instant item, or readies a throwable (again: puts it away).
+   * Works at any time; at the table you stand up from the shot first.
+   */
   pickItem(item: SabotageId): void {
-    if (!onFoot() && useGame.getState().control === "shooting") return;
     if (useGame.getState().selectedItem === item) return useGame.setState({ selectedItem: null });
-    if (itemById(item).use === "instant") {
-      this.useItem(item);
-      return;
-    }
     const problem = this.itemProblem(item);
     if (problem) return roomToast(sentence(problem));
-    useGame.setState({ selectedItem: item });
+    this.standUp();
+    if (itemById(item).use === "instant") this.useItem(item);
+    else useGame.setState({ selectedItem: item });
   }
 
   /** Throws the selected item at rt.throwAim. */
@@ -582,12 +609,17 @@ class Director {
 
   /**
    * Uses a sabotage or defense item at (x, z) on the cloth (ignored by untargeted items).
+   * While the balls roll it waits for them to stop.
    * `landed`: it already hit the table physically (the room TV), so skip the flight.
    * Returns why it can't be used (already shown as a toast), or null when it went out.
    */
   useItem(item: SabotageId, x = 0, z = 0, landed = false): string | null {
     const s = useGame.getState();
-    const problem = this.itemProblem(item) ?? this.sendOrPlay({ item, seat: s.mySeat, x, z, seed: 0 }, landed);
+    let problem = this.itemProblem(item);
+    if (!problem && this.unsettled) {
+      if (landed) problem = "wait for the balls to stop";
+      else this.queue({ item, x, z });
+    } else problem ??= this.sendOrPlay({ item, seat: s.mySeat, x, z, seed: 0 }, landed);
     if (problem) {
       roomToast(sentence(problem));
       return problem;
@@ -598,7 +630,7 @@ class Director {
 
   private sendOrPlay(use: ItemUse, landed: boolean): string | null {
     if (!this.net) return this.playSolo(use, landed);
-    const sent = { item: use.item, landed };
+    const sent = { item: use.item, x: use.x, z: use.z, landed };
     this.itemSent = sent;
     this.net.send({ t: "use_item", item: use.item, x: use.x, z: use.z });
     this.expectReply(() => {
@@ -804,11 +836,9 @@ class Director {
     }
   }
 
-  /** May this player throw things at the balls rolling now? Mirrors `Game::can_knock`. */
+  /** May players throw things at the balls rolling now? Mirrors `Game::can_knock`. */
   private canKnock(live: LiveShot): boolean {
-    const { mode, mySeat } = useGame.getState();
-    if (mode === "practice") return true;
-    return live.before.sabotage && live.before.phase === "play" && live.before.turn !== mySeat;
+    return useGame.getState().mode === "practice" || (live.before.sabotage && live.before.phase !== "over");
   }
 
   /**
@@ -1004,7 +1034,7 @@ class Director {
       rt.other.anim = "aim";
       if (!(await this.botWait(pace.aimTime / steps, token, plan))) return false;
     }
-    useGame.setState({ opponentThinking: false, control: "shooting", selectedItem: null });
+    useGame.setState({ opponentThinking: false, control: "shooting" });
     this.enqueue(async () => {
       const outcome = await this.playShot(engine, move.shot);
       if (!outcome) return;
@@ -1095,7 +1125,7 @@ class Director {
     const before = engine.state();
     rt.cue.owner = m.shooter === useGame.getState().mySeat ? "me" : "other";
     rt.placing.active = false;
-    useGame.setState({ game: before, control: "shooting", selectedItem: null, power: 0 });
+    useGame.setState({ game: before, control: "shooting", power: 0 });
     const outcome = await this.playShot(engine, m.shot, m.seq);
     if (!outcome) return;
     const r = this.results.get(m.seq) ?? { state: engine.state(), outcome };

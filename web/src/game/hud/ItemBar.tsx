@@ -8,19 +8,8 @@ import { cx, ItemIcon, Kbd, Tooltip } from "@/ui";
 import { director } from "../core/director";
 import { sentence, slotItem } from "../core/items";
 import { MAX_ATTACKS_PER_RACK, type GameState } from "../core/pool";
-import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import styles from "./itembar.module.css";
-
-/** One line on why attacks are off right now, or null. */
-function attackNote(game: GameState, mySeat: number): string | null {
-  const me = game.items[mySeat];
-  if (game.phase === "break") return "Opens after the break";
-  if (me.attacks >= MAX_ATTACKS_PER_RACK) return "None left this rack";
-  if (game.turn === mySeat) return "Only on their turn";
-  if (me.last_attack === game.shot_number) return "One per shot";
-  return null;
-}
 
 function Slot({ item, code, game, mySeat }: { item: SabotageId | null; code: string | null; game: GameState; mySeat: number }) {
   const label = useKeyLabel();
@@ -74,18 +63,18 @@ export function ItemBar() {
   const mode = useGame((s) => s.mode);
   const mySeat = useGame((s) => s.mySeat);
   const control = useGame((s) => s.control);
+  const queued = useGame((s) => s.itemQueued);
   useGame((s) => s.itemPhase); // slots depend on it through director.itemProblem
   const loadout = useProfile((s) => s.profile?.loadout);
   const keys = useSettings((s) => s.keys);
   const keyLabel = useKeyLabel();
 
   if (!game?.sabotage || mode === "practice" || game.phase === "over") return null;
-  const watching = control === "shooting" && rt.cue.owner === "other";
-  if (control !== "walk" && !watching) return null;
+  if (control === "loading" || control === "lobby" || control === "over") return null;
 
   const me = game.items[mySeat];
   const left = Math.max(0, MAX_ATTACKS_PER_RACK - me.attacks);
-  const note = attackNote(game, mySeat);
+  const note = queued ? "Goes off when the balls stop" : left === 0 ? "No attacks left this rack" : null;
   const tvLeft = !me.used.tv;
   const label = tvLeft ? "The old TV: on its stand, once per rack" : "The old TV: thrown";
   return (
@@ -96,7 +85,7 @@ export function ItemBar() {
           {me.shield && <span className={styles.shield}>Bouncer on duty</span>}
         </div>
       )}
-      <div className={styles.bar} role="toolbar" aria-label="Sabotage items" data-off={note ? "" : undefined}>
+      <div className={styles.bar} role="toolbar" aria-label="Sabotage items" data-off={left === 0 ? "" : undefined}>
         {Array.from({ length: LOADOUT_SLOTS + 1 }, (_, i) => {
           const action = ITEM_ACTIONS[i];
           return <Slot key={action} item={slotItem(i, loadout)} code={keys[action][0] ?? keys[action][1]} game={game} mySeat={mySeat} />;

@@ -279,13 +279,12 @@ impl Room {
         Ok(game)
     }
 
-    /// Gate for `use_item`. Whose turn it has to be depends on the item. Returns the
-    /// user's seat and the game.
+    /// Gate for `use_item`, on either player's turn. Returns the user's seat and the game.
     pub fn check_item(&self, seat: Option<u8>, item: Item, now: Instant) -> Result<(u8, &Game), RoomError> {
         let seat = seat.ok_or(RoomError::NotSeated)?;
         let game = self.live_game()?;
-        // First, so a throw that lost the race against the opponent's shot hears about
-        // the rolling balls and not about a turn that isn't visible yet.
+        // First, so a throw that lost the race against a shot hears about the rolling balls
+        // and not about a result that isn't visible yet.
         self.check_still(now)?;
         game.check_item(seat, item)?;
         Ok((seat, game))
@@ -524,25 +523,27 @@ mod tests {
     }
 
     #[test]
-    fn check_item_should_accept_the_waiting_seat() {
-        assert_eq!(open_room().check_item(Some(1), Item::Tv, Instant::now()).map(|(s, _)| s), Ok(1));
+    fn check_item_should_accept_both_seats_before_and_after_the_break() {
+        for r in [playing_room(0), open_room()] {
+            for seat in [0, 1] {
+                assert_eq!(r.check_item(Some(seat), Item::Tv, Instant::now()).map(|(s, _)| s), Ok(seat));
+            }
+        }
     }
 
     #[test]
-    fn check_item_should_reject_own_turn_break_and_spectators() {
+    fn check_item_should_reject_spectators_and_clean_games() {
         let now = Instant::now();
-        let err = |r: Room, seat| r.check_item(seat, Item::Tv, now).err();
-        assert_eq!(err(open_room(), Some(0)), Some(RoomError::Rule(RuleError::OwnTurn)));
-        assert_eq!(err(playing_room(0), Some(1)), Some(RoomError::Rule(RuleError::BeforeBreak)));
-        assert_eq!(err(open_room(), None), Some(RoomError::NotSeated));
+        let mut clean = open_room();
+        clean.game.as_mut().unwrap().sabotage = false;
+        assert_eq!(clean.check_item(Some(1), Item::Tv, now).err(), Some(RoomError::Rule(RuleError::SabotageOff)));
+        assert_eq!(open_room().check_item(None, Item::Tv, now).err(), Some(RoomError::NotSeated));
     }
 
     #[test]
-    fn check_item_should_blame_the_rolling_balls_before_the_turn() {
-        // Seat 0 just missed: the turn is already seat 1's, but nobody has seen it yet.
+    fn check_item_should_reject_while_balls_are_rolling() {
         let mut r = open_room();
         let now = Instant::now();
-        r.game.as_mut().unwrap().turn = 1;
         r.busy_until = Some(now + Duration::from_secs(2));
         assert_eq!(r.check_item(Some(1), Item::Tv, now).err(), Some(RoomError::ShotInProgress));
     }
@@ -562,10 +563,10 @@ mod tests {
     }
 
     #[test]
-    fn with_knock_should_take_the_opponents_throw_at_rolling_balls_only() {
+    fn with_knock_should_take_either_players_throw_at_rolling_balls_only() {
         let (r, now) = rolling_room();
         assert_eq!(r.with_knock(1, 5, knock(1100), now).map(|s| s.knocks.len()), Some(1));
-        assert!(r.with_knock(0, 5, knock(1100), now).is_none(), "own shot");
+        assert_eq!(r.with_knock(0, 5, knock(1100), now).map(|s| s.knocks.len()), Some(1), "own shot");
         assert!(r.with_knock(1, 4, knock(1100), now).is_none(), "older shot");
         assert!(r.with_knock(1, 5, knock(1100), now + Duration::from_secs(5)).is_none(), "balls at rest");
     }

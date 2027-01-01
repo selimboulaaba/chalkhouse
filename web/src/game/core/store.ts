@@ -41,6 +41,8 @@ type GameStore = {
   selectedItem: SabotageId | null;
   /** An item is in the air ("flight") or knocking the balls around ("shock"). */
   itemPhase: "flight" | "shock" | null;
+  /** An item was used while the balls rolled and goes off when they stop. */
+  itemQueued: boolean;
   /** What the finished rack paid, once known. */
   reward: RewardGrant | null;
   /** "none": the rack paid nothing (daily cap, offline). */
@@ -75,6 +77,7 @@ const initial: GameStore = {
   stats: emptyStats(),
   selectedItem: null,
   itemPhase: null,
+  itemQueued: false,
   reward: null,
   rewardStatus: "idle",
 };

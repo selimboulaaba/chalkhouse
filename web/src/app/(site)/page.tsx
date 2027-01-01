@@ -36,7 +36,7 @@ const CONTROLS: Array<{ keys: string[]; text: string }> = [
   { keys: ["W", "A", "S", "D"], text: "Walk around the table. Hold Shift to jog." },
   { keys: ["E"], text: "Step up to the cue ball when it's your turn." },
   { keys: ["Hold", "Pull", "Release"], text: "Pull back to set power, let go to shoot." },
-  { keys: ["1 to 5"], text: "Pick a sabotage item on their turn. Click to throw it." },
+  { keys: ["1 to 5"], text: "Pick a sabotage item at any time. Click to throw it." },
   { keys: ["F"], text: "Pick up the TV. Yes, to throw it." },
 ];
 
@@ -120,7 +120,7 @@ export default function LandingPage() {
         <section className={`on-red ${styles.sabotage}`} aria-labelledby="sabotage-title">
           <div className={styles.sabotageHead}>
             <h2 id="sabotage-title" className={styles.bigTitle}>
-              Their turn is your turn to be annoying
+              Any turn is your turn to be annoying
             </h2>
             <div>
               <p className={styles.sectionText}>

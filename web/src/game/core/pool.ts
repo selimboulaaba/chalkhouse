@@ -26,8 +26,6 @@ export type GameState = {
   hazards: Hazard[];
   curses: Curse[];
   items: [SeatItems, SeatItems];
-  /** Seat whose attack landed since the last shot. */
-  attacked: number | null;
   potted: [number, number];
   rules: Rules;
   /** Only in snooker. */
@@ -49,10 +47,11 @@ export type Hazard = { kind: SabotageId; pos: V2; r: number; swirl: number; shot
 export type Curse = { kind: SabotageId; seat: number; pos: V2; angle_error: number };
 export type SeatItems = {
   attacks: number;
-  last_attack: number | null;
   used: Partial<Record<SabotageId, number>>;
   shield: boolean;
   paid_off: number;
+  /** An attack landed and the opponent hasn't shot since. */
+  pending: boolean;
 };
 
 export const MAX_ATTACKS_PER_RACK = 4;

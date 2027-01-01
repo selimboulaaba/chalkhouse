@@ -81,12 +81,12 @@ export const KEY_CONTEXT: Record<KeyAction, 'walk' | 'aim' | 'both'> = {
   drop: 'walk',
   chalk: 'walk',
   smoke: 'walk',
-  emote: 'walk',
-  item1: 'walk',
-  item2: 'walk',
-  item3: 'walk',
-  item4: 'walk',
-  item5: 'walk',
+  emote: 'both',
+  item1: 'both',
+  item2: 'both',
+  item3: 'both',
+  item4: 'both',
+  item5: 'both',
   talk: 'both',
 };
 

@@ -102,7 +102,7 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 |---|---|
 | W A S D | Walk (Shift to jog) |
 | Mouse | Look around (click the game to capture the mouse) |
-| 1 to 5 | Take out a sabotage item on your opponent's turn. Click to throw it. 1 is spit, 2 to 5 are your pockets |
+| 1 to 5 | Take out a sabotage item, at any time. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
 | V | Voice chat in online matches: turn it on, then mute and unmute, or hold to talk |
 | R | Use what you hold: chalk your cue (there's a chalk on the drink rail and one at the cue rack), or drink from a bottle |
@@ -169,15 +169,14 @@ The WPBSA rules give no pocket sizes (fitters use templates), so those follow a 
 
 ## Sabotage, chips and XP
 
-On your opponent's turn you can throw the TV on the table, spit on the cloth, cut the lights and worse. Attacks
-work after the break, one per shot and four per rack, and each item has its own limit per rack. The TV and spit are
-free. Everything else is bought in the shop (`/shop`) and carried in one of four pockets. A towel wipes a mess off the
+You can throw the TV on the table, spit on the cloth, cut the lights and worse, at any time and on either player's
+turn. What you use while the balls roll goes off when they stop, and using something at the table makes you stand up
+from the shot. You get four attacks per rack, and each item has its own limit per rack. The TV and spit are free. Everything else is bought in the shop (`/shop`) and carried in one of four pockets. A towel wipes a mess off the
 cloth and a bouncer stops the next attack. Turn **Sabotage** off on the home page for a clean game.
 
 Things in the room can be picked up and thrown too: bottles, darts (from the board, and they stick back in it), house
 cues, tapes, magazines, coasters and more. They bounce off the other player, and one that hits a **rolling** ball sends
-it another way. That works on your opponent's shot after the break, or any time in practice; in a clean game the balls
-stay on course. It costs nothing and earns nothing.
+it another way. That works on every shot, your own included; in a clean game the balls stay on course. It costs nothing and earns nothing.
 
 Chalk is for your cue: pick one up and press R. The tip turns bright blue and wears off over a few shots. Your
 opponent sees it, and it doesn't change how the cue ball behaves.

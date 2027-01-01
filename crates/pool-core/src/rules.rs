@@ -152,9 +152,6 @@ pub struct Game {
     pub curses: Vec<Curse>,
     #[serde(default)]
     pub items: [SeatItems; 2],
-    /// Seat whose attack landed since the last shot.
-    #[serde(default)]
-    pub attacked: Option<u8>,
     /// Balls potted legally, per seat.
     #[serde(default)]
     pub potted: [u8; 2],
@@ -222,9 +219,6 @@ pub enum RuleError {
     InvalidPlacement,
     NoBallInHand,
     SabotageOff,
-    BeforeBreak,
-    OwnTurn,
-    OneAttackPerShot,
     RackLimit,
     ItemSpent,
     MissedTable,
@@ -241,9 +235,6 @@ impl std::fmt::Display for RuleError {
             RuleError::InvalidPlacement => "the cue ball can't go there",
             RuleError::NoBallInHand => "you don't have ball in hand",
             RuleError::SabotageOff => "this is a clean game: no sabotage",
-            RuleError::BeforeBreak => "wait until after the break",
-            RuleError::OwnTurn => "it's your own shot, save it for theirs",
-            RuleError::OneAttackPerShot => "one sabotage per shot",
             RuleError::RackLimit => "you've used all your sabotage for this rack",
             RuleError::ItemSpent => "you can't use that again this rack",
             RuleError::MissedTable => "that missed the table",
@@ -288,7 +279,6 @@ impl Game {
             hazards: Vec::new(),
             curses: Vec::new(),
             items: Default::default(),
-            attacked: None,
             potted: [0; 2],
             rules,
             snooker: rules.is_snooker().then(Snooker::default),
@@ -361,9 +351,9 @@ impl Game {
     }
 
     /// Can `seat` throw things at the balls while this shot (this is the game before it) rolls?
-    /// The same people who may sabotage it: the opponent, after the break, in a sabotage game.
+    /// Both players, in a sabotage game.
     pub fn can_knock(&self, seat: u8) -> bool {
-        self.sabotage && self.phase == Phase::Play && seat < 2 && seat != self.turn
+        self.sabotage && self.phase != Phase::Over && seat < 2
     }
 
     /// [`Game::apply_shot`] with thrown objects hitting balls while they roll. `knocks` must be

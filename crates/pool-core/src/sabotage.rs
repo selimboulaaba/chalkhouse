@@ -2,6 +2,7 @@
 //! All limits live here, inside `Game`, so the server and solo play enforce the same
 //! rules. What a player *owns* is not known here: the caller checks inventory first.
 
+use crate::consts::CUE;
 use crate::physics::{run, Ball, SimResult};
 use crate::rules::{cue_home, Game, Phase, RuleError, Rules};
 use crate::snooker::is_colour;
@@ -144,13 +145,14 @@ pub struct Curse {
 pub struct SeatItems {
     /// Attacks made this rack.
     pub attacks: u8,
-    /// `shot_number` of the last attack: one attack per opponent shot.
-    pub last_attack: Option<u32>,
     pub used: BTreeMap<Item, u8>,
     /// A bouncer is on duty and stops the next attack.
     pub shield: bool,
     /// Attacks after which the opponent missed or fouled.
     pub paid_off: u8,
+    /// An attack landed and the opponent hasn't shot since.
+    #[serde(default)]
+    pub pending: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -277,7 +279,8 @@ impl Game {
         self.curses.iter().any(|c| c.seat == seat && c.kind == kind)
     }
 
-    /// Can `seat` use `item` right now? Ignores the target and the inventory.
+    /// Can `seat` use `item` right now? Whose turn it is doesn't matter. Ignores the target
+    /// and the inventory.
     pub fn check_item(&self, seat: u8, item: Item) -> Result<(), RuleError> {
         if !self.sabotage {
             return Err(RuleError::SabotageOff);
@@ -285,22 +288,14 @@ impl Game {
         if seat > 1 {
             return Err(RuleError::BadItemUse);
         }
-        match self.phase {
-            Phase::Over => return Err(RuleError::GameOver),
-            Phase::Break => return Err(RuleError::BeforeBreak),
-            Phase::Play => {}
+        if self.phase == Phase::Over {
+            return Err(RuleError::GameOver);
         }
         let mine = &self.items[usize::from(seat)];
         if mine.used.get(&item).copied().unwrap_or(0) >= item.per_rack() {
             return Err(RuleError::ItemSpent);
         }
         if item.is_attack() {
-            if self.turn == seat {
-                return Err(RuleError::OwnTurn);
-            }
-            if mine.last_attack == Some(self.shot_number) {
-                return Err(RuleError::OneAttackPerShot);
-            }
             if mine.attacks >= MAX_ATTACKS_PER_RACK {
                 return Err(RuleError::RackLimit);
             }
@@ -347,14 +342,11 @@ impl Game {
         let mut out = ItemOutcome { item: u.item, seat: u.seat, pos, blocked: false, respotted: Vec::new() };
         let mut sim = SimResult::default();
         if u.item.is_attack() {
-            // Blocked attacks still count as this shot's attack, so nobody can stack
-            // two to get past a bouncer.
-            self.items[seat].last_attack = Some(self.shot_number);
             if std::mem::take(&mut self.items[1 - seat].shield) {
                 out.blocked = true;
                 return Ok((sim, out));
             }
-            self.attacked = Some(u.seat);
+            self.items[seat].pending = true;
         }
 
         let mut rng = ItemRng::new(u.seed);
@@ -362,6 +354,11 @@ impl Game {
             ItemClass::Shock => {
                 sim = self.shock(u.item, pos, &mut rng, record_frames);
                 out.respotted = self.respot_missing(&sim);
+                // Before the break the cue ball has to stay where it may be placed.
+                if self.kitchen_only && !self.can_place_cue(self.balls[CUE].pos) {
+                    self.balls[CUE].on_table = false;
+                    self.balls[CUE] = Ball::at(self.free_spot(cue_home(self.rules)));
+                }
             }
             ItemClass::Hazard => {
                 if self.hazards.len() >= MAX_HAZARDS {
@@ -438,11 +435,13 @@ impl Game {
             h.shots_left = h.shots_left.saturating_sub(1);
         }
         self.hazards.retain(|h| h.shots_left > 0);
-        let by = self.attacked.take()?;
-        if continues || by == shooter {
+        // The shooter's own attacks stay open until the other player shoots.
+        let by = 1 - shooter;
+        let saboteur = &mut self.items[usize::from(by)];
+        if !std::mem::take(&mut saboteur.pending) || continues {
             return None;
         }
-        self.items[usize::from(by)].paid_off += 1;
+        saboteur.paid_off += 1;
         Some(by)
     }
 }

@@ -167,7 +167,7 @@ export function Rig() {
         return;
       }
       if (s.paused || e.repeat) return;
-      const slot = s.control === "aim" || s.control === "placing" ? -1 : ITEM_ACTIONS.findIndex((a) => isBound(keys, a, e.code));
+      const slot = ITEM_ACTIONS.findIndex((a) => isBound(keys, a, e.code));
       if (slot >= 0 && s.game?.sabotage) {
         e.preventDefault();
         const item = slotItem(slot, useProfile.getState().profile?.loadout);

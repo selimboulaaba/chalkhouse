@@ -2,6 +2,7 @@
 
 import { itemById, type SabotageId } from "@/lib/economy";
 import { useProfile } from "@/lib/profile";
+import { MAX_ATTACKS_PER_RACK, type GameState } from "./pool";
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -22,6 +23,14 @@ export function stockProblem(item: SabotageId): string | null {
   const p = useProfile.getState().profile;
   if (!p?.loadout.includes(item)) return "that isn't in your pockets";
   return (p.inventory[item] ?? 0) > 0 ? null : "you're out of those, buy more in the shop";
+}
+
+/** Why the limits per rack rule an item out, going by the game on screen, or null. */
+export function limitProblem(game: GameState, seat: number, item: SabotageId): string | null {
+  const me = game.items[seat];
+  const { per_rack, group } = itemById(item);
+  if ((me.used[item] ?? 0) >= per_rack) return "you can't use that again this rack";
+  return group === "attack" && me.attacks >= MAX_ATTACKS_PER_RACK ? "you've used all your sabotage for this rack" : null;
 }
 
 /** Past tense, after "You" or the opponent's name. */
@@ -59,7 +68,7 @@ const NOUN: Partial<Record<SabotageId, string>> = { tv: "TV", gum: "chewing gum"
 /** What it means for the player who is about to shoot. */
 const EFFECT_ON_ME: Partial<Record<SabotageId, string>> = {
   airhorn: "Your hands are shaking.",
-  flash: "No aim line this shot.",
+  flash: "No aim line for your next shot.",
   butter: "No spin, and the cue slips.",
 };
 

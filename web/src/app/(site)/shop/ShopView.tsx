@@ -96,7 +96,7 @@ export function ShopView() {
                   value: 'sabotage',
                   label: 'Sabotage',
                   content: (
-                    <Shelf note="For your opponent’s turn, any time after the break. One per shot, four per rack. Missing the table costs nothing.">
+                    <Shelf note="Use these at any time, on either turn. Four per rack. Missing the table costs nothing.">
                       <Items group="attack" profile={profile} />
                     </Shelf>
                   ),
@@ -105,7 +105,7 @@ export function ShopView() {
                   value: 'defense',
                   label: 'Defense',
                   content: (
-                    <Shelf note="Use these on either turn after the break. They don’t count toward your four attacks.">
+                    <Shelf note="Use these at any time, on either turn. They don’t count toward your four attacks.">
                       <Items group="defense" profile={profile} />
                     </Shelf>
                   ),

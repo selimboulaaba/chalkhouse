@@ -174,7 +174,7 @@ are not used anywhere. Text entry uses a fully restyled field.
 
 ## 9. Sabotage, chips and XP
 
-**Pitch.** On your opponent's turn you're not just watching: throw the TV on the table, spit on the cloth, kill the
+**Pitch.** You're never just watching: throw the TV on the table, spit on the cloth, kill the
 lights. Rules are in `crates/pool-core/src/sabotage.rs` (shared by server and browser), prices in
 `web/src/lib/catalog.json` (also compiled into the server), TS types in `web/src/lib/economy.ts`.
 
@@ -182,8 +182,9 @@ lights. Rules are in `crates/pool-core/src/sabotage.rs` (shared by server and br
 cloth 2-3 shots and affect both players (spit, gum, beer, soap, magnet). *Curses* spoil the victim's next shot (smoke,
 air horn, flash, blackout, butter). *Defense*: towel wipes a hazard, bouncer blocks the next attack.
 
-**Limits.** Only on the opponent's turn, only after the break, only while no ball is rolling; one attack per shot; four
-attacks per rack; per-item uses per rack. TV and spit are free for everyone. Everything else is a consumable: buy it, put
+**Limits.** Either player, at any time until the rack ends. The table has to be still, so the client holds an item used
+while balls roll and sends it when they stop. Curses wait for the opponent's next shot. Four attacks per rack; per-item
+uses per rack. TV and spit are free for everyone. Everything else is a consumable: buy it, put
 it in one of 4 loadout slots. A miss costs nothing. A match can be created as a clean game (`sabotage: false`).
 Practice has no sabotage. The bot fights back.
 

@@ -116,7 +116,7 @@ function Prompt() {
   if (control !== "walk" || !game) return <span />;
   const myTurn = mode === "practice" || game.turn === mySeat;
   if (!myTurn) {
-    return <div className={`${styles.prompt} ${styles.promptMuted}`}>{game.sabotage && game.phase === "play" ? "Their shot. Do your worst" : "Watch their shot, or walk around the table"}</div>;
+    return <div className={`${styles.prompt} ${styles.promptMuted}`}>{game.sabotage ? "Their shot. Do your worst" : "Watch their shot, or walk around the table"}</div>;
   }
   if (canStepUp) {
     return (

@@ -2,7 +2,7 @@ use crate::bot::{choose_item, BotLevel};
 use crate::consts::*;
 use crate::economy::{level_for_xp, rewards, xp_for_level};
 use crate::physics::{run, run_knocked, strike, Ball, Event, Knock, Shot, FRAME_STRIDE};
-use crate::rules::{Game, Phase, RuleError};
+use crate::rules::{Game, Phase, RuleError, Rules};
 use crate::sabotage::{Hazard, Item, ItemUse, MAX_ATTACKS_PER_RACK};
 use crate::table::Table;
 use crate::vec::V2;
@@ -10,7 +10,7 @@ use crate::vec::V2;
 const HEAD_SPOT_X: f64 = -0.635;
 const BALL_D: f64 = 0.057_15;
 
-/// Seat 1 is about to shoot after a real break, so seat 0 may sabotage.
+/// Seat 1 is about to shoot after a real break.
 fn after_break() -> Game {
     let mut g = Game::new_rack(true);
     g.apply_shot(&Shot { angle: 0.0, power: 0.9, spin_x: 0.0, spin_y: 0.0 }, false).unwrap();
@@ -119,7 +119,7 @@ fn state_survives_json_so_clients_replay_exactly() {
 #[test]
 fn saved_games_from_before_sabotage_still_load() {
     let mut v = serde_json::to_value(Game::new()).unwrap();
-    for k in ["sabotage", "hazards", "curses", "items", "attacked", "potted"] {
+    for k in ["sabotage", "hazards", "curses", "items", "potted"] {
         v.as_object_mut().unwrap().remove(k);
     }
     assert!(!serde_json::from_value::<Game>(v).unwrap().sabotage);
@@ -129,23 +129,47 @@ fn saved_games_from_before_sabotage_still_load() {
 fn attacks_are_limited() {
     let mut g = after_break();
     g.use_item(&at(Item::Spit, 0.0, 0.0), false).unwrap();
-    assert_eq!(g.use_item(&at(Item::Gum, 0.0, 0.0), false).err(), Some(RuleError::OneAttackPerShot));
-    g.shot_number += 1;
     g.use_item(&at(Item::Spit, 0.0, 0.0), false).unwrap();
-    g.shot_number += 1;
     assert_eq!(g.check_item(0, Item::Spit), Err(RuleError::ItemSpent));
     g.items[0].attacks = MAX_ATTACKS_PER_RACK;
     assert_eq!(g.check_item(0, Item::Gum), Err(RuleError::RackLimit));
 }
 
 #[test]
-fn attacks_need_the_right_moment() {
-    let g = Game::new_rack(true);
-    assert_eq!(g.check_item(1, Item::Spit), Err(RuleError::BeforeBreak));
-    let mut g = after_break();
-    assert_eq!(g.check_item(1, Item::Spit), Err(RuleError::OwnTurn));
-    g.sabotage = false;
+fn both_players_can_attack_at_any_time_until_the_rack_ends() {
+    for mut g in [Game::new_rack(true), after_break()] {
+        assert_eq!([0, 1].map(|seat| g.check_item(seat, Item::Spit)), [Ok(()), Ok(())]);
+        g.phase = Phase::Over;
+        assert_eq!(g.check_item(0, Item::Spit), Err(RuleError::GameOver));
+    }
+    let g = Game { sabotage: false, ..after_break() };
     assert_eq!(g.check_item(0, Item::Spit), Err(RuleError::SabotageOff));
+}
+
+#[test]
+fn an_attack_on_your_own_turn_waits_for_the_opponents_shot() {
+    let mut g = after_break();
+    let tap = Shot { angle: 3.0, power: 0.03, spin_x: 0.0, spin_y: 0.0 };
+    // Both attack before seat 1 misses: only seat 0's counts for that shot.
+    g.use_item(&ItemUse { seat: 1, ..at(Item::Butter, 0.0, 0.0) }, false).unwrap();
+    g.use_item(&at(Item::Airhorn, 0.0, 0.0), false).unwrap();
+    assert_eq!(g.apply_shot(&tap, false).unwrap().1.sabotaged_by, Some(0));
+    assert!(g.is_cursed(0, Item::Butter) && !g.is_cursed(1, Item::Airhorn));
+    assert_eq!((g.turn, g.apply_shot(&tap, false).unwrap().1.sabotaged_by), (0, Some(1)));
+    assert_eq!([g.items[0].paid_off, g.items[1].paid_off], [1, 1]);
+}
+
+#[test]
+fn a_shock_before_the_break_leaves_the_cue_ball_where_it_may_be_placed() {
+    for rules in [Rules::EightBall, Rules::NineBall, Rules::Snooker] {
+        for seed in 0..10 {
+            let mut g = Game::rack(rules, true);
+            let cue = g.balls[CUE].pos;
+            g.use_item(&ItemUse { seed, ..at(Item::Tv, cue.x - 0.1, cue.z) }, false).unwrap();
+            assert!(g.can_place_cue(g.balls[CUE].pos), "{rules:?} seed {seed}");
+            assert_eq!((g.phase, g.turn, g.ball_in_hand), (Phase::Break, 0, true));
+        }
+    }
 }
 
 #[test]
@@ -162,7 +186,7 @@ fn bouncer_stops_one_attack_and_it_still_counts() {
     g.use_item(&ItemUse { seat: 1, ..at(Item::Bouncer, 0.0, 0.0) }, false).unwrap();
     let (_, out) = g.use_item(&at(Item::Beer, 0.0, 0.0), false).unwrap();
     assert!(out.blocked && g.hazards.is_empty() && !g.items[1].shield);
-    assert_eq!((g.items[0].attacks, g.check_item(0, Item::Gum)), (1, Err(RuleError::OneAttackPerShot)));
+    assert_eq!((g.items[0].attacks, g.items[0].pending), (1, false));
 }
 
 #[test]
@@ -265,9 +289,10 @@ fn knocks_are_capped_and_junk_is_refused() {
 }
 
 #[test]
-fn only_the_waiting_player_can_knock_balls() {
-    let g = after_break();
-    assert!(g.can_knock(0) && !g.can_knock(1) && !g.can_knock(2));
-    assert!(!Game { sabotage: false, ..g.clone() }.can_knock(0));
-    assert!(!Game { phase: Phase::Break, ..g }.can_knock(0));
+fn both_players_can_knock_balls_in_a_sabotage_game() {
+    for g in [Game::new_rack(true), after_break()] {
+        assert!(g.can_knock(0) && g.can_knock(1) && !g.can_knock(2));
+        assert!(!Game { sabotage: false, ..g.clone() }.can_knock(0));
+        assert!(!Game { phase: Phase::Over, ..g }.can_knock(0));
+    }
 }

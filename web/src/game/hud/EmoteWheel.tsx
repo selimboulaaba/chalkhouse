@@ -7,6 +7,7 @@ import { director } from "../core/director";
 import { onFoot, WHEEL, type EmoteId } from "../core/emotes";
 import { closeWheel, openWheel, useWheel } from "../core/emoteWheel";
 import { rt } from "../core/runtime";
+import { useGame } from "../core/store";
 import { useRoom } from "../scene/room/store";
 import styles from "./emote.module.css";
 
@@ -55,8 +56,10 @@ export function EmoteWheel() {
     };
     const down = (e: KeyboardEvent) => {
       if (key && e.code === "Escape") return stop();
-      if (e.repeat || key || !isBound(getSettings().keys, "emote", e.code) || !onFoot()) return;
+      if (e.repeat || key || !isBound(getSettings().keys, "emote", e.code) ) return;
       if ((e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
+      if (!useGame.getState().paused) director.standUp(); // it takes a free hand
+      if (!onFoot()) return;
       e.preventDefault();
       key = e.code;
       timer = window.setTimeout(() => (onFoot() ? openWheel() : stop()), TAP);
