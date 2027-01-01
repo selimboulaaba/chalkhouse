@@ -5,9 +5,8 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { AIM, BALL_R, BALL_Y, CUSHION_DEPTH, HX, HZ, SHOT, TABLE_H } from "../core/constants";
-import { rt, type AvatarRuntime } from "../core/runtime";
+import { CARRY_GRIP, rt, type AvatarRuntime } from "../core/runtime";
 import { useGame } from "../core/store";
-import { CARRY_GRIP } from "./characters/pose";
 import { eyeFrame, makeFrame, toDir, toPoint } from "./characters/frame";
 import { cueLook } from "./cueLooks";
 import { cursed, type Side } from "./items/mood";
@@ -30,10 +29,14 @@ function elevation(x: number, z: number, a: number): number {
 const CARRY = { grip: [-0.29, -0.34, 0.38], up: [-0.02, 0.95, 0.3] } as const;
 /** Other players keep it closer: nobody films them from the inside. */
 const CARRY_OTHER = { grip: [-0.3, -0.42, 0.2], up: [-0.04, 0.97, 0.16] } as const;
+/** Seconds to put the cue on the back, and to take it in hand again. "lift" in gestures.ts waits for it. */
+const SLING_TIME = { up: 0.5, down: 0.55 };
 /** Seconds to bring the cue down to the ball, or back up. */
 const SWING_TIME = 0.55;
 /** After the camera, before the bodies: the hands go where the cue is. */
 const ORDER = -25;
+/** After the characters (Avatar.tsx), which seat the carried cue in the hand, and before HandItems. */
+const DRAW_ORDER = -8;
 
 const frame = makeFrame();
 const tip = new THREE.Vector3();
@@ -44,10 +47,11 @@ const X = new THREE.Vector3(1, 0, 0);
 function carried(body: AvatarRuntime, time: number): void {
   eyeFrame(body, frame, true);
   const c = body === rt.me ? CARRY : CARRY_OTHER;
+  body.cue.grip = CARRY_GRIP;
   toDir(frame, c.up, dir).normalize();
   toPoint(frame, c.grip, tip);
   if (body.speed > 0.2) tip.y += Math.sin(time * 7.5) * 0.008 * Math.min(1, body.speed / 2);
-  tip.addScaledVector(dir, CARRY_GRIP);
+  tip.addScaledVector(dir, body.cue.grip);
   dir.negate();
 }
 
@@ -133,9 +137,11 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
     const { control, game } = useGame.getState();
     const ball = game?.balls[0];
 
-    // The TV takes both hands: the cue leans on something for a moment.
     const c = body.cue;
-    c.shown = body.visible && !body.both && body.gesture?.kind !== "heave";
+    c.shown = body.visible;
+    // Both hands needed: the cue goes on the back until they're free again.
+    const needed = body.both || body.gesture?.kind === "lift" || body.gesture?.kind === "heave";
+    c.sling = THREE.MathUtils.clamp(c.sling + (needed ? delta / SLING_TIME.up : -delta / SLING_TIME.down), 0, 1);
     const shooting = rt.cue.visible && rt.cue.owner === side && !!ball?.on_table && (side === "other" || control === "aim" || control === "shooting");
     const step = delta / SWING_TIME;
     swing.current = THREE.MathUtils.clamp(swing.current + (shooting ? step : -step), 0, 1);
@@ -185,10 +191,15 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
     const greasy = cursed("butter", side);
     mats.butter.opacity += ((greasy ? 0.9 : 0) - mats.butter.opacity) * (1 - Math.exp(-6 * delta));
     if (coat.current) coat.current.visible = mats.butter.opacity > 0.02;
-    // Local +x points from tip to butt.
-    g.position.copy(c.tip);
-    g.quaternion.setFromUnitVectors(X, c.dir);
   }, ORDER);
+
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    // Local +x points from tip to butt.
+    g.position.copy(body.cue.tip);
+    g.quaternion.setFromUnitVectors(X, body.cue.dir);
+  }, DRAW_ORDER);
 
   const look = cueLook(cueId);
   return (

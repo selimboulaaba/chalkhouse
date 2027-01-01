@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { keep } from "./keep";
 import type { SabotageId } from "@/lib/economy";
-import type { Gesture } from "./gestures";
+import type { Gesture, Holding } from "./gestures";
 import type { PoolEngine, SimEvent } from "./pool";
 
 export type AvatarAnim = "idle" | "walk" | "jog" | "aim";
@@ -37,7 +37,11 @@ export type AvatarRuntime = {
   gesture: Gesture | null;
   /** 0..1 wind-up of a throw that hasn't been let go yet. */
   charge: number;
-  /** Something is held in the right hand (or both hands). */
+  /** The hotbar item they chose to have in hand, and the one that is out of the pocket already. */
+  wants: SabotageId | null;
+  item: SabotageId | null;
+  /** What is in the right hand (or both hands), from the hotbar or the room. Written by updateHands(). */
+  holding: Holding | null;
   carrying: boolean;
   both: boolean;
   /** Written by the character each frame, once its model is loaded. */
@@ -48,7 +52,16 @@ export type AvatarRuntime = {
   /** Where the limbs are, for the hitboxes. `fresh` is set each time the character is posed. */
   joints: { at: Record<Joint, THREE.Vector3>; fresh: boolean };
   /** This player's cue in world space: tip, unit direction from tip to butt, and 0..1 at the table. */
-  cue: { tip: THREE.Vector3; dir: THREE.Vector3; aim: number; shown: boolean };
+  cue: {
+    tip: THREE.Vector3;
+    dir: THREE.Vector3;
+    aim: number;
+    shown: boolean;
+    /** Where the left hand holds it, meters from the tip. */
+    grip: number;
+    /** 0..1: in the left hand, or slung across the back because both hands are needed. */
+    sling: number;
+  };
 };
 
 /** Your eyes. Written by Rig before anything else moves; your own body hangs off it. */
@@ -91,6 +104,9 @@ export type CueRuntime = {
   owner: "me" | "other";
 };
 
+/** Where the left hand holds the cue while walking, meters from the tip. */
+export const CARRY_GRIP = 0.86;
+
 function avatar(x: number, z: number, yaw: number): AvatarRuntime {
   return {
     pos: new THREE.Vector3(x, 0, z),
@@ -105,13 +121,16 @@ function avatar(x: number, z: number, yaw: number): AvatarRuntime {
     backwards: false,
     gesture: null,
     charge: 0,
+    wants: null,
+    item: null,
+    holding: null,
     carrying: false,
     both: false,
     rigged: false,
     hand: { pos: new THREE.Vector3(), quat: new THREE.Quaternion() },
     mouth: new THREE.Vector3(),
     joints: { at: Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<Joint, THREE.Vector3>, fresh: false },
-    cue: { tip: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), aim: 0, shown: false },
+    cue: { tip: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), aim: 0, shown: false, grip: CARRY_GRIP, sling: 0 },
   };
 }
 
@@ -159,10 +178,12 @@ export function resetRuntime(): void {
   for (const body of [rt.me, rt.other]) {
     body.gesture = null;
     body.charge = 0;
+    body.wants = body.item = null;
     body.speed = 0;
     body.anim = "idle";
     body.targetYaw = null;
     body.cue.aim = 0;
+    body.cue.sling = 0;
   }
   rt.me.pos.set(-2.3, 0, 0.9);
   rt.cam.yaw = -Math.PI * 0.55;

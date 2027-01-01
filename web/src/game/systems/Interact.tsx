@@ -8,7 +8,8 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { getSettings, isBound } from "@/lib/settings";
 import { ROOM } from "../core/constants";
-import { GESTURES, startGesture } from "../core/gestures";
+import { GESTURES, startGesture, throwOf } from "../core/gestures";
+import { twoHanded } from "../core/hands";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import { heldPose } from "../scene/items/HandItems";
@@ -97,7 +98,7 @@ function release(camera: THREE.Camera, speed: number): void {
     p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     return;
   }
-  const spin = speed * 1.2;
+  const spin = speed * (p.kind === "cue" ? 0.15 : 1.2);
   p.body.setAngvel({ x: -dir.z * spin, y: (Math.random() - 0.5) * spin, z: dir.x * spin }, true);
 }
 
@@ -128,7 +129,7 @@ export function Interact() {
         const { id } = target;
         if (target.kind === "prop") {
           const p = roomProps.get(id);
-          if (p) startGesture(rt.me, "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
+          if (p) startGesture(rt.me, twoHanded(p.kind) ? "lift" : "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
         } else {
           unlockAudio();
           startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => useRoom.setState({ musicOn: jukebox.toggle() }) });
@@ -159,10 +160,11 @@ export function Interact() {
       }
       // The arm is already back as far as the charge took it; the prop goes when the hand whips past.
       const charge = Math.min(1, time / CHARGE_TIME);
-      const kind = holdsTv() ? "heave" : "throw";
+      const kind = throwOf(rt.me.holding);
       const speed = throwSpeed(charge);
       useRoom.setState({ charge: 0 });
-      startGesture(rt.me, kind, { t: Math.max(charge, QUICK) * GESTURES[kind].cocked, onRelease: () => rt.held && release(camera, speed) });
+      const t = Math.max(charge, QUICK) * GESTURES[kind].cocked;
+      startGesture(rt.me, kind, { t, onRelease: () => rt.held && release(camera, speed) });
     };
     const cancel = () => {
       pressState.at = -1;

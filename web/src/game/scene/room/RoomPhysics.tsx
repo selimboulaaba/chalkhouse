@@ -380,7 +380,7 @@ function PropRules() {
 
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
-    const tvTaken = rt.other.gesture?.item === "tv"; // in the opponent's arms already
+    const tvTaken = rt.other.item === "tv" || rt.other.gesture?.item === "tv"; // in the opponent's arms already
     for (const p of roomProps.values()) {
       if (tvTaken && p.kind === "tv" && !p.held && !p.gone) removeProp(p, TV_RESTOCK_OTHER);
       if (p.held) {

@@ -21,6 +21,7 @@ export type ItemMatKey =
   | "foam"
   | "soap"
   | "soapLabel"
+  | "butter"
   | "bomb"
   | "bombBand"
   | "ember"
@@ -139,6 +140,7 @@ export function itemMaterials(): Record<ItemMatKey, THREE.Material> {
     beer: glossy("#C97508", 0.12, { emissive: "#A85A08", emissiveIntensity: 0.3 }),
     foam: std("#FFF6E0", 0.85),
     soap: glossy("#35B98F", 0.1, { transparent: true, opacity: 0.9 }),
+    butter: glossy("#F7D861", 0.35, { clearcoat: 0.4, clearcoatRoughness: 0.35 }),
     soapLabel: std("#ffffff", 0.55, { map: soapLabelTexture() }),
     bomb: glossy("#2B2E38", 0.3, { clearcoat: 0.8 }),
     bombBand: std("#9AA3B0", 0.4, { metalness: 0.4 }),

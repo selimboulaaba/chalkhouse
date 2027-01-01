@@ -6,59 +6,74 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import type { SabotageId } from "@/lib/economy";
 import { useSettings } from "@/lib/settings";
-import { GESTURES } from "../../core/gestures";
+import { GESTURES, type GestureKind } from "../../core/gestures";
 import { rt, type AvatarRuntime } from "../../core/runtime";
-import { useGame } from "../../core/store";
 import { PROP_SPAWNS } from "../room/layout";
 import { PropModel } from "../room/PropModel";
 import { useRoom } from "../room/store";
-import { hasModel, type ItemModelKind } from "./ItemModel";
+import { handModel, type ItemModelKind } from "./ItemModel";
 import { returnItem, takeItem } from "./itemPool";
 
 const offset = new THREE.Vector3();
+const swing = new THREE.Vector3();
 const turned = new THREE.Quaternion();
 
 /** How each model sits in the palm: offset in hand axes (out of the palm, up, forward) and rotation. */
 const SEAT: Partial<Record<ItemModelKind, { at: [number, number, number]; rot?: [number, number, number] }>> = {
-  chicken: { at: [0.012, 0.03, 0.01], rot: [0, 0.5, 0] },
+  chicken: { at: [0.02, -0.1, 0.01], rot: [0, 0.5, 0] },
   beer: { at: [0.03, 0.01, 0.01], rot: [0, -2.4, 0] },
   mugEmpty: { at: [0.03, 0.01, 0.01], rot: [0, -2.4, 0] },
   soap: { at: [0.018, -0.01, 0.01] },
   smoke: { at: [0.024, 0.02, 0.01] },
   magnet: { at: [0.01, 0.045, 0.01] },
   gum: { at: [-0.008, 0.02, 0.035] },
-  towel: { at: [0, -0.02, 0.02], rot: [0, 0, 1.2] },
+  towelHeld: { at: [0.015, 0, 0.01] },
   airhorn: { at: [0.012, 0.01, 0.01] },
   camera: { at: [0.045, 0.03, 0.03] },
+  butter: { at: [0.02, 0.02, 0.015] },
+  remote: { at: [0.03, 0.012, 0.07] },
 };
+
+/** Limp things hang from the hand and trail behind it when it moves. */
+const LIMP = new Set<ItemModelKind>(["chicken", "towelHeld"]);
+/** How much speed (m/s) pulls against gravity, and how quickly they catch up. */
+const TRAIL = { pull: 0.45, rate: 16 };
+
+/** Used straight from the pocket: in sight once the hand has been there (seconds). */
+const FROM_POCKET = new Set<GestureKind>(["raise", "click"]);
+const OUT_OF_POCKET = 0.1;
+
+/** Flying it is spread out; in a fist it is bunched up. */
+const held = (item: SabotageId) => (item === "towel" ? "towelHeld" : handModel(item));
 
 function inHand(body: AvatarRuntime): ItemModelKind | null {
   const g = body.gesture;
   if (g?.item && g.kind !== "spit") {
-    const gone = g.released;
-    if (g.item === "airhorn") return "airhorn";
-    if (g.item === "flash") return "camera";
-    if (gone && !GESTURES[g.kind].keeps) return null;
-    if (gone && g.item === "beer") return "mugEmpty";
-    return hasModel(g.item) ? g.item : null;
+    if (g.released && !GESTURES[g.kind].keeps) return null;
+    if (g.released && g.item === "beer") return "mugEmpty";
+    return g.t < (FROM_POCKET.has(g.kind) ? OUT_OF_POCKET : 0) ? null : held(g.item);
   }
-  if (body !== rt.me || g?.kind === "spit") return null;
-  const item = useGame.getState().selectedItem;
-  return item && item !== "spit" && hasModel(item) ? item : null;
+  // The TV needs both hands, and the left one is still busy with the cue.
+  if (!body.item || (body.both && body.cue.sling < 0.95)) return null;
+  return held(body.item);
 }
 
 class HandSlot {
   readonly group = new THREE.Group();
   private kind: ItemModelKind | null = null;
   private obj: THREE.Group | null = null;
+  /** Which way a limp thing hangs, and where the hand was. */
+  private down = new THREE.Vector3(0, -1, 0);
+  private last = new THREE.Vector3();
 
   constructor(
     private body: AvatarRuntime,
     private shadows: boolean,
   ) {}
 
-  update(): void {
+  update(delta: number): void {
     const want = this.body.visible && !this.body.blocking && this.body.rigged ? inHand(this.body) : null;
     if (want !== this.kind) {
       this.clear();
@@ -69,11 +84,20 @@ class HandSlot {
         this.obj.position.set(...(seat?.at ?? [0, 0, 0]));
         this.obj.rotation.set(...(seat?.rot ?? [0, 0, 0]));
         this.group.add(this.obj);
+        this.down.set(0, -1, 0);
+        this.last.copy(this.body.hand.pos);
       }
     }
     if (!want) return;
     this.group.position.copy(this.body.hand.pos);
     this.group.quaternion.copy(this.body.hand.quat);
+    if (!LIMP.has(want) || delta <= 0) return;
+    swing.subVectors(this.last, this.body.hand.pos).multiplyScalar(TRAIL.pull / delta).clampLength(0, 3);
+    swing.y -= 1;
+    this.down.lerp(swing.normalize(), 1 - Math.exp(-TRAIL.rate * delta)).normalize();
+    this.last.copy(this.body.hand.pos);
+    swing.set(0, -1, 0).applyQuaternion(this.group.quaternion);
+    this.group.quaternion.premultiply(turned.setFromUnitVectors(swing, this.down));
   }
 
   clear(): void {
@@ -88,20 +112,24 @@ const PROP_SEAT: Record<string, [number, number, number]> = {
   paper: [0.022, 0.015, 0.02],
   rubber: [0.035, 0.015, 0.025],
   chalk: [0, 0.02, 0.045],
-  cushion: [0.05, 0.02, 0.1],
+  cushion: [0, -0.07, 0],
   tv: [0, 0, 0.02],
-  dart: [0, 0.03, 0.05],
-  coaster: [0.01, 0.02, 0.05],
+  dart: [0.02, 0.03, 0.065],
+  coaster: [0.01, 0.022, 0.085],
   magazine: [0.02, 0.02, 0.1],
   tape: [0.02, 0.02, 0.05],
   cue: [0.01, 0.25, 0.01],
 };
+
+/** The dart points across the fingers, not along them. */
+const DART_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.1);
 
 /** Moves `obj` to where the prop you hold is drawn. Used for letting go of it, too. */
 export function heldPose(kind: string, pos: THREE.Vector3, quat: THREE.Quaternion): void {
   const { hand } = rt.me;
   quat.copy(hand.quat);
   pos.copy(hand.pos).add(offset.set(...(PROP_SEAT[kind] ?? [0, 0, 0])).applyQuaternion(turned.copy(hand.quat)));
+  if (kind === "dart") quat.multiply(DART_TURN);
 }
 
 export function HandItems() {
@@ -113,8 +141,8 @@ export function HandItems() {
   const spawn = heldId ? PROP_SPAWNS.find((p) => p.id === heldId) : undefined;
 
   // After the characters (Avatar.tsx) have moved their hands.
-  useFrame(() => {
-    for (const s of slots) s.update();
+  useFrame((_, delta) => {
+    for (const s of slots) s.update(Math.min(delta, 0.05));
     if (prop.current && spawn) {
       prop.current.visible = rt.held !== null && rt.me.rigged;
       heldPose(spawn.kind, prop.current.position, prop.current.quaternion);

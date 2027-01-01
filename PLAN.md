@@ -140,7 +140,7 @@ GET  /api/matches/history
 WS   /ws                      (auth by cookie)
 ```
 WebSocket messages (`{"t": "...", ...}`):
-- Client→server: `join_room{match_id}`, `leave_room`, `avatar{x,z,yaw,anim}` (≤15 Hz), `aim{angle,power,spin_x,spin_y}` (≤15 Hz, shown to the opponent), `shoot{shot}`, `place_cue{x,z}`, `chat{text}`, `ping`.
+- Client→server: `join_room{match_id}`, `leave_room`, `avatar{x,z,yaw,anim,item?}` (≤15 Hz; `item` is the hotbar item in their hand), `aim{angle,power,spin_x,spin_y}` (≤15 Hz, shown to the opponent), `shoot{shot}`, `place_cue{x,z}`, `chat{text}`, `ping`.
 - Server→client: `presence{user_id,online}`, `invite{invite}`, `friend_request{..}`, `room_state{players, game, your_seat}`, `avatar{user_id,...}`, `aim{...}`, `shot{shot, seq}` (every client simulates it locally with the same WASM), `shot_result{state, outcome, seq}` (authoritative, clients snap to it), `game_over{winner}`, `chat`, `error{msg}`.
 - The server validates the turn, ball-in-hand position and shot bounds, and runs `pool-core` natively. Clients never send positions of balls.
 

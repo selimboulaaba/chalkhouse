@@ -12,7 +12,7 @@ import type { AvatarRuntime } from "../core/runtime";
 import { rt } from "../core/runtime";
 import type { AvatarLook } from "../core/store";
 import { loseHead } from "./characters/firstPerson";
-import { applyPose, eyeHeight, findBones, type PoseWeights } from "./characters/pose";
+import { applyPose, eyeHeight, handOnCue, findBones, type PoseWeights } from "./characters/pose";
 import { Hat } from "./Hats";
 
 type Props = { body: AvatarRuntime; look: AvatarLook; name?: string; showTag?: boolean };
@@ -119,14 +119,15 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
       if (part === "gear") gear.push(o);
       if (part === "hair") hair.push(o);
     });
-    const bones = findBones(scene);
-
-    const mixer = new THREE.AnimationMixer(scene);
-    const action = (n: string) => {
+    const clipOf = (n: string) => {
       const clip = clips.find((c) => c.name === n);
       if (!clip) throw new Error(`Missing "${n}" animation`);
-      return mixer.clipAction(clip).play();
+      return clip;
     };
+    const bones = findBones(scene, clipOf("idle"));
+
+    const mixer = new THREE.AnimationMixer(scene);
+    const action = (n: string) => mixer.clipAction(clipOf(n)).play();
     const actions = { idle: action("idle"), walk: action("walk"), run: action("run") };
     actions.walk.setEffectiveWeight(0);
     actions.run.setEffectiveWeight(0);
@@ -190,7 +191,7 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
     p.lean = mine ? rt.eye.lean : ease(p.lean, body.anim === "aim" ? 1 : 0, 6);
     p.carry = ease(p.carry, body.carrying && !body.both ? 1 : 0, 14);
     p.both = ease(p.both, body.carrying && body.both ? 1 : 0, 14);
-    p.cue = ease(p.cue, body.cue.shown ? 1 : 0, 12);
+    p.cue = body.cue.shown ? handOnCue(body.cue.sling) : 0;
     // In quickly, and back to the arm's own swing over the last bit of the move.
     if (move && def) {
       p.move = THREE.MathUtils.smoothstep(move.t, def.from, def.from + 0.1) * (1 - THREE.MathUtils.smoothstep(move.t, def.end - 0.22, def.end));

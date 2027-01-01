@@ -14,7 +14,15 @@ use crate::economy::{Profile, RewardGrant};
 pub enum ClientMsg {
     JoinRoom { match_id: Uuid },
     LeaveRoom,
-    Avatar { x: f64, z: f64, yaw: f64, anim: String },
+    Avatar {
+        x: f64,
+        z: f64,
+        yaw: f64,
+        anim: String,
+        /// The hotbar item in their hand.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<Item>,
+    },
     Aim { angle: f64, power: f64, spin_x: f64, spin_y: f64 },
     Shoot { shot: Shot },
     PlaceCue { x: f64, z: f64 },
@@ -68,7 +76,15 @@ pub enum ServerMsg {
         /// Which seats have asked for a rematch.
         rematch: [bool; 2],
     },
-    Avatar { user_id: Uuid, x: f64, z: f64, yaw: f64, anim: String },
+    Avatar {
+        user_id: Uuid,
+        x: f64,
+        z: f64,
+        yaw: f64,
+        anim: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        item: Option<Item>,
+    },
     Aim { user_id: Uuid, angle: f64, power: f64, spin_x: f64, spin_y: f64 },
     CuePlaced { x: f64, z: f64 },
     Shot { shot: Shot, seq: u64, shooter: u8, state_before: Box<Game> },
@@ -116,7 +132,8 @@ mod tests {
         let msgs = vec![
             ClientMsg::JoinRoom { match_id: Uuid::new_v4() },
             ClientMsg::LeaveRoom,
-            ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "walk".into() },
+            ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "walk".into(), item: None },
+            ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "idle".into(), item: Some(Item::Beer) },
             ClientMsg::Aim { angle: 1.0, power: 0.5, spin_x: 0.1, spin_y: -0.2 },
             ClientMsg::Shoot { shot: Shot { angle: 0.0, power: 0.8, spin_x: 0.0, spin_y: 0.0 } },
             ClientMsg::PlaceCue { x: -0.6, z: 0.0 },

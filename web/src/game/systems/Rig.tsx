@@ -388,8 +388,6 @@ export function Rig() {
       me.backwards = false;
       if (s.canStepUp) useGame.setState({ canStepUp: false });
     }
-    me.both = rt.held?.startsWith("tv") ?? false;
-    me.carrying = rt.held !== null || (!!s.selectedItem && s.selectedItem !== "spit");
 
     // Keep the HUD power meter in sync with the pull, ~20 Hz.
     if (s.control === "aim" && state.clock.elapsedTime - cam.lastPowerPush > 0.05) {

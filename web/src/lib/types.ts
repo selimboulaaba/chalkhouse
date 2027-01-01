@@ -128,7 +128,7 @@ export type AvatarAnim = 'idle' | 'walk' | 'jog' | 'aim' | 'shoot' | (string & {
 export type ClientMessage =
   | { t: 'join_room'; match_id: string }
   | { t: 'leave_room' }
-  | { t: 'avatar'; x: number; z: number; yaw: number; anim: AvatarAnim }
+  | { t: 'avatar'; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
   | { t: 'aim'; angle: number; power: number; spin_x: number; spin_y: number }
   | { t: 'shoot'; shot: Shot }
   | { t: 'place_cue'; x: number; z: number }
@@ -155,7 +155,7 @@ export type ServerMessage =
       rematch: [boolean, boolean];
     }
   | { t: 'cue_placed'; x: number; z: number }
-  | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim }
+  | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
   | { t: 'aim'; user_id?: string; angle: number; power: number; spin_x: number; spin_y: number }
   | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
   | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }

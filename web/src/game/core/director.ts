@@ -5,10 +5,12 @@ import * as THREE from "three";
 import type { Knock } from "@/lib/types";
 import { itemById, type RewardGrant, type SabotageId } from "@/lib/economy";
 import { useProfile } from "@/lib/profile";
-import { roomToast } from "../scene/room/store";
+import { handModel } from "../scene/items/ItemModel";
+import { roomProps, roomToast, useRoom } from "../scene/room/store";
 import { BOT_REWARD, HEAD_SPOT_X, FRAME_STRIDE, ITEM, KNOCK, SHOT, TABLE_H } from "./constants";
 import { bus } from "./events";
 import { advanceGesture, ITEM_GESTURE, startGesture } from "./gestures";
+import { updateHands } from "./hands";
 import { handPoint, standPoint, wrapAngle, yawFacing } from "./geometry";
 import { describeUse, sentence, stockProblem } from "./items";
 import { isCursed, PoolEngine, type BotLevel, type GameState, type ItemOutcome, type ItemUse, type Shot, type ShotOutcome, type SimEvent } from "./pool";
@@ -46,6 +48,10 @@ type Step = () => void | Promise<void>;
 const REPLY_TIMEOUT = 5;
 /** More steps than this waiting (tab was in the background): skip their animations. */
 const MAX_BACKLOG = 2;
+
+/** Seconds the bot holds an item before it throws it. */
+const BOT_SHOWS = 1;
+const kindOf = (propId: string | null) => (propId ? (roomProps.get(propId)?.kind ?? null) : null);
 
 const sleep = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
 
@@ -125,6 +131,7 @@ class Director {
         rt.other.target.set(m.x, 0, m.z);
         rt.other.targetYaw = m.yaw;
         rt.other.anim = m.anim;
+        rt.other.wants = m.item && handModel(m.item) ? m.item : null;
       }),
       net.on("aim", (m) => {
         const s = useGame.getState();
@@ -252,6 +259,13 @@ class Director {
   update(delta: number): void {
     advanceGesture(rt.me, delta);
     advanceGesture(rt.other, delta);
+    const { selectedItem } = useGame.getState();
+    // Sent, but the server hasn't answered yet: it stays in your hand until you throw it.
+    const item = selectedItem ?? (this.itemSent && !this.itemSent.landed && itemById(this.itemSent.item).use === "throw" ? this.itemSent.item : null);
+    rt.me.wants = item && item !== "spit" ? item : null;
+    const { heldId } = useRoom.getState();
+    updateHands(rt.me, kindOf(heldId));
+    updateHands(rt.other, null);
     if (this.flights.length === 0) return;
     for (const f of this.flights) f.p.t = Math.min(1, f.p.t + delta / ITEM.flightTime);
     const landed = this.flights.filter((f) => f.p.t >= 1);
@@ -265,12 +279,24 @@ class Director {
   }
 
   /** Wind-up. Resolves the moment the item leaves the hand (or goes off in it). */
-  private windUp(item: SabotageId, mine: boolean): Promise<void> {
-    if (this.behind) return Promise.resolve();
-    return new Promise((onRelease) => startGesture(mine ? rt.me : rt.other, ITEM_GESTURE[item], { item, onRelease }));
+  private async windUp(item: SabotageId, mine: boolean): Promise<void> {
+    if (this.behind) return;
+    const who = mine ? rt.me : rt.other;
+    if (!mine && !this.net && itemById(item).use !== "instant" && item !== "spit") {
+      // The bot has nothing picked yet: let it be seen with the thing first.
+      const token = this.alive;
+      who.wants = item;
+      await sleep(BOT_SHOWS);
+      if (token !== this.alive) return;
+      who.wants = null;
+    }
+    return new Promise((onRelease) => {
+      startGesture(who, ITEM_GESTURE[item], { item, onRelease });
+      who.item = null; // the move has it now
+    });
   }
 
-  private fly(item: SabotageId, mine: boolean, x: number, z: number): Promise<void> {
+  private fly(item: SabotageId, mine: boolean, to: THREE.Vector3): Promise<void> {
     if (this.behind) return Promise.resolve();
     const who = mine ? rt.me : rt.other;
     const from = new THREE.Vector3();
@@ -281,7 +307,7 @@ class Director {
       // Liquids leave the top of what's in the hand.
       if (item === "beer" || item === "soap") from.add(new THREE.Vector3(0.02, 0.09, 0).applyQuaternion(who.hand.quat));
     }
-    const p: Projectile = { id: ++this.projectileId, item, from, to: new THREE.Vector3(x, TABLE_H, z), rot: who.hand.quat.clone(), t: 0 };
+    const p: Projectile = { id: ++this.projectileId, item, from, to, rot: who.hand.quat.clone(), t: 0 };
     rt.projectiles.push(p);
     return new Promise((done) => this.flights.push({ p, done }));
   }
@@ -574,8 +600,13 @@ class Director {
       if (token !== this.alive) return;
     }
     bus.emit("item:used", { use, outcome, mine });
-    if (itemById(use.item).use !== "instant" && !landed) {
-      await this.fly(use.item, mine, outcome.pos.x, outcome.pos.z);
+    if (use.item === "butter") {
+      // At the cue it's for.
+      const { tip, dir } = (mine ? rt.other : rt.me).cue;
+      await this.fly(use.item, mine, tip.clone().addScaledVector(dir, 0.8));
+      if (token !== this.alive) return;
+    } else if (itemById(use.item).use !== "instant" && !landed) {
+      await this.fly(use.item, mine, new THREE.Vector3(outcome.pos.x, TABLE_H, outcome.pos.z));
       if (token !== this.alive) return;
     }
     bus.emit("item:impact", { use, outcome, mine });
@@ -621,7 +652,7 @@ class Director {
     if (!this.net || now - this.lastSent < 80) return;
     this.lastSent = now;
     const c = useGame.getState().control;
-    this.net.send({ t: "avatar", x: +rt.me.pos.x.toFixed(3), z: +rt.me.pos.z.toFixed(3), yaw: +rt.me.yaw.toFixed(3), anim: rt.me.anim });
+    this.net.send({ t: "avatar", x: +rt.me.pos.x.toFixed(3), z: +rt.me.pos.z.toFixed(3), yaw: +rt.me.yaw.toFixed(3), anim: rt.me.anim, ...(rt.me.wants && { item: rt.me.wants }) });
     if (c === "aim") {
       const { spinX, spinY } = useGame.getState();
       this.net.send({ t: "aim", angle: rt.cue.angle, power: rt.cue.pull, spin_x: spinX, spin_y: spinY });

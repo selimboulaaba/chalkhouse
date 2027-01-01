@@ -226,12 +226,12 @@ impl Session {
                 self.leave_room().await;
                 Ok(())
             }
-            ClientMsg::Avatar { x, z, yaw, anim } => {
+            ClientMsg::Avatar { x, z, yaw, anim, item } => {
                 if !finite(&[x, z, yaw]) || x.abs() > WORLD_LIMIT || z.abs() > WORLD_LIMIT || !valid_anim(&anim) {
                     return Err(WsError::Msg("invalid avatar update"));
                 }
                 let user_id = self.user.id;
-                self.relay(ServerMsg::Avatar { user_id, x, z, yaw, anim }).await
+                self.relay(ServerMsg::Avatar { user_id, x, z, yaw, anim, item }).await
             }
             ClientMsg::Aim { angle, power, spin_x, spin_y } => {
                 if !finite(&[angle, power, spin_x, spin_y]) {

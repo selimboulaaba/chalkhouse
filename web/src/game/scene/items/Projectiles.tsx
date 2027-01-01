@@ -8,7 +8,7 @@ import { useSettings } from "@/lib/settings";
 import { HX, HZ, ITEM, TABLE_H } from "../../core/constants";
 import { rt, type Projectile } from "../../core/runtime";
 import { useGame } from "../../core/store";
-import { hasModel, type ItemModelKind } from "./ItemModel";
+import { handModel, type ItemModelKind } from "./ItemModel";
 import { returnItem, takeItem } from "./itemPool";
 
 type Flying = { id: number; kind: ItemModelKind; obj: THREE.Group; seen: boolean };
@@ -42,10 +42,10 @@ class ProjectileLayer {
     if (rt.projectiles.length === 0 && this.flying.length === 0) return;
     for (const f of this.flying) f.seen = false;
     for (const p of rt.projectiles) {
-      if (!hasModel(p.item)) continue;
       let f = this.flying.find((x) => x.id === p.id);
       if (!f) {
-        const kind = LIQUID[p.item] ?? p.item;
+        const kind = LIQUID[p.item] ?? handModel(p.item);
+        if (!kind) continue;
         f = { id: p.id, kind, obj: takeItem(kind, this.shadows), seen: true };
         this.flying.push(f);
         this.group.add(f.obj);
