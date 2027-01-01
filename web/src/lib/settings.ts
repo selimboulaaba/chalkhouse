@@ -25,6 +25,8 @@ export type KeyAction =
   | 'interact'
   | 'drop'
   | 'chalk'
+  | 'smoke'
+  | 'emote'
   | 'item1'
   | 'item2'
   | 'item3'
@@ -51,6 +53,8 @@ export const DEFAULT_KEYS: KeyBindings = {
   interact: ['KeyF', null],
   drop: ['KeyG', null],
   chalk: ['KeyR', null],
+  smoke: ['KeyX', null],
+  emote: ['KeyQ', null],
   item1: ['Digit1', null],
   item2: ['Digit2', null],
   item3: ['Digit3', null],
@@ -76,6 +80,8 @@ export const KEY_CONTEXT: Record<KeyAction, 'walk' | 'aim' | 'both'> = {
   interact: 'walk',
   drop: 'walk',
   chalk: 'walk',
+  smoke: 'walk',
+  emote: 'walk',
   item1: 'walk',
   item2: 'walk',
   item3: 'walk',
@@ -137,6 +143,8 @@ export interface SettingsValues {
   showHints: boolean;
   /** How to play the game on the table: rules before the break, what to hit on your turn. */
   showTips: boolean;
+  /** Show the gestures and cigarettes of the other player, or the bot. */
+  showGestures: boolean;
   keys: KeyBindings;
 
   // ---- Graphics ----
@@ -197,6 +205,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   aimGuide: 'full',
   showHints: true,
   showTips: true,
+  showGestures: true,
   keys: DEFAULT_KEYS,
   quality: 'high',
   ...GRAPHICS_PRESETS.high,
@@ -211,7 +220,7 @@ const SECTION_KEYS: Record<SettingsSection, (keyof SettingsValues)[]> = {
   sound: ['volume', 'ballVolume', 'tableVolume', 'musicVolume', 'muted', 'muteInBackground'],
   // Not `voice`: a reset doesn't switch a microphone on or off.
   voice: ['voiceMode', 'micId', 'outputId', 'micVolume', 'voiceVolume', 'echoCancellation', 'noiseSuppression', 'autoGain', 'hideIp'],
-  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints', 'showTips'],
+  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints', 'showTips', 'showGestures'],
   graphics: ['quality', 'resolutionScale', 'shadows', 'antialias', 'fov', 'roomDetail', 'adaptiveResolution', 'showFps'],
 };
 
@@ -287,7 +296,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'ch-settings',
-      version: 11,
+      version: 12,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated on the client by <Providers> (avoids SSR/hydration mismatches).
       skipHydration: true,

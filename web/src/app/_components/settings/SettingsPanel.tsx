@@ -191,6 +191,13 @@ function ControlsTab() {
           onChange={(showHints) => s.update({ showHints })}
           alignEnd
         />
+        <Toggle
+          label="Show the other player's gestures"
+          description="Middle fingers, slow claps and cigarettes. Drinking always shows."
+          checked={s.showGestures}
+          onChange={(showGestures) => s.update({ showGestures })}
+          alignEnd
+        />
       </Group>
       <p className={styles.note}>
         Change which keys do what in the <strong>Keys</strong> section.

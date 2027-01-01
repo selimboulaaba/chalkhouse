@@ -7,6 +7,9 @@ export type Hat = 'none' | 'cap' | 'fedora' | 'beanie' | 'crown' | 'party' | 'co
 export type Cue = 'walnut' | 'ebony' | 'maple' | 'bamboo' | 'cherry' | 'carbon' | 'ice' | 'neon' | 'gold';
 export type Cloth = 'blue' | 'green' | 'burgundy' | 'charcoal' | 'purple' | 'gold';
 
+/** Shown to the other player, for looks only. `Emote` in server/src/ws/protocol.rs has the same names. */
+export type EmoteName = 'finger' | 'clap' | 'beckon' | 'thumbs_up' | 'facepalm' | 'throat' | 'cigarette' | 'cigarette_out' | 'puff' | 'drink';
+
 export interface Avatar {
   /** Hex color, e.g. "#C9A04E". */
   color: string;
@@ -169,6 +172,7 @@ export type ClientMessage =
   | { t: 'props'; ev: PropEvent[] }
   | { t: 'jukebox'; on: boolean }
   | { t: 'chalk' }
+  | { t: 'emote'; name: EmoteName }
   | { t: 'chat'; text: string }
   | { t: 'voice_state'; on: boolean; id: string; muted?: boolean; claim?: boolean }
   | { t: 'voice_signal'; from: string; to: string; data: VoiceSignal }
@@ -198,6 +202,7 @@ export type ServerMessage =
   | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
   | { t: 'aim'; user_id?: string; angle: number; power: number; spin_x: number; spin_y: number }
   | { t: 'chalk'; user_id: string }
+  | { t: 'emote'; user_id: string; name: EmoteName }
   | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
   | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }
   | { t: 'knocked'; seq: number; seat: number; prop: string; knocks: Knock[]; state: GameStateJson; outcome: ShotOutcomeJson }

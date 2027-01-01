@@ -37,6 +37,7 @@ import { RulesCard, ShotTip } from "./GameTips";
 import { InteractHud } from "./InteractHud";
 import { PlayerPlates } from "./PlayerPlates";
 import { CurseFx, CurseNotes } from "./CurseFx";
+import { EmoteWheel, TipsyFx } from "./EmoteWheel";
 import { ItemBar } from "./ItemBar";
 import { RewardSummary } from "./RewardSummary";
 import { SpinPicker } from "./SpinPicker";
@@ -190,6 +191,7 @@ function Hints() {
           [[k("forward"), k("left"), k("back"), k("right")], "Walk"],
           [[k("jog")], "Jog"],
           [[k("interact")], "Pick up, use"],
+          [[k("emote")], "Gestures"],
           [["Esc"], "Menu"],
         ];
   if (!showHints || control === "loading" || control === "placing") return <span />;
@@ -409,6 +411,7 @@ export function Hud() {
   const locked = useGame((s) => s.pointerLocked);
   return (
     <>
+      <TipsyFx />
       <div className={styles.hud}>
         <PlayerPlates />
         <Banner />
@@ -433,6 +436,7 @@ export function Hud() {
         <IconButton label="Menu" icon={<IconSettings />} variant="solid" onClick={() => useGame.setState({ paused: true })} />
       </div>
       <FpsCounter />
+      <EmoteWheel />
       <CurseFx />
       <Lobby />
       <PauseMenu />

@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { getSettings, isBound } from "@/lib/settings";
 import { ROOM } from "../core/constants";
 import { director } from "../core/director";
+import { drinksLeft, onFoot } from "../core/emotes";
 import { GESTURES, startGesture, throwOf } from "../core/gestures";
 import { twoHanded } from "../core/hands";
 import { rt } from "../core/runtime";
@@ -42,13 +43,6 @@ const from = new THREE.Vector3();
 const turned = new THREE.Quaternion();
 const dir = new THREE.Vector3();
 const FORWARD = new THREE.Vector3(0, 0, 1);
-
-/** True while the player is on foot (not aiming, placing or in a menu). */
-function onFoot(): boolean {
-  const s = useGame.getState();
-  if (s.paused) return false;
-  return s.control === "walk" || s.control === "lobby" || s.control === "over" || (s.control === "shooting" && (rt.cue.owner === "other" || !rt.cue.visible)); // yours too, once you've stood up
-}
 
 function throwSpeed(charge: number): number {
   return holdsTv() ? THREE.MathUtils.lerp(THROW.tvMin, THROW.tvMax, charge) : THREE.MathUtils.lerp(THROW.min, THROW.max, charge);
@@ -148,6 +142,12 @@ export function Interact() {
       } else if (isBound(keys, "chalk", e.code) && holdsChalk()) {
         e.preventDefault();
         if (pressState.at < 0) director.chalkCue();
+      } else if (isBound(keys, "chalk", e.code) && drinksLeft(rt.held) > 0) {
+        e.preventDefault();
+        if (pressState.at < 0) director.drink();
+      } else if (isBound(keys, "smoke", e.code) && rt.me.cigarette) {
+        e.preventDefault();
+        if (pressState.at < 0) director.puff();
       } else if (isBound(keys, "drop", e.code) && rt.held) {
         e.preventDefault();
         pressState.at = -1;
@@ -218,7 +218,7 @@ export function Interact() {
     const foot = onFoot();
 
     // Both hands are needed at the table, and one to throw a hotbar item.
-    const chalking = rt.me.gesture?.kind === "chalk";
+    const chalking = rt.me.gesture?.kind === "chalk" || rt.me.gesture?.kind === "drink";
     if (chalking !== room.chalking) useRoom.setState({ chalking });
     if (rt.held && (chalking || !rt.me.gesture) && (s.control === "aim" || s.control === "placing" || s.selectedItem)) {
       if (chalking) rt.me.gesture = null;

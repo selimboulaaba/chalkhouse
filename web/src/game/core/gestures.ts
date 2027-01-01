@@ -8,12 +8,32 @@
 
 import type { SabotageId } from "@/lib/economy";
 import type { PropKind } from "../scene/room/layout";
+import { bus } from "./events";
 import type { AvatarRuntime } from "./runtime";
 
-export type GestureKind = "throw" | "toss" | "sling" | "squeeze" | "spit" | "heave" | "raise" | "click" | "whistle" | "grab" | "lift" | "draw" | "stow" | "dart" | "spear" | "flick" | "chalk";
+export type GestureKind = "throw" | "toss" | "sling" | "squeeze" | "spit" | "heave" | "raise" | "click" | "whistle" | "grab" | "lift" | "draw" | "stow" | "dart" | "spear" | "flick" | "chalk" | EmoteKind;
+/** Just for show: gestures, a drink and a smoke (emotes.ts). */
+export type EmoteKind = "drink" | "finger" | "light" | "discard" | "clap" | "throat" | "beckon" | "thumbsUp" | "facepalm";
+/** Moments in a move that are heard or seen. */
+export type Beat = "cap" | "gulp" | "lighter" | "clap" | "slap";
 export type V3 = readonly [number, number, number];
 
-export type HandKey = { t: number; p: V3; along: V3; side: V3; /** 0 open hand, 1 fist */ curl: number };
+/** Thumb, index, middle, ring, little: 0 relaxed, 1 bent into a fist, a bit below 0 straight. The thumb goes on from there: -1 sticks out, 2 lies across the fingers. */
+export type Fingers = readonly [number, number, number, number, number];
+export type HandKey = {
+  t: number;
+  p: V3;
+  along: V3;
+  side: V3;
+  /** 0 open hand, 1 fist */
+  curl: number;
+  /** Each finger by itself, instead of `curl`. */
+  fingers?: Fingers;
+  /** `p` is measured from the mouth, wherever the head is. */
+  mouth?: boolean;
+  /** Replaces these when it's your own hand: where you can see it, or see past it. Measured from the eyes. */
+  mine?: { p: V3; along?: V3; side?: V3 };
+};
 /** Torso twist to the left, torso bend forward, head pitch down (radians), and lunge forward (meters). */
 export type BodyKey = { t: number; twist: number; bend: number; nod: number; lunge: number };
 
@@ -30,6 +50,7 @@ export type GestureDef = {
   keeps: boolean;
   hand: HandKey[];
   body: BodyKey[];
+  beats?: { t: number; what: Beat }[];
 };
 
 /** Right hand holding something at the ready. */
@@ -42,6 +63,16 @@ const POCKET = { p: [0.2, -0.72, -0.1], along: [-0.25, -0.9, -0.35], side: [0.1,
 
 const at = (t: number, k: Omit<HandKey, "t">): HandKey => ({ ...k, t });
 const key = (t: number, p: V3, along: V3, side: V3, curl: number): HandKey => ({ t, p, along, side, curl });
+const STRAIGHT = -0.12;
+/** For the thumb only: sticking out to the side, or folded over the fingers. */
+const OUT = -1;
+const ACROSS = 2;
+/** Fingers all the way in, tips on the palm. */
+const FIST = 1.35;
+/** Your own hand in a facepalm: flat along the top of what you see. */
+const BROW = { p: [0.02, 0.062, 0.2], along: [-0.95, 0.3, 0], side: [0.3, 0.95, 0.1] } as const;
+/** The same with some fingers doing their own thing. */
+const posed = (k: HandKey, fingers: Fingers, rest: Pick<HandKey, "mouth" | "mine"> = {}): HandKey => ({ ...k, fingers, ...rest });
 const body = (t: number, twist: number, bend: number, nod: number, lunge: number): BodyKey => ({ t, twist, bend, nod, lunge });
 
 export const GESTURES: Record<GestureKind, GestureDef> = {
@@ -247,7 +278,140 @@ export const GESTURES: Record<GestureKind, GestureDef> = {
     ],
     body: [body(0, 0, 0, 0, 0), body(0.35, 0.05, 0.03, 0.12, 0), body(1.5, 0.05, 0.03, 0.12, 0), body(1.9, 0, 0, 0, 0)],
   },
+  // Thumb the cap off, head back, two gulps, and the back of the hand across the mouth.
+  drink: {
+    release: 1.9, end: 3.1, cocked: 0.3, from: 0, keeps: true,
+    hand: [
+      at(0, HOLD),
+      posed(key(0.28, [0.13, -0.15, 0.36], [-0.5, 0.25, 0.83], [0.05, 0.97, -0.24], 0.75), [0.9, 0.8, 0.8, 0.8, 0.8]),
+      posed(key(0.38, [0.13, -0.14, 0.36], [-0.5, 0.25, 0.83], [0.05, 0.97, -0.24], 0.75), [-0.2, 0.8, 0.8, 0.8, 0.8]),
+      { ...key(0.95, [0.055, 0.03, 0.155], [-0.45, 0.86, -0.2], [-0.1, -0.2, -0.97], 0.8), mouth: true },
+      { ...key(1.35, [0.053, 0.075, 0.14], [-0.45, 0.75, -0.45], [-0.08, -0.48, -0.87], 0.8), mouth: true },
+      { ...key(2, [0.052, 0.09, 0.13], [-0.45, 0.72, -0.5], [-0.08, -0.58, -0.81], 0.8), mouth: true },
+      { ...key(2.3, [0.1, -0.06, 0.16], [-0.6, 0.35, 0.7], [0.2, 0.93, -0.3], 0.8), mouth: true },
+      { ...key(2.45, [0.05, -0.01, 0.07], [-0.9, 0.35, 0.2], [0.3, 0.93, 0.1], 0.8), mouth: true },
+      { ...key(2.68, [0.14, 0, 0.08], [-0.85, 0.35, 0.35], [0.3, 0.93, 0.1], 0.8), mouth: true },
+      at(3.1, HOLD),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.35, 0, 0.02, 0.1, 0), body(0.95, 0, -0.06, -0.14, 0), body(1.4, 0, -0.12, -0.3, -0.02), body(2, 0, -0.12, -0.32, -0.02), body(2.4, 0, 0, 0.04, 0), body(3.1, 0, 0, 0, 0)],
+    beats: [{ t: 0.38, what: "cap" }, { t: 1.3, what: "gulp" }, { t: 1.72, what: "gulp" }],
+  },
+  // A fist comes up, back of the hand towards them, and out it flips.
+  finger: {
+    release: 0.42, end: 1.75, cocked: 0.3, from: 0, keeps: false,
+    hand: [
+      key(0, [0.24, -0.5, 0.26], [-0.1, 0.2, 0.97], [0.3, 0.9, 0], 0.5),
+      posed(key(0.3, [0.17, -0.16, 0.4], [-0.05, 0.99, 0.1], [0.98, 0.05, -0.1], 1), [ACROSS, FIST, FIST, FIST, FIST]),
+      posed(key(0.42, [0.17, -0.1, 0.42], [-0.05, 0.99, 0.05], [0.98, 0.05, -0.1], 1), [ACROSS, FIST, STRAIGHT, FIST, FIST]),
+      posed(key(0.62, [0.17, -0.12, 0.43], [-0.04, 0.97, 0.18], [0.98, 0.05, -0.1], 1), [ACROSS, FIST, STRAIGHT, FIST, FIST]),
+      posed(key(0.8, [0.17, -0.09, 0.43], [-0.06, 0.99, 0], [0.98, 0.05, -0.1], 1), [ACROSS, FIST, STRAIGHT, FIST, FIST]),
+      posed(key(1.32, [0.17, -0.1, 0.43], [-0.05, 0.99, 0.06], [0.98, 0.05, -0.1], 1), [ACROSS, FIST, STRAIGHT, FIST, FIST]),
+      key(1.75, [0.25, -0.58, 0.22], [0, -0.7, 0.6], [0.2, 0.6, 0.8], 0.4),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.42, 0.12, 0.03, -0.03, 0.03), body(1.32, 0.12, 0.03, -0.03, 0.03), body(1.75, 0, 0, 0, 0)],
+  },
+  // A cigarette out of the pocket and between the lips, then the lighter.
+  light: {
+    release: 2.35, end: 3.15, cocked: 0.2, from: 0, keeps: true,
+    hand: [
+      at(0, { ...POCKET, p: [0.28, -0.6, 0.1], curl: 0.4 }),
+      at(0.2, { ...POCKET, curl: 0.7 }),
+      posed({ ...key(0.72, [0.05, -0.03, 0.115], [-0.55, 0.72, -0.4], [0.7, 0.65, 0.1], 0.5), mouth: true }, [0.3, 0.25, 0.25, 0.7, 0.8]),
+      posed({ ...key(0.86, [0.055, -0.035, 0.12], [-0.55, 0.72, -0.4], [0.7, 0.65, 0.1], 0.5), mouth: true }, [0.1, 0.1, 0.1, 0.6, 0.7]),
+      at(1.25, { ...POCKET, curl: 0.8 }),
+      posed({ ...key(1.72, [0.045, -0.095, 0.1], [-0.75, 0.15, 0.62], [0.05, 0.99, 0], 0.85), mouth: true }, [0.5, 0.85, 0.85, 0.85, 0.85]),
+      posed({ ...key(1.86, [0.045, -0.095, 0.1], [-0.75, 0.15, 0.62], [0.05, 0.99, 0], 0.85), mouth: true }, [0.05, 0.85, 0.85, 0.85, 0.85]),
+      posed({ ...key(1.96, [0.045, -0.092, 0.1], [-0.75, 0.15, 0.62], [0.05, 0.99, 0], 0.85), mouth: true }, [0.5, 0.85, 0.85, 0.85, 0.85]),
+      posed({ ...key(2.5, [0.045, -0.092, 0.1], [-0.75, 0.15, 0.62], [0.05, 0.99, 0], 0.85), mouth: true }, [0.5, 0.85, 0.85, 0.85, 0.85]),
+      at(2.95, { ...POCKET, curl: 0.8 }),
+      at(3.15, { ...POCKET, p: [0.28, -0.62, 0.05], curl: 0.3 }),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.72, 0, 0, 0.05, 0), body(1.25, -0.08, 0, 0, 0), body(1.8, 0.04, 0.05, 0.14, 0), body(2.4, 0.04, 0.05, 0.14, 0), body(2.8, 0, -0.02, -0.08, 0), body(3.15, 0, 0, 0, 0)],
+    beats: [{ t: 1.93, what: "lighter" }],
+  },
+  // Out of the mouth, and flicked away.
+  discard: {
+    release: 0.82, end: 1.25, cocked: 0.4, from: 0, keeps: false,
+    hand: [
+      key(0, [0.24, -0.48, 0.24], [-0.2, 0.3, 0.9], [0.2, 0.9, 0], 0.4),
+      posed({ ...key(0.34, [0.055, -0.035, 0.12], [-0.55, 0.72, -0.4], [0.7, 0.65, 0.1], 0.5), mouth: true }, [0.3, 0.25, 0.25, 0.7, 0.8]),
+      posed(key(0.68, [0.24, -0.16, 0.36], [0.1, 0.45, 0.88], [-0.5, 0.8, 0.2], 0.5), [0.7, 0.75, 0.7, 0.6, 0.6]),
+      posed(key(0.82, [0.26, -0.14, 0.42], [0.25, 0.3, 0.92], [-0.5, 0.8, 0.2], 0.5), [0.2, STRAIGHT, 0.1, 0.5, 0.6]),
+      key(1.25, [0.26, -0.58, 0.22], [0, -0.7, 0.6], [0.2, 0.6, 0.8], 0.4),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.68, -0.1, 0, 0, 0), body(0.82, 0.06, 0, 0, 0.01), body(1.25, 0, 0, 0, 0)],
+  },
+  // Three slow ones. Both hands, so it waits for the cue to be on the back (CUE_SLING).
+  clap: {
+    release: 0.84, end: 3.5, cocked: 0.5, from: 0.35, keeps: false,
+    hand: [
+      key(0.35, [0.25, -0.46, 0.26], [-0.1, 0.5, 0.85], [0, 0.8, -0.5], 0.2),
+      ...[0.84, 1.66, 2.48].flatMap((t) => [
+        key(t - 0.24, [0.17, -0.2, 0.37], [-0.2, 0.72, 0.66], [-0.1, 0.66, -0.74], 0.05),
+        key(t, [0.034, -0.17, 0.4], [-0.1, 0.72, 0.68], [0, 0.68, -0.72], 0),
+        key(t + 0.07, [0.036, -0.17, 0.4], [-0.1, 0.72, 0.68], [0, 0.68, -0.72], 0),
+      ]),
+      key(2.95, [0.17, -0.24, 0.36], [-0.2, 0.6, 0.76], [-0.1, 0.76, -0.64], 0.1),
+      key(3.5, [0.25, -0.58, 0.22], [0, -0.7, 0.6], [0.2, 0.6, 0.8], 0.3),
+    ],
+    body: [body(0, 0, 0, 0, 0), ...[0.84, 1.66, 2.48].flatMap((t) => [body(t - 0.24, 0, -0.02, -0.03, 0), body(t, 0, 0.04, 0.05, 0)]), body(3.5, 0, 0, 0, 0)],
+    beats: [0.84, 1.66, 2.48].map((t) => ({ t, what: "clap" as const })),
+  },
+  // A thumb across the neck, slowly.
+  throat: {
+    release: 0.95, end: 1.7, cocked: 0.3, from: 0, keeps: false,
+    hand: [
+      key(0, [0.24, -0.48, 0.24], [-0.2, 0.3, 0.9], [0.2, 0.9, 0], 0.5),
+      posed({ ...key(0.4, [-0.1, -0.055, 0.08], [-0.97, 0.1, 0.1], [0.05, 0.05, -0.99], 1), mouth: true }, [OUT, 1.1, 1.1, 1.1, 1.1], { mine: { p: [-0.1, -0.075, 0.33] } }),
+      posed({ ...key(0.52, [-0.1, -0.055, 0.08], [-0.97, 0.1, 0.1], [0.05, 0.05, -0.99], 1), mouth: true }, [OUT, 1.1, 1.1, 1.1, 1.1], { mine: { p: [-0.1, -0.075, 0.33] } }),
+      posed({ ...key(1, [0.14, -0.05, 0.09], [-0.9, 0.15, 0.3], [-0.2, 0.05, -0.97], 1), mouth: true }, [OUT, 1.1, 1.1, 1.1, 1.1], { mine: { p: [0.22, -0.065, 0.33] } }),
+      posed(key(1.2, [0.25, -0.18, 0.28], [-0.6, 0.1, 0.8], [-0.5, 0.3, -0.8], 1), [OUT, 1.1, 1.1, 1.1, 1.1]),
+      key(1.7, [0.26, -0.58, 0.22], [0, -0.7, 0.6], [0.2, 0.6, 0.8], 0.4),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.45, 0.06, 0, -0.08, 0), body(1, -0.08, 0, -0.1, 0), body(1.7, 0, 0, 0, 0)],
+  },
+  // Palm up, and the fingers say "come on then", twice.
+  beckon: {
+    release: 0.6, end: 1.85, cocked: 0.3, from: 0, keeps: false,
+    hand: [
+      key(0, [0.24, -0.5, 0.26], [-0.1, 0.2, 0.97], [0.3, 0.9, 0], 0.4),
+      posed(key(0.36, [0.16, -0.17, 0.44], [-0.05, 0.3, 0.95], [0.98, 0.1, 0], 0), [0, STRAIGHT, STRAIGHT, STRAIGHT, STRAIGHT]),
+      ...[0.6, 1.02].flatMap((t) => [
+        posed(key(t, [0.16, -0.15, 0.42], [-0.05, 0.45, 0.9], [0.98, 0.1, 0], 0), [0.1, 0.75, 0.8, 0.85, 0.9]),
+        posed(key(t + 0.2, [0.16, -0.17, 0.44], [-0.05, 0.3, 0.95], [0.98, 0.1, 0], 0), [0, STRAIGHT, STRAIGHT, STRAIGHT, STRAIGHT]),
+      ]),
+      key(1.85, [0.25, -0.58, 0.22], [0, -0.7, 0.6], [0.2, 0.6, 0.8], 0.3),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.36, 0.1, -0.05, -0.08, 0), body(1.25, 0.1, -0.05, -0.1, 0), body(1.85, 0, 0, 0, 0)],
+  },
+  thumbsUp: {
+    release: 0.4, end: 1.6, cocked: 0.25, from: 0, keeps: false,
+    hand: [
+      key(0, [0.24, -0.5, 0.26], [-0.1, 0.2, 0.97], [0.3, 0.9, 0], 0.5),
+      posed(key(0.3, [0.17, -0.14, 0.4], [-0.72, 0, 0.7], [0, 1, 0], 1), [0.3, 1, 1, 1, 1]),
+      posed(key(0.42, [0.17, -0.11, 0.44], [-0.72, 0, 0.7], [0, 1, 0], 1), [OUT, 1.1, 1.1, 1.1, 1.1]),
+      posed(key(1.15, [0.17, -0.115, 0.44], [-0.72, 0, 0.7], [0, 1, 0], 1), [OUT, 1.1, 1.1, 1.1, 1.1]),
+      key(1.6, [0.25, -0.58, 0.22], [0, -0.7, 0.6], [0.2, 0.6, 0.8], 0.4),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.42, 0.08, 0.02, 0.05, 0.02), body(0.7, 0.08, 0.02, -0.02, 0.02), body(1.6, 0, 0, 0, 0)],
+  },
+  // Open hand over the eyes, and a slow shake of the head. Your own hand stays on your brow, so you still see the room.
+  facepalm: {
+    release: 0.42, end: 2.1, cocked: 0.25, from: 0, keeps: false,
+    hand: [
+      key(0, [0.24, -0.5, 0.26], [-0.1, 0.3, 0.9], [0.5, 0.7, 0], 0.2),
+      { ...key(0.25, [0.1, 0.03, 0.2], [-0.35, 0.93, -0.1], [0.9, 0.35, 0.1], 0.1), mouth: true, mine: { ...BROW, p: [0.16, -0.02, 0.26] } },
+      { ...key(0.42, [0.035, 0.07, 0.065], [-0.35, 0.92, -0.15], [0.92, 0.35, 0.05], 0.15), mouth: true, mine: BROW },
+      { ...key(1.45, [0.035, 0.065, 0.065], [-0.35, 0.92, -0.15], [0.92, 0.35, 0.05], 0.2), mouth: true, mine: BROW },
+      key(2.1, [0.25, -0.58, 0.22], [0, -0.7, 0.6], [0.2, 0.6, 0.8], 0.3),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.42, 0, 0.08, 0.3, 0), body(0.75, 0.1, 0.08, 0.32, 0), body(1.05, -0.1, 0.08, 0.32, 0), body(1.4, 0.04, 0.08, 0.3, 0), body(2.1, 0, 0, 0, 0)],
+    beats: [{ t: 0.42, what: "slap" }],
+  },
 };
+
+const EMOTES = new Set<GestureKind>(["drink", "finger", "light", "discard", "clap", "throat", "beckon", "thumbsUp", "facepalm"]);
+export const isEmote = (kind: GestureKind | undefined): boolean => kind !== undefined && EMOTES.has(kind);
 
 /** A thing from the room, or a hotbar item. */
 export type Holding = PropKind | SabotageId;
@@ -290,6 +454,8 @@ export type Gesture = {
   onRelease: (() => void) | null;
   /** World position to reach for ("grab"). */
   at: { x: number; y: number; z: number } | null;
+  /** A beat that doesn't happen this time: the cap is off already. */
+  skip: Beat | null;
 };
 
 function fire(g: Gesture): void {
@@ -299,17 +465,19 @@ function fire(g: Gesture): void {
 }
 
 /** Starts a move. One that is cut short still lets go of what it held, so nothing waits forever. */
-export function startGesture(who: AvatarRuntime, kind: GestureKind, opts: Partial<Pick<Gesture, "item" | "t" | "onRelease" | "at">> = {}): void {
+export function startGesture(who: AvatarRuntime, kind: GestureKind, opts: Partial<Pick<Gesture, "item" | "t" | "onRelease" | "at" | "skip">> = {}): void {
   const old = who.gesture;
-  who.gesture = { kind, item: null, t: 0, released: false, onRelease: null, at: null, ...opts };
+  who.gesture = { kind, item: null, t: 0, released: false, onRelease: null, at: null, skip: null, ...opts };
   if (old) fire(old);
 }
 
 export function advanceGesture(who: AvatarRuntime, dt: number): void {
   const g = who.gesture;
   if (!g) return;
+  const before = g.t;
   g.t += dt;
   const def = GESTURES[g.kind];
+  for (const b of def.beats ?? []) if (b.t > before && b.t <= g.t && b.what !== g.skip) bus.emit("gesture:beat", { who, what: b.what });
   if (g.t >= def.release) fire(g);
   if (g.t >= def.end && who.gesture === g) who.gesture = null;
 }

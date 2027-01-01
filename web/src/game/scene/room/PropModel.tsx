@@ -36,7 +36,7 @@ function crumpled(r: number): THREE.BufferGeometry {
   return g;
 }
 
-function build(kind: PropKind, skin: RoomMatKey | undefined): Part[] {
+function build(kind: PropKind, skin: RoomMatKey | undefined, open: boolean): Part[] {
   const k = new Kit<RoomMatKey>();
   switch (kind) {
     case "bottle": {
@@ -49,7 +49,7 @@ function build(kind: PropKind, skin: RoomMatKey | undefined): Part[] {
         20,
       );
       k.cyl("label", r * 1.02, r * 1.02, h * 0.26, [0, base + h * 0.3, 0], [0, 0, 0], 20, true);
-      k.cyl("brass", r * 0.42, r * 0.42, 0.012, [0, base + h - 0.006, 0], [0, 0, 0], 14);
+      if (!open) k.cyl("brass", r * 0.42, r * 0.42, 0.012, [0, base + h - 0.006, 0], [0, 0, 0], 14);
       break;
     }
     case "paper":
@@ -101,11 +101,12 @@ function build(kind: PropKind, skin: RoomMatKey | undefined): Part[] {
   return k.build();
 }
 
-export function PropModel({ kind, skin, shadows }: { kind: PropKind; skin?: RoomMatKey; shadows: boolean }) {
+/** `open`: a bottle without its cap. */
+export function PropModel({ kind, skin, open = false, shadows }: { kind: PropKind; skin?: RoomMatKey; open?: boolean; shadows: boolean }) {
   if (kind === "tv") return <ItemModel kind="tv" shadows={shadows} />;
-  const id = `${kind}-${skin ?? ""}`;
+  const id = `${kind}-${skin ?? ""}${open ? "-open" : ""}`;
   let parts = cache.get(id);
-  if (!parts) cache.set(id, (parts = build(kind, skin)));
+  if (!parts) cache.set(id, (parts = build(kind, skin, open)));
   const mats = roomMaterials();
   return (
     <>

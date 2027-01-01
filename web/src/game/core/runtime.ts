@@ -50,6 +50,18 @@ export type AvatarRuntime = {
   /** Middle of the right palm (between both hands when `both`), and how a held item sits in it. */
   hand: { pos: THREE.Vector3; quat: THREE.Quaternion };
   mouth: THREE.Vector3;
+  /** Which way the head is turned. */
+  face: THREE.Quaternion;
+  /** Between their lips, or null. `left`: seconds until it's finished. */
+  cigarette: {
+    lit: boolean;
+    left: number;
+    /** Seconds into a drag, or -1, and until the next one comes by itself. */
+    drag: number;
+    next: number;
+    /** A drag they took on purpose: it burns down faster. */
+    deep: boolean;
+  } | null;
   /** Where the limbs are, for the hitboxes. `fresh` is set each time the character is posed. */
   joints: { at: Record<Joint, THREE.Vector3>; fresh: boolean };
   /** This player's cue in world space: tip, unit direction from tip to butt, and 0..1 at the table. */
@@ -82,6 +94,10 @@ export type EyeRuntime = {
   height: number;
   /** 0..1: bent over the table. */
   lean: number;
+  /** Where you see your own mouth: a little ahead of the real one, so what's in it is in view. */
+  mouth: THREE.Vector3;
+  /** The camera's rotation. */
+  quat: THREE.Quaternion;
 };
 
 export type Playback = {
@@ -136,6 +152,8 @@ function avatar(x: number, z: number, yaw: number): AvatarRuntime {
     rigged: false,
     hand: { pos: new THREE.Vector3(), quat: new THREE.Quaternion() },
     mouth: new THREE.Vector3(),
+    face: new THREE.Quaternion(),
+    cigarette: null,
     joints: { at: Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<Joint, THREE.Vector3>, fresh: false },
     cue: { tip: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), aim: 0, shown: false, grip: CARRY_GRIP, sling: 0, reach: 0, twist: 0, chalk: 0 },
   };
@@ -147,7 +165,7 @@ export const rt = keep("rt", () => ({
   other: avatar(2.4, -1.4, -Math.PI * 0.5),
   /** Where you look: yaw, pitch (positive = down), and how far upright you are over a shot. */
   cam: { yaw: -Math.PI * 0.55, pitch: 0.22, aimPitch: 0.2 },
-  eye: { pos: new THREE.Vector3(-2.3, 1.6, 0.9), yaw: 0, pitch: 0, height: 1.6, lean: 0 } as EyeRuntime,
+  eye: { pos: new THREE.Vector3(-2.3, 1.6, 0.9), yaw: 0, pitch: 0, height: 1.6, lean: 0, mouth: new THREE.Vector3(), quat: new THREE.Quaternion() } as EyeRuntime,
   cue: { angle: 0, pull: 0, strike: -1, lift: 0.07, visible: false, owner: "me" } as CueRuntime,
   playback: null as Playback | null,
   /** Cue-ball preview position while placing ball in hand. */
@@ -193,6 +211,7 @@ export function resetRuntime(): void {
     body.cue.sling = 0;
     body.cue.reach = 0;
     body.cue.chalk = 0;
+    body.cigarette = null;
   }
   rt.me.pos.set(-2.3, 0, 0.9);
   rt.cam.yaw = -Math.PI * 0.55;

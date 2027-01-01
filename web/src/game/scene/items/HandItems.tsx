@@ -145,6 +145,7 @@ export function heldPose(kind: string, pos: THREE.Vector3, quat: THREE.Quaternio
 function HeldProp({ id, body, shadows }: { id: string | null; body: AvatarRuntime; shadows: boolean }) {
   const prop = useRef<THREE.Group>(null);
   const spawn = id ? PROP_SPAWNS.find((p) => p.id === id) : undefined;
+  const open = useRoom((s) => id !== null && s.sips[id] !== undefined);
   // After the characters (Avatar.tsx) have moved their hands.
   useFrame(() => {
     if (!prop.current || !spawn) return;
@@ -154,7 +155,7 @@ function HeldProp({ id, body, shadows }: { id: string | null; body: AvatarRuntim
   return (
     spawn && (
       <group ref={prop} visible={false}>
-        <PropModel kind={spawn.kind} skin={spawn.skin} shadows={shadows} />
+        <PropModel kind={spawn.kind} skin={spawn.skin} open={open} shadows={shadows} />
       </group>
     )
   );

@@ -10,6 +10,8 @@ import { AIM, CAMERA, ITEM, ROOM, SHOT, WALK } from "../core/constants";
 import { BALL_R, BALL_Y, HX, HZ, TABLE_H } from "../core/tables";
 import { director } from "../core/director";
 import { resolveBotCollision, walkBot } from "../core/botWalk";
+import { tipsy } from "../core/emotes";
+import { steerWheel } from "../core/emoteWheel";
 import { bus } from "../core/events";
 import { bodyMotion } from "../core/gestures";
 import { distanceToTable, resolveTableCollision, wrapAngle } from "../core/geometry";
@@ -41,6 +43,10 @@ const LEAN_DROP = 0.5;
 const NECK = { forward: 0.13, down: 0.07 };
 /** After your shot the head follows the balls this quickly, until you move the mouse. */
 const FOLLOW_RATE = 2.4;
+/** Two bottles down: how far the cue drifts, how much of it is left in fine aim, and the sway on foot and at the table (radians). */
+const TIPSY = { drift: 0.024, fine: 0.5, sway: 0.055, swayAiming: 0.018 };
+/** Your mouth, right, up and back of the camera. Further out than it is, or you'd never see a cigarette in it. */
+const MOUTH = [0.05, -0.071, -0.13] as const;
 /** Before the scene, in this order: Rig, Cue, Avatar, HandItems. */
 const ORDER = -30;
 
@@ -90,6 +96,11 @@ export function Rig() {
       mouse: new THREE.Vector2(),
       /** Air horn wobble currently included in rt.cue.angle. */
       tremor: 0,
+      /** The same for being tipsy. */
+      drift: 0,
+      /** The right button is down, and how much that has steadied the hand so far. */
+      fine: false,
+      steady: 1,
       /** You moved the mouse since your last shot: stop following the balls for you. */
       looked: false,
       vel: new THREE.Vector2(),
@@ -185,6 +196,7 @@ export function Rig() {
 
     const onPointerDown = (e: PointerEvent) => {
       unlockAudio();
+      cam.fine = (e.buttons & 2) !== 0;
       const s = useGame.getState();
       if (s.paused) return;
       if (s.control === "placing") {
@@ -208,6 +220,7 @@ export function Rig() {
       }
     };
     const onPointerUp = (e: PointerEvent) => {
+      cam.fine = (e.buttons & 2) !== 0;
       if (e.button !== 0 || !rt.mouse.down) return;
       rt.mouse.down = false;
       const s = useGame.getState();
@@ -224,6 +237,8 @@ export function Rig() {
       if (!locked) trackMouse(e);
       const move = filter.feed(e.movementX, e.movementY, e.timeStamp);
       const cfg = getSettings();
+      if (steerWheel(move.x, move.y)) return;
+      cam.fine = (e.buttons & 2) !== 0;
       // Tip key held: the mouse moves the hit point on the cue ball and the aim stays put.
       if (s.control === "aim" && !rt.mouse.down && pressed("moveTip")) {
         director.setSpin(s.spinX + move.x * AIM.tipSensitivity, s.spinY - move.y * AIM.tipSensitivity);
@@ -337,6 +352,15 @@ export function Rig() {
       cam.tremor = wobble;
     } else cam.tremor = 0;
 
+    // Tipsy: the cue wanders slowly, so the shot is a matter of timing.
+    cam.steady += ((cam.fine ? TIPSY.fine : 1) - cam.steady) * (1 - Math.exp(-5 * delta));
+    if (s.control === "aim" && tipsy.level > 0) {
+      const t = state.clock.elapsedTime;
+      const drift = TIPSY.drift * tipsy.level * cam.steady * (Math.sin(t * 1.9) * 0.62 + Math.sin(t * 3.1 + 1.3) * 0.26 + Math.sin(t * 0.8 + 0.4) * 0.12);
+      rt.cue.angle += drift - cam.drift;
+      cam.drift = drift;
+    } else cam.drift = 0;
+
     // ---- Movement ----
     const table = atTable();
     const cue = s.game?.balls[0];
@@ -417,7 +441,7 @@ export function Rig() {
     cam.stanceTime += delta;
 
     if (stance === "table" && cue) {
-      const a = rt.cue.angle - cam.tremor; // steady eyes, shaky cue
+      const a = rt.cue.angle - cam.tremor - cam.drift; // steady eyes, shaky cue
       const p = rt.cam.aimPitch;
       const d = cam.reach;
       // The head stays still through the stroke. Raising the view is straightening your back.
@@ -488,6 +512,15 @@ export function Rig() {
     camera.rotateX(-m.nod * feel);
     camera.rotateY(m.twist * 0.07 * feel);
     camera.rotateZ(m.twist * 0.05 * feel);
+    if (tipsy.level > 0 && !calm) {
+      const t = state.clock.elapsedTime;
+      const k = tipsy.level * THREE.MathUtils.lerp(TIPSY.sway, TIPSY.swayAiming, eye.lean);
+      camera.rotateZ((Math.sin(t * 0.9) * 0.7 + Math.sin(t * 1.7 + 2) * 0.3) * k);
+      camera.rotateY((Math.sin(t * 0.7 + 1) * 0.6 + Math.sin(t * 1.3) * 0.2) * k);
+      camera.rotateX(Math.sin(t * 1.1 + 0.5) * 0.45 * k);
+    }
+    eye.quat.copy(camera.quaternion);
+    eye.mouth.set(...MOUTH).applyQuaternion(camera.quaternion).add(camera.position);
 
     // FOV: tension while drawing the cue back, a punch on the strike.
     const striking = rt.cue.owner === "me" && rt.cue.strike >= 0 && rt.cue.strike < SHOT.strikeTime + 0.03;

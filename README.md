@@ -105,7 +105,8 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 | 1 to 5 | Take out a sabotage item on your opponent's turn. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
 | V | Voice chat in online matches: turn it on, then mute and unmute, or hold to talk |
-| R | Chalk your cue, with a chalk in your hand (there's one on the drink rail and one at the cue rack) |
+| R | Use what you hold: chalk your cue (there's a chalk on the drink rail and one at the cue rack), or drink from a bottle |
+| Q | Hold for the gesture wheel: move the mouse to one and let go. Tap to repeat the last one. Needs an empty right hand |
 | E | Step up to the shot when it's your turn and you're at the table |
 | Esc | Menu |
 
@@ -180,6 +181,13 @@ stay on course. It costs nothing and earns nothing.
 
 Chalk is for your cue: pick one up and press R. The tip turns bright blue and wears off over a few shots. Your
 opponent sees it, and it doesn't change how the cue ball behaves.
+
+A bottle holds three drinks. Finish two whole bottles and you're tipsy for a minute: your view sways and your cue drifts
+while you aim. The ball still goes exactly where the cue points, and fine aim halves the drift. Empty bottles are
+replaced at the bar.
+
+Gestures, cigarettes included, are only for show. Press X to take a drag, which burns the cigarette down faster. The bot uses a few too. Settings, Controls can hide the other
+player's.
 
 Finished racks pay chips and XP: more for a win, for potted balls and for sabotage that worked, less against an easier
 bot. Racks against the bot pay at most 10 times a day. Levels unlock more items, characters, clothes, hats, glasses, cues and cloths. The everyday characters are free; the

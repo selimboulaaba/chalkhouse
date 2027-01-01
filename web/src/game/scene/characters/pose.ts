@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import { BALL_R, BALL_Y } from "../../core/tables";
-import { between, bodyMotion, GESTURES, HOLD, HOLD_BOTH, throwOf, type Gesture, type HandKey } from "../../core/gestures";
+import { between, bodyMotion, GESTURES, HOLD, HOLD_BOTH, throwOf, type Fingers, type Gesture, type HandKey } from "../../core/gestures";
 import { holdOf, twoHanded } from "../../core/hands";
 import { JOINTS, rt, type AvatarRuntime } from "../../core/runtime";
 import { useGame } from "../../core/store";
@@ -21,7 +21,8 @@ const NAMES = [
 type BoneName = (typeof NAMES)[number];
 type Side = "L" | "R";
 /** `rest`: how it sits in a relaxed hand. */
-type Finger = { bone: THREE.Object3D; rest: THREE.Quaternion };
+type Finger = { bone: THREE.Object3D; rest: THREE.Quaternion; /** Place in `Fingers`. */ digit: number };
+const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"];
 export type Bones = Record<BoneName, THREE.Object3D> & { fingers: Record<Side, Finger[]>; thumbs: Record<Side, Finger[]> };
 
 export function findBones(root: THREE.Object3D, idle: THREE.AnimationClip): Bones {
@@ -33,8 +34,8 @@ export function findBones(root: THREE.Object3D, idle: THREE.AnimationClip): Bone
   }
   root.traverse((o) => {
     // Joint 1 of a finger is inside the palm: it doesn't bend.
-    const m = /^(?:(Thumb)[23]|(?:Index|Middle|Ring|Pinky)[234])([LR])$/.exec(o.name);
-    if (m) out[m[1] ? "thumbs" : "fingers"][m[2] as Side].push({ bone: o, rest: relaxed(o, idle) });
+    const m = /^(?:(Thumb)[23]|(Index|Middle|Ring|Pinky)[234])([LR])$/.exec(o.name);
+    if (m) out[m[1] ? "thumbs" : "fingers"][m[3] as Side].push({ bone: o, rest: relaxed(o, idle), digit: DIGITS.indexOf(m[1] ?? m[2]) });
   });
   return out;
 }
@@ -78,6 +79,9 @@ const SLING_VIA = [-0.3, 0.12, 0.08] as const;
 /** The left hand has let go of it from here on. */
 const SLING_LET_GO = [0.72, 0.95] as const;
 export const handOnCue = (sling: number) => 1 - THREE.MathUtils.smoothstep(sling, ...SLING_LET_GO);
+
+/** Where the two thumb bones point when it lies over the fingers: out of the palm, to the index side, along the fingers. */
+const THUMB_OVER = { base: [0.62, -0.4, 0.75], tip: [0.3, -0.85, 0.45] } as const;
 
 /** The shaft lies in the curled fingers, this far out of the palm. */
 const IN_FIST = 0.03;
@@ -194,17 +198,54 @@ function torsoPose(b: Bones, body: AvatarRuntime): void {
   }
 }
 
+const grips = { L: [0, 0, 0, 0, 0], R: [0, 0, 0, 0, 0] };
+
+/** Every finger between two keys. The result is reused by the next call for this hand. */
+function gripOf(a: HandKey, c: HandKey, k: number, s: Side): Fingers {
+  const out = grips[s] as [number, number, number, number, number];
+  for (let i = 0; i < 5; i++) {
+    const from = a.fingers?.[i] ?? a.curl;
+    out[i] = from + ((c.fingers?.[i] ?? c.curl) - from) * k;
+  }
+  return out;
+}
+
 /** Closes the hand, from relaxed: the run clip makes fists, and bending those further leaves no room for the cue. */
-function curl(b: Bones, s: Side, angle: number, w: number): void {
-  for (const f of b.fingers[s]) f.bone.quaternion.slerp(bent.copy(f.rest).multiply(q.setFromAxisAngle(FINGER_AXIS, -angle)), w);
-  for (const f of b.thumbs[s]) f.bone.quaternion.slerp(bent.copy(f.rest).multiply(q.setFromAxisAngle(FINGER_AXIS, -angle * 0.45)), w);
+function curl(b: Bones, s: Side, grip: number | Fingers, w: number): void {
+  const angle = (f: Finger) => (typeof grip === "number" ? grip : f.digit === 0 ? THREE.MathUtils.clamp(grip[0], -0.1, 1) : grip[f.digit]) * 1.15;
+  for (const f of b.fingers[s]) f.bone.quaternion.slerp(bent.copy(f.rest).multiply(q.setFromAxisAngle(FINGER_AXIS, -angle(f))), w);
+  for (const f of b.thumbs[s]) f.bone.quaternion.slerp(bent.copy(f.rest).multiply(q.setFromAxisAngle(FINGER_AXIS, -angle(f) * 0.45)), w);
+}
+
+/** Turns the thumb at its base, out to the side (-1) or over the fingers (2). The hand's axes must be in `along` and `side`. */
+function thumb(b: Bones, s: Side, grip: number, w: number): void {
+  const k = THREE.MathUtils.clamp(grip < 0 ? (-grip - 0.2) / 0.8 : grip - 1, 0, 1) * w;
+  if (k === 0) return;
+  const [base, end] = b.thumbs[s];
+  // `side` is only roughly square to the fingers.
+  n2.copy(side).addScaledVector(along, -along.dot(side)).normalize();
+  if (grip < 0) {
+    n1.subVectors(posOf(end.bone, n1), posOf(base.bone, n3)).normalize();
+    turn(base.bone, q.setFromUnitVectors(n1, n2).slerp(bent.identity(), 1 - k));
+    return;
+  }
+  // Out past the curled fingers first, then the tip lies down over them.
+  const out = point.crossVectors(side, along).normalize().multiplyScalar(s === "R" ? 1 : -1);
+  const across = point2.copy(n2);
+  const aim = (bone: THREE.Object3D, [o, i, a]: readonly [number, number, number]) => {
+    n2.copy(out).multiplyScalar(o).addScaledVector(across, i).addScaledVector(along, a).normalize();
+    n1.set(0, 1, 0).applyQuaternion(bone.getWorldQuaternion(bent)); // bones point along their own y
+    turn(bone, q.setFromUnitVectors(n1, n2).slerp(bent.identity(), 1 - k));
+  };
+  aim(base.bone, THUMB_OVER.base);
+  aim(end.bone, THUMB_OVER.tip);
 }
 
 /**
  * Puts the middle of the palm on `palm`, fingers along `along`, index side towards `side`.
  * `elbow` is where the elbow points.
  */
-function hand(b: Bones, s: Side, elbow: THREE.Vector3, w: number, grip: number): void {
+function hand(b: Bones, s: Side, elbow: THREE.Vector3, w: number, grip: number | Fingers): void {
   if (w < 0.001) return;
   const wrist = b[`Wrist${s}`];
   const middle = b[`Middle2${s}`];
@@ -213,7 +254,8 @@ function hand(b: Bones, s: Side, elbow: THREE.Vector3, w: number, grip: number):
   t.copy(palm).addScaledVector(along, -size);
   reach(b[`UpperArm${s}`], b[`LowerArm${s}`], wrist, t, elbow, w);
   aimHand(b[`LowerArm${s}`], wrist, middle, b[`Index2${s}`], b[`Pinky2${s}`], along, side, w);
-  curl(b, s, grip * 1.15, w);
+  curl(b, s, grip, w);
+  if (typeof grip !== "number") thumb(b, s, grip[0], w);
 }
 
 /**
@@ -312,12 +354,25 @@ function cueHands(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
   hand(b, "R", pole, w.cue * aim * (1 - w.move), 0.95);
 }
 
+/** Where a key puts the palm. */
+function spot(b: Bones, body: AvatarRuntime, k: HandKey, out: THREE.Vector3, mirror: boolean): THREE.Vector3 {
+  const own = body === rt.me;
+  if (own && k.mine) return toPoint(frame, k.mine.p, out, mirror);
+  if (!k.mouth) return toPoint(frame, k.p, out, mirror);
+  toDir(frame, k.p, out, mirror);
+  return out.add(own ? rt.eye.mouth : onHead(b, MOUTH, n3));
+}
+
 /** Loads a pose from the gesture tables into palm, along and side. */
-function load(a: HandKey, c: HandKey, k: number, mirror: boolean): void {
-  palm.lerpVectors(toPoint(frame, a.p, n1, mirror), toPoint(frame, c.p, n2, mirror), k);
+function load(b: Bones, body: AvatarRuntime, a: HandKey, c: HandKey, k: number, mirror: boolean): void {
+  spot(b, body, a, palm, mirror);
+  palm.lerp(spot(b, body, c, n2, mirror), k);
   // Blend the orientation, not the axes: they can turn past each other.
-  handQuat(toDir(frame, a.along, n1, mirror), toDir(frame, a.side, n2, mirror), headQ);
-  handQuat(toDir(frame, c.along, n1, mirror), toDir(frame, c.side, n2, mirror), neckQ);
+  const mine = body === rt.me;
+  const facing = (key: HandKey, out: THREE.Quaternion) =>
+    handQuat(toDir(frame, (mine && key.mine?.along) || key.along, n1, mirror), toDir(frame, (mine && key.mine?.side) || key.side, n2, mirror), out);
+  facing(a, headQ);
+  facing(c, neckQ);
   headQ.slerp(neckQ, k);
   side.set(0, 1, 0).applyQuaternion(headQ);
   along.set(0, 0, 1).applyQuaternion(headQ);
@@ -345,6 +400,7 @@ function chalkHand(body: AvatarRuntime): void {
 }
 
 const needsBoth = (g: Gesture | null) => g?.kind === "heave" || g?.kind === "lift";
+const movesBoth = (g: Gesture | null) => needsBoth(g) || g?.kind === "clap";
 /** Moves start from, and end in, the way this very thing is held. */
 const own = (k: HandKey, ready: HandKey): HandKey => (k.p === HOLD.p || k.p === HOLD_BOTH.p ? ready : k);
 
@@ -354,7 +410,7 @@ function freeHand(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
   const carry = Math.max(w.carry, w.both);
   if (carry < 0.001 && w.move < 0.001) return;
   eyeFrame(body, frame);
-  const two = w.both > w.carry || needsBoth(g);
+  const two = w.both > w.carry || movesBoth(g);
   const sides: Side[] = two ? ["R", "L"] : ["R"];
 
   const ready = holdOf(body);
@@ -366,10 +422,10 @@ function freeHand(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
         const def = GESTURES[throwOf(body.holding)];
         const [a0, c0, k] = between(def.hand, body.charge * def.cocked);
         const [a, c] = [own(a0, ready), own(c0, ready)];
-        load(a, c, k, mirror);
-        hand(b, s, elbowR(mirror), carry * free, a.curl + (c.curl - a.curl) * k);
+        load(b, body, a, c, k, mirror);
+        hand(b, s, elbowR(mirror), carry * free, gripOf(a, c, k, s));
       } else {
-        load(ready, ready, 0, mirror);
+        load(b, body, ready, ready, 0, mirror);
         hand(b, s, elbowR(mirror), carry * free, ready.curl);
       }
     }
@@ -378,7 +434,7 @@ function freeHand(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
       const [a, c] = [own(a0, ready), own(c0, ready)];
       // The cue stays upright wherever you look, so the hand on it does too.
       if (g.kind === "chalk") eyeFrame(body, frame, true);
-      load(a, c, k, mirror);
+      load(b, body, a, c, k, mirror);
       if (g.at) {
         // Reaching for something: blend towards it, as far as the arm goes.
         const { from, release, end } = GESTURES[g.kind];
@@ -388,7 +444,7 @@ function freeHand(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
         palm.lerp(point, pull * pull * (3 - 2 * pull));
       }
       if (g.kind === "chalk") chalkHand(body);
-      hand(b, s, elbowR(mirror), w.move * free, a.curl + (c.curl - a.curl) * k);
+      hand(b, s, elbowR(mirror), w.move * free, gripOf(a, c, k, s));
     }
   }
 }
@@ -417,6 +473,7 @@ function report(b: Bones, body: AvatarRuntime): void {
 
   if (body === rt.me) toPoint(eyeFrame(body, frame), [0, -0.085, 0.09], body.mouth);
   else onHead(b, MOUTH, body.mouth);
+  b.HatAt.getWorldQuaternion(body.face);
   body.rigged = true;
 }
 

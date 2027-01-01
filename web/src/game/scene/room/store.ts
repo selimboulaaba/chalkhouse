@@ -22,18 +22,24 @@ type RoomStore = {
   touched: Record<string, true>;
   /** Label of the held prop, or null. */
   holding: string | null;
-  /** Your cue is being chalked. */
+  /** You are chalking your cue, or drinking. */
   chalking: boolean;
   /** 0 when not charging a throw, else 0..1 of the full charge. */
   charge: number;
   binShots: number;
+  /** Bottles without their cap, by id: how often someone drank from them. */
+  sips: Record<string, number>;
+  /** You had too much. */
+  tipsy: boolean;
+  /** You have a lit cigarette. */
+  smoking: boolean;
   toast: RoomToast | null;
   /** What the jukebox is playing, or null. */
   song: Song | null;
 };
 
 export const useRoom = keep("room-store", () =>
-  create<RoomStore>(() => ({ target: null, heldId: null, otherHeldId: null, touched: {}, holding: null, chalking: false, charge: 0, binShots: 0, toast: null, song: null })),
+  create<RoomStore>(() => ({ target: null, heldId: null, otherHeldId: null, touched: {}, holding: null, chalking: false, charge: 0, binShots: 0, sips: {}, tipsy: false, smoking: false, toast: null, song: null })),
 );
 
 let toastId = 0;
@@ -123,6 +129,8 @@ export function unmountProp(p: PropEntry): void {
 
 /** Puts a prop back where it started, at rest. */
 export function respawnProp(p: PropEntry): void {
+  const { [p.id]: opened, ...sips } = useRoom.getState().sips;
+  if (opened !== undefined) useRoom.setState({ sips }); // a fresh bottle
   const b = p.body;
   b.setTranslation(p.spawnPos, true);
   b.setRotation(p.spawnRot, true);

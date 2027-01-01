@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useKeyLabel } from "@/lib/keys";
 import { useSettings, type KeyAction } from "@/lib/settings";
 import { Kbd } from "@/ui";
+import { SIPS } from "../core/emotes";
 import { useGame } from "../core/store";
 import { useRoom } from "../scene/room/store";
 import styles from "./interact.module.css";
@@ -25,7 +26,9 @@ export function InteractHud() {
   const target = useRoom((s) => s.target);
   const holding = useRoom((s) => s.holding);
   const chalk = useRoom((s) => s.heldId?.startsWith("chalk") ?? false);
+  const drinks = useRoom((s) => (s.heldId?.startsWith("bottle") ? SIPS - (s.sips[s.heldId] ?? 0) : -1));
   const chalking = useRoom((s) => s.chalking);
+  const smoking = useRoom((s) => s.smoking);
   const charge = useRoom((s) => s.charge);
   const binShots = useRoom((s) => s.binShots);
   const toast = useRoom((s) => s.toast);
@@ -59,6 +62,19 @@ export function InteractHud() {
                   <span className={styles.divider} />
                 </>
               )}
+              {drinks > 0 && (
+                <>
+                  <Kbd>{k("chalk")}</Kbd>
+                  <span>{drinks === SIPS ? "Drink" : `Drink, ${drinks} left`}</span>
+                  <span className={styles.divider} />
+                </>
+              )}
+              {drinks === 0 && (
+                <>
+                  <span>Empty</span>
+                  <span className={styles.divider} />
+                </>
+              )}
               <Kbd>Click</Kbd>
               <span>or</span>
               <Kbd>{k("interact")}</Kbd>
@@ -76,10 +92,21 @@ export function InteractHud() {
           )}
         </div>
       ) : (
-        target && (
+        (target || smoking) && (
           <div className={styles.prompt}>
-            <Kbd>{k("interact")}</Kbd>
-            <span>{target.label}</span>
+            {target && (
+              <>
+                <Kbd>{k("interact")}</Kbd>
+                <span>{target.label}</span>
+              </>
+            )}
+            {target && smoking && <span className={styles.divider} />}
+            {smoking && (
+              <>
+                <Kbd>{k("smoke")}</Kbd>
+                <span>Take a drag</span>
+              </>
+            )}
           </div>
         )
       )}

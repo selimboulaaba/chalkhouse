@@ -4,7 +4,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { GESTURES } from "../core/gestures";
+import { GESTURES, isEmote } from "../core/gestures";
 import { AIM, SHOT } from "../core/constants";
 import { BALL_R, BALL_Y, CUSHION_DEPTH, HX, HZ, RAIL_Y } from "../core/tables";
 import { bus } from "../core/events";
@@ -166,11 +166,11 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
     const c = body.cue;
     c.shown = body.visible;
     // Both hands needed: the cue goes on the back until they're free again.
-    const needed = body.both || body.gesture?.kind === "lift" || body.gesture?.kind === "heave";
+    const needed = body.both || body.gesture?.kind === "lift" || body.gesture?.kind === "heave" || body.gesture?.kind === "clap";
     c.sling = THREE.MathUtils.clamp(c.sling + (needed ? delta / SLING_TIME.up : -delta / SLING_TIME.down), 0, 1);
     const shooting = rt.cue.visible && rt.cue.owner === side && !!ball?.on_table && (side === "other" || control === "aim" || control === "shooting");
     // Seen from here they are on their shot already.
-    if (shooting && body.gesture?.kind === "chalk") body.gesture = null;
+    if (shooting && (body.gesture?.kind === "chalk" || isEmote(body.gesture?.kind))) body.gesture = null;
     chalkUp(body, delta);
     mats.tip.color.lerpColors(TIP_WORN, TIP_CHALKED, c.chalk);
     const step = delta / SWING_TIME;

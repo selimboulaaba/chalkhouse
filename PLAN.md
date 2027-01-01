@@ -225,6 +225,7 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
 - Client: `jukebox{on}`. Server to the room, and to whoever joins: `jukebox{on, seed, at}`. Every note follows from `seed`
   and the beat, and `at` is how many seconds in the song is, so everyone hears the same music at the same point.
 - Client: `chalk`, sent on to the other player as `chalk{user_id}`: they are chalking their cue. Only for looks.
+- Client: `emote{name}`, sent on as `emote{user_id,name}`: `finger`, `clap`, `beckon`, `thumbs_up`, `facepalm`, `throat`, `cigarette`, `cigarette_out`, `puff` or `drink`. Only for looks; about one a second.
 - Server to one player: `profile{profile}` after a consumable is spent, `rewards{grant}` when a rack ends.
 - Shots and items are locked while either is still playing out (thrown items fly 0.55 s, then the shock runs).
 

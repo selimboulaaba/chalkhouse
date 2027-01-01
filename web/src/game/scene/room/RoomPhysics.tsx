@@ -23,6 +23,7 @@ import { ROOM, WALK } from "../../core/constants";
 import { HX, HZ, TABLE_H, TABLE_OUT_X, TABLE_OUT_Z } from "../../core/tables";
 import { useTable } from "../../core/useTable";
 import { director } from "../../core/director";
+import { SIPS } from "../../core/emotes";
 import { bus } from "../../core/events";
 import { resolveTableCollision } from "../../core/geometry";
 import { rt } from "../../core/runtime";
@@ -59,6 +60,8 @@ const THICK = 0.5;
 const PLAYER_H = 1.8;
 /** Slower hits than this (m/s) are silent: props settling, not landing. */
 const QUIET = 0.3;
+/** An empty bottle is swapped for a full one at the bar after lying around this long (seconds). */
+const EMPTY_LINGER = 30;
 /** Sudden changes of speed (m/s) in something already lying there: a bottle tipping over, a cue slapping down. */
 const JOLT = 0.5;
 /** Hits on a player harder than this (m/s) make them jump. */
@@ -214,6 +217,7 @@ function hit(p: PropEntry, name: string | undefined, normal: { x: number; y: num
 
 function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
   const held = useRoom((s) => s.heldId === spawn.id || s.otherHeldId === spawn.id);
+  const open = useRoom((s) => s.sips[spawn.id] !== undefined);
   const entry = useRef<PropEntry | null>(null);
   const model = useRef<THREE.Group>(null);
 
@@ -295,7 +299,7 @@ function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
     >
       <PropCollider kind={spawn.kind} />
       <group ref={model} visible={!held}>
-        <PropModel kind={spawn.kind} skin={spawn.skin} shadows={shadows && !spawn.mounted} />
+        <PropModel kind={spawn.kind} skin={spawn.skin} open={open} shadows={shadows && !spawn.mounted} />
       </group>
     </RigidBody>
   );
@@ -465,8 +469,9 @@ function PropRules() {
         resolveRoomCollision(feet, WALK.bodyRadius);
         const stranded = Math.hypot(feet.x - t.x, feet.z - t.z) > REACH || t.y > 2.1 || (t.x > 4.9 && Math.abs(t.z - 0.2) < 2);
         const astray = p.kind === "tv" && Math.hypot(t.x - p.spawnPos.x, t.z - p.spawnPos.z) > 0.6;
-        p.strandedTime = stranded || astray ? p.strandedTime + dt : 0;
-        if (p.strandedTime > (stranded ? STRANDED_LINGER : TV_LINGER)) sendHome(p);
+        const empty = (useRoom.getState().sips[p.id] ?? 0) >= SIPS;
+        p.strandedTime = stranded || astray || empty ? p.strandedTime + dt : 0;
+        if (p.strandedTime > (stranded ? STRANDED_LINGER : empty ? EMPTY_LINGER : TV_LINGER)) sendHome(p);
       }
     }
   });

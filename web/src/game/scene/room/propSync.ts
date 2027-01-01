@@ -25,6 +25,7 @@ const SAMPLE = 0.05;
 const FLUSH = 0.08;
 /** How far behind the other player's actions are shown: a message's worth, plus an uneven connection. */
 const DELAY = 0.16;
+export const PROP_DELAY = DELAY;
 /** The other clock jumped (seconds): a reloaded page, or a connection that hung. */
 const JUMP = 2;
 /** Two places further apart than this (seconds) have a rest between them. */

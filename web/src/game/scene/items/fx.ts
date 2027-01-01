@@ -252,6 +252,32 @@ export class ItemEffects {
     for (let i = 0; i < 4; i++) this.drops.spawn(x, y, z, rnd(-0.12, 0.12), rnd(-0.1, 0.1), rnd(-0.12, 0.12), rnd(0.0012, 0.0022), 0.6, "#6FA5E0");
   }
 
+  /** Smoke blown out of the mouth at `p`, along `dir`: more of it after a deep drag. Thin in front of your own eyes. */
+  exhale(p: THREE.Vector3, dir: THREE.Vector3, mine: boolean, deep: boolean): void {
+    for (let i = 0; i < (deep ? 15 : 9) * this.budget; i++) {
+      const v = rnd(0.35, 0.95);
+      const s = 0.09;
+      this.puffs.spawn(p.x, p.y, p.z, dir.x * v + rnd(-s, s), dir.y * v + rnd(-s, s), dir.z * v + rnd(-s, s), rnd(0.03, 0.06), rnd(1, 1.9), mine ? 0.1 : 0.26, "#C9CCD2");
+    }
+  }
+
+  /** A thread of smoke off the tip. */
+  wisp(p: THREE.Vector3, mine: boolean): void {
+    this.puffs.spawn(p.x, p.y, p.z, rnd(-0.03, 0.03), rnd(0.18, 0.26), rnd(-0.03, 0.03), rnd(0.008, 0.014), rnd(0.9, 1.5), mine ? 0.1 : 0.2, "#D3D6DB");
+  }
+
+  /** What's left of it, still glowing. */
+  butt(p: THREE.Vector3, vel: THREE.Vector3): void {
+    this.drops.spawn(p.x, p.y, p.z, vel.x, vel.y, vel.z, 0.011, 1.6, "#E9E2D4");
+    for (let i = 0; i < 5; i++) this.sparks.spawn(p.x, p.y, p.z, vel.x * rnd(0.6, 1) + rnd(-0.2, 0.2), vel.y + rnd(-0.2, 0.3), vel.z * rnd(0.6, 1) + rnd(-0.2, 0.2), rnd(0.003, 0.006), rnd(0.3, 0.7), "#FF8A3C");
+  }
+
+  /** A brass cap jumps off a bottle. */
+  cap(p: THREE.Vector3, up: THREE.Vector3): void {
+    this.chunks.spawn(p.x, p.y, p.z, up.x + rnd(-0.5, 0.5), up.y + rnd(1, 1.5), up.z + rnd(-0.5, 0.5), 0.022, 1.6, "#C9A04E");
+    for (let i = 0; i < 6 * this.budget; i++) this.drops.spawn(p.x, p.y, p.z, rnd(-0.25, 0.25), rnd(0.2, 0.7), rnd(-0.25, 0.25), rnd(0.002, 0.005), 0.5, "#FFF3D6");
+  }
+
   smashTv(x: number, z: number): void {
     if (this.time - this.lastSmash < 2) return;
     this.lastSmash = this.time;
@@ -526,6 +552,9 @@ export function setActiveEffects(fx: ItemEffects): void {
 export function clearActiveEffects(fx: ItemEffects): void {
   if (active === fx) active = null;
 }
+
+/** The effects on screen now, if any. */
+export const effects = (): ItemEffects | null => active;
 
 /** Called by RoomPhysics the moment the thrown TV touches the cloth. */
 export function smashTv(x: number, z: number): void {

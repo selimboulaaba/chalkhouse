@@ -161,6 +161,55 @@ function chalkRub({ x, y, z }: GameEvents["cue:chalk"]): void {
   sound("pebble", 0.07, at, { rate: 1.4 });
 }
 
+/** Two hollow hands. */
+function clap(at: SoundSpot): void {
+  sound("body", 0.5, at, { rate: 2.3 });
+  const o = open();
+  if (!o) return;
+  hiss(o, 0, 1250, 0.5 * at.gain, 0.075, { q: 0.9, attack: 0.001 });
+  hiss(o, 0.008, 2600, 0.2 * at.gain, 0.05, { q: 0.8, attack: 0.001 });
+}
+
+/** The glottis closes on a mouthful of beer: a low note that drops, then a little rise. */
+function gulp(at: SoundSpot): void {
+  const o = open();
+  if (!o) return;
+  tone(o, 0, [190, 105, 165], 0.2 * at.gain, 0.15, { attack: 0.015, hold: 0.04 });
+  hiss(o, 0.02, 420, 0.1 * at.gain, 0.12, { q: 2.5, to: 760, attack: 0.02 });
+}
+
+/** Cap off, and the gas behind it. */
+function popCap(at: SoundSpot): void {
+  sound("plop", 0.35, at, { rate: 1.5 });
+  sound("clink", 0.2, at, { rate: 1.5 });
+  sound("fizz", 0.12, { ...at, delay: 0.04 }, { rate: 1.3 });
+}
+
+/** Wheel on flint, and the gas catches. */
+function lighter(at: SoundSpot): void {
+  sound("pebble", 0.5, at, { rate: 1.7 });
+  const o = open();
+  if (!o) return;
+  hiss(o, 0, 5200, 0.16 * at.gain, 0.07, { q: 1.2 });
+  hiss(o, 0.06, 700, 0.07 * at.gain, 0.5, { q: 0.7, attack: 0.05, hold: 0.25 });
+}
+
+/** A long breath out. */
+export function breathe(at: SoundSpot): void {
+  const o = open();
+  if (o) hiss(o, 0, 1500, 0.045 * at.gain, 1, { q: 0.7, to: 800, attack: 0.18, hold: 0.25 });
+}
+
+function beat({ who, what }: GameEvents["gesture:beat"]): void {
+  const p = what === "clap" || what === "slap" || what === "cap" ? who.hand.pos : who.mouth;
+  const at = heardAt(p.x, p.y, p.z);
+  if (what === "clap") clap(at);
+  else if (what === "slap") sound("body", 0.35, at, { rate: 1.9 });
+  else if (what === "gulp") gulp(at);
+  else if (what === "cap") popCap(at);
+  else lighter(at);
+}
+
 /** Two fingers in the mouth: up, and a long fall. */
 function whistle(gain: number): void {
   const o = open();
@@ -240,7 +289,7 @@ let wired = false;
 export function wireItemSfx(): () => void {
   if (wired) return () => {};
   wired = true;
-  const offs = [bus.on("item:used", used), bus.on("item:impact", impact), bus.on("cue:chalk", chalkRub)];
+  const offs = [bus.on("item:used", used), bus.on("item:impact", impact), bus.on("cue:chalk", chalkRub), bus.on("gesture:beat", beat)];
   return () => {
     offs.forEach((f) => f());
     wired = false;

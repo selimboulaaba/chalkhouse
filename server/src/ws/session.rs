@@ -69,6 +69,7 @@ struct Limits {
     aim: Bucket,
     props: Bucket,
     voice: Bucket,
+    emote: Bucket,
     other: Bucket,
 }
 
@@ -122,6 +123,8 @@ pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
             props: Bucket::new(20.0, 60.0, now),
             // Setting up a call takes a burst of messages, then none.
             voice: Bucket::new(10.0, 80.0, now),
+            // A move takes a second or more.
+            emote: Bucket::new(1.0, 4.0, now),
             other: Bucket::new(10.0, 20.0, now),
         },
     };
@@ -212,6 +215,7 @@ impl Session {
             ClientMsg::Avatar { .. } => self.limits.avatar.allow(now),
             ClientMsg::Aim { .. } => self.limits.aim.allow(now),
             ClientMsg::Props { .. } => self.limits.props.allow(now),
+            ClientMsg::Emote { .. } => self.limits.emote.allow(now),
             ClientMsg::VoiceState { .. } | ClientMsg::VoiceSignal { .. } => self.limits.voice.allow(now),
             _ => self.limits.other.allow(now),
         };
@@ -259,6 +263,7 @@ impl Session {
                 self.relay(msg).await
             }
             ClientMsg::Chalk => self.relay(ServerMsg::Chalk { user_id: self.user.id }).await,
+            ClientMsg::Emote { name } => self.relay(ServerMsg::Emote { user_id: self.user.id, name }).await,
             ClientMsg::PlaceCue { x, z } => self.place_cue(x, z).await,
             ClientMsg::Shoot { shot } => self.shoot(shot).await,
             ClientMsg::UseItem { item, x, z } => self.use_item(item, x, z).await,
@@ -337,7 +342,7 @@ impl Session {
         self.room.clone().ok_or(WsError::Msg("join a room first"))
     }
 
-    /// Avatar, aim and chalk go to the other seat only.
+    /// Avatar, aim, chalk and emotes go to the other seat only.
     async fn relay(&self, msg: ServerMsg) -> Result<(), WsError> {
         let handle = self.current_room()?;
         let room = handle.lock().await;

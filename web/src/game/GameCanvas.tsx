@@ -16,6 +16,7 @@ import { Avatar } from "./scene/Avatar";
 import { Balls } from "./scene/Balls";
 import { Cue } from "./scene/Cue";
 import { Hall } from "./scene/Hall";
+import { Cigarettes } from "./scene/items/Cigarettes";
 import { HandItems } from "./scene/items/HandItems";
 import { Hazards } from "./scene/items/Hazards";
 import { ItemFx } from "./scene/items/ItemFx";
@@ -114,6 +115,7 @@ export function GameCanvas() {
             <SmokeClouds />
             <Projectiles />
             <HandItems />
+            <Cigarettes />
             <ItemFx />
           </>
         )}

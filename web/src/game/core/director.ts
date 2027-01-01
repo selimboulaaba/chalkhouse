@@ -3,15 +3,16 @@
 
 import * as THREE from "three";
 import { parseRules, type Rules } from "@/lib/games";
-import type { Knock } from "@/lib/types";
+import type { EmoteName, Knock } from "@/lib/types";
 import { itemById, type RewardGrant, type SabotageId } from "@/lib/economy";
 import { useProfile } from "@/lib/profile";
-import { propSync } from "../scene/room/propSync";
+import { propSync, PROP_DELAY } from "../scene/room/propSync";
 import { handModel } from "../scene/items/ItemModel";
 import { roomProps, roomToast, useRoom } from "../scene/room/store";
 import { BALL_COUNT, BOT_REWARD, FRAME_STRIDE, ITEM, KNOCK, SHOT } from "./constants";
 import { HEAD_SPOT_X, setTable, TABLE_H } from "./tables";
 import { botArrived } from "./botWalk";
+import { canPuff, emoteProblem, perform, performOther, resetEmotes, updateEmotes, type EmoteId } from "./emotes";
 import { bus } from "./events";
 import { advanceGesture, ITEM_GESTURE, startGesture } from "./gestures";
 import { updateHands } from "./hands";
@@ -52,6 +53,8 @@ type Step = () => void | Promise<void>;
 
 /** Seconds without an answer from the server before a shot or item counts as lost. */
 const REPLY_TIMEOUT = 5;
+/** The bot comments on a shot this often, and then keeps quiet for a few. */
+const BOT_REACTS = { chance: 0.45, rest: 3 };
 /** Chalk a shot takes off the tip (0..1). */
 const CHALK_WEAR = 0.3;
 /** More steps than this waiting (tab was in the background): skip their animations. */
@@ -79,6 +82,8 @@ class Director {
   private steps: Step[] = [];
   /** A step is playing: the balls, or an item in the air. */
   private busy = false;
+  /** Shot number from which the bot may make a gesture again. */
+  private botQuietUntil = 0;
   /** Counts item uses, so the bot notices the table changed under its plan. */
   private itemCount = 0;
   private projectileId = 0;
@@ -156,6 +161,8 @@ class Director {
         // Picking the chalk up may still be playing here; an item being used goes first.
         if (!rt.other.gesture?.item) startGesture(rt.other, "chalk");
       }),
+      // No sooner than the things they pick up: the bottle has to be in the hand that drinks.
+      net.on("emote", (m: { name: EmoteName }) => void sleep(PROP_DELAY).then(() => token === this.alive && performOther(m.name))),
       net.on("cue_placed", (m) => this.enqueue(() => this.onCuePlaced(m))),
       net.on("shot", (m: ShotMsg) => {
         this.shotSent = false;
@@ -207,6 +214,7 @@ class Director {
     this.engine = null;
     rt.engine = null;
     resetRuntime();
+    resetEmotes();
     return this.alive;
   }
 
@@ -280,6 +288,7 @@ class Director {
   update(delta: number): void {
     advanceGesture(rt.me, delta);
     advanceGesture(rt.other, delta);
+    updateEmotes(delta);
     const { selectedItem } = useGame.getState();
     // Sent, but the server hasn't answered yet: it stays in your hand until you throw it.
     const item = selectedItem ?? (this.itemSent && !this.itemSent.landed && itemById(this.itemSent.item).use === "throw" ? this.itemSent.item : null);
@@ -422,6 +431,31 @@ class Director {
   chalkCue(): void {
     startGesture(rt.me, "chalk");
     this.net?.send({ t: "chalk" });
+  }
+
+  /** A gesture from the wheel, for the other player to see too. */
+  emote(id: EmoteId): void {
+    const problem = emoteProblem();
+    if (problem !== null) {
+      if (problem) roomToast(problem);
+      return;
+    }
+    const name: EmoteName = id === "cigarette" && rt.me.cigarette ? "cigarette_out" : id;
+    perform(rt.me, name);
+    this.net?.send({ t: "emote", name });
+  }
+
+  /** A long drag on your cigarette, so it's finished sooner. */
+  puff(): void {
+    if (!canPuff()) return;
+    perform(rt.me, "puff");
+    this.net?.send({ t: "emote", name: "puff" });
+  }
+
+  /** Drinks from the bottle in your hand. */
+  drink(): void {
+    perform(rt.me, "drink");
+    this.net?.send({ t: "emote", name: "drink" });
   }
 
   placeCue(x: number, z: number): void {
@@ -851,9 +885,22 @@ class Director {
     this.announce(outcome, game);
     useGame.setState({ game, control: game.phase === "over" ? "over" : "walk" });
     if (s.mode !== "bot") return;
+    this.botReacts(outcome, game);
     if (game.phase === "over") void this.claimReward(game);
     else if (game.turn === 1) void this.botTurn();
     else void this.botMischief(game.shot_number);
+  }
+
+  /** A clap for your miss, a hand over its eyes for its own. */
+  private botReacts(outcome: ShotOutcome, game: GameState): void {
+    if (game.shot_number < 2) this.botQuietUntil = 0;
+    const missed = !outcome.continues && game.phase !== "over";
+    if (!missed || game.shot_number < this.botQuietUntil || Math.random() > BOT_REACTS.chance) return;
+    this.botQuietUntil = game.shot_number + BOT_REACTS.rest;
+    const { pos } = rt.me;
+    if (outcome.shooter === 1) return performOther("facepalm");
+    rt.other.targetYaw = yawFacing(pos.x - rt.other.pos.x, pos.z - rt.other.pos.z);
+    performOther(Math.random() < 0.6 ? "clap" : "beckon");
   }
 
   /** Runs once per rack: only the shot that ends it gets here. */
@@ -930,6 +977,7 @@ class Director {
     rt.cue.visible = false;
     rt.other.anim = "idle";
     if (!(await this.botWait(pace.thinkMin, token, plan))) return false;
+    while (rt.other.gesture) if (!(await this.botWait(0.05, token, plan))) return false; // still busy mocking you
     const s = useGame.getState();
     const move = engine.botMove(s.botLevel, (Date.now() & 0xffff) + (s.game?.shot_number ?? 0) * 977);
     if (move.place) {

@@ -1,6 +1,8 @@
 // Cross-module messaging (game-architecture: modules never call each other directly).
 
+import type { Beat } from "./gestures";
 import type { ItemOutcome, ItemUse } from "./pool";
+import type { AvatarRuntime } from "./runtime";
 
 /** Where and when an impact is heard: seconds from now, -1..1 left to right, and loudness by distance. */
 export type SoundSpot = { delay: number; pan: number; gain: number };
@@ -19,6 +21,12 @@ export type GameEvents = {
   "ball:knocked": { ball: number; prop: string; mine: boolean };
   /** A turn of the chalk on a cue tip at this point of the room. */
   "cue:chalk": { x: number; y: number; z: number };
+  /** Something to hear or see in the middle of a move: a clap, a gulp. */
+  "gesture:beat": { who: AvatarRuntime; what: Beat };
+  /** The end of a drag: out comes the smoke. */
+  "cigarette:exhale": { who: AvatarRuntime; deep: boolean };
+  /** Their cigarette is done. `flicked`: thrown from the hand, or it just fell from the lips. */
+  "cigarette:out": { who: AvatarRuntime; flicked: boolean };
   /** An item left someone's hand or mouth (or was triggered), after the wind-up. `mine`: this player did it. */
   "item:used": { use: ItemUse; outcome: ItemOutcome; mine: boolean };
   /** It landed or took effect, ITEM.flightTime after item:used for thrown ones. */
