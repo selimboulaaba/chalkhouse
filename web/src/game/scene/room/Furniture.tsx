@@ -299,8 +299,6 @@ function frontWall(k: K, detail: boolean): void {
     k.cyl("blackMetal", 0.245, 0.245, 0.03, [0, 0, 0.055], [PI / 2, 0, 0], 40);
     k.add("dartboard", new THREE.CircleGeometry(DARTBOARD.r, 48), [0, 0, 0.0715]);
   });
-  // Throw line on the floor
-  k.box("brass", [0.6, 0.006, 0.04], [DARTBOARD.x, 0.003, D - 2.37]);
 
   // Door with EXIT sign
   k.at([DOOR.x, 0, D], PI, () => {
