@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useId } from 'react';
-import { AVATAR_COLORS, Avatar, ColorSwatchPicker, Tabs, cx } from '@/ui';
+import { AVATAR_COLORS, Avatar, ColorSwatchPicker, Tabs } from '@/ui';
 import { randomStarter, resolveCharacter, resolveClothes } from '@/lib/characters';
 import { CLOTHES, CLOTHES_LABEL, cosmeticById, isGarment } from '@/lib/economy';
 import { useSession } from '@/lib/session';
@@ -12,12 +12,11 @@ import { DyePicker } from './DyePicker';
 import { LookPreview } from './LookPreview';
 import styles from './auth.module.css';
 
-/** `compact`: on a phone, a small player that stays on top while you scroll through the looks. */
-export function AvatarPreview({ avatar, name, compact }: { avatar: AvatarData; name: string; compact?: boolean }) {
+export function AvatarPreview({ avatar, name }: { avatar: AvatarData; name: string }) {
   const cue = cosmeticById('cue', avatar.cue)?.name ?? 'Walnut';
   const character = resolveCharacter(avatar.character, name || 'You');
   return (
-    <div className={cx(styles.preview, compact && styles.compact)} aria-live="polite">
+    <div className={styles.preview} aria-live="polite">
       <div className={styles.stage}>
         <LookPreview avatar={avatar} name={name || 'You'} />
       </div>
@@ -61,6 +60,7 @@ export function AvatarFields({ value, onChange, freeOnly, tabbed }: AvatarFields
         kind="character"
         label="Character"
         hideLabel={tabbed}
+        compact={tabbed}
         value={missing ? '' : character.id}
         onChange={(id) => onChange({ ...value, ...putOn(value, 'character', id) })}
         freeOnly={freeOnly}
@@ -92,6 +92,7 @@ export function AvatarFields({ value, onChange, freeOnly, tabbed }: AvatarFields
               kind={kind}
               label={CLOTHES_LABEL[kind]}
               hideLabel
+              compact={tabbed}
               value={isGarment(kind) ? clothes[kind] : (value[kind] ?? 'none')}
               // Picking what you already wear keeps its color.
               onChange={(id) => onChange({ ...value, ...(isGarment(kind) && clothes[kind] === id ? { [kind]: id } : putOn(value, kind, id)) })}
@@ -115,6 +116,7 @@ export function AvatarFields({ value, onChange, freeOnly, tabbed }: AvatarFields
     <>
       <CosmeticPicker
         kind="cue"
+        compact={tabbed}
         label="Cue"
         value={value.cue}
         onChange={(cue) => onChange({ ...value, cue: cue as Cue })}
@@ -124,6 +126,7 @@ export function AvatarFields({ value, onChange, freeOnly, tabbed }: AvatarFields
       {freeOnly ? null : (
         <CosmeticPicker
           kind="cloth"
+          compact={tabbed}
           label="Table cloth"
           value={value.cloth ?? 'blue'}
           onChange={(cloth) => onChange({ ...value, cloth: cloth as Cloth })}

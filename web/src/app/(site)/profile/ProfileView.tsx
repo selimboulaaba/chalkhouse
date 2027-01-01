@@ -1,11 +1,12 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import { Button, Panel, TextField, useToast } from '@/ui';
+import { Avatar, Button, Panel, TextField, useToast } from '@/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import type { Avatar as AvatarData, User } from '@/lib/types';
-import { AvatarFields, AvatarPreview, usernameProblem } from '../../_components/AvatarEditor';
+import { AvatarFields, usernameProblem } from '../../_components/AvatarEditor';
+import { LookPreview } from '../../_components/LookPreview';
 import { RequireAuth } from '../../_components/RequireAuth';
 import site from '../../_components/site.module.css';
 import styles from './profile.module.css';
@@ -85,9 +86,12 @@ function ProfileContent({ user }: { user: User }) {
       </div>
       <Panel as="div" padding="lg">
         <form ref={form} className={styles.profile} onSubmit={onSubmit} noValidate>
-          <AvatarPreview avatar={avatar} name={name.trim()} compact />
-          <div className={styles.fields}>
+          <div className={styles.player}>
+            <div className={styles.stage}>
+              <LookPreview avatar={avatar} name={name.trim() || 'You'} />
+            </div>
             <div className={styles.name}>
+              <Avatar avatar={avatar} name={name.trim() || '?'} size={52} decorative className={styles.ball} />
               <TextField
                 label="Username"
                 name="username"
@@ -100,10 +104,11 @@ function ProfileContent({ user }: { user: User }) {
                   setName(e.target.value);
                   if (nameError) setNameError(null);
                 }}
-                hint="3 to 20 letters, numbers or underscores."
                 error={nameError}
               />
             </div>
+          </div>
+          <div className={styles.fields}>
             <AvatarFields value={avatar} onChange={setAvatar} tabbed />
             {dirty ? (
               <div className={styles.actions}>

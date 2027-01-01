@@ -147,11 +147,51 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
 
 .dyeName {
   margin-left: 8px;
   font-weight: 400;
   color: var(--text-2);
+}
+
+.shopLink {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-0);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.shopLink:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 760px) {
+  .strip {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    /* Room for the focus ring. */
+    padding: 6px;
+    margin: -6px;
+  }
+
+  .strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* About three and a half in view, so it shows that there are more. */
+  .strip > .tile {
+    flex: none;
+    width: 84px;
+  }
 }
