@@ -85,3 +85,12 @@
     padding: 0 16px;
   }
 }
+
+.sm {
+  gap: 16px;
+}
+
+.sm > .list > .tab {
+  min-height: 44px;
+  padding: 0 16px;
+}

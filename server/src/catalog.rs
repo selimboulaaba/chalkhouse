@@ -39,11 +39,13 @@ pub enum CosmeticKind {
     /// Clothes are named after the character they come from.
     Top,
     Bottom,
+    Shoes,
     Glasses,
 }
 
 impl CosmeticKind {
-    const ALL: [Self; 7] = [Self::Hat, Self::Cue, Self::Cloth, Self::Character, Self::Top, Self::Bottom, Self::Glasses];
+    const ALL: [Self; 8] =
+        [Self::Hat, Self::Cue, Self::Cloth, Self::Character, Self::Top, Self::Bottom, Self::Shoes, Self::Glasses];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -53,6 +55,7 @@ impl CosmeticKind {
             Self::Character => "character",
             Self::Top => "top",
             Self::Bottom => "bottom",
+            Self::Shoes => "shoes",
             Self::Glasses => "glasses",
         }
     }
@@ -75,6 +78,7 @@ pub struct Catalog {
     characters: Vec<Cosmetic>,
     tops: Vec<Cosmetic>,
     bottoms: Vec<Cosmetic>,
+    shoes: Vec<Cosmetic>,
     glasses: Vec<Cosmetic>,
 }
 
@@ -91,6 +95,7 @@ impl Catalog {
             CosmeticKind::Character => &self.characters,
             CosmeticKind::Top => &self.tops,
             CosmeticKind::Bottom => &self.bottoms,
+            CosmeticKind::Shoes => &self.shoes,
             CosmeticKind::Glasses => &self.glasses,
         }
     }
@@ -122,7 +127,7 @@ pub fn item_id(item: Item) -> String {
 /// The keys that each make a cosmetic yours: its own, and for clothes the character they come with.
 pub fn owning_keys(kind: CosmeticKind, id: &str) -> Vec<String> {
     let mut keys = vec![cosmetic_key(kind, id)];
-    if matches!(kind, CosmeticKind::Top | CosmeticKind::Bottom) {
+    if matches!(kind, CosmeticKind::Top | CosmeticKind::Bottom | CosmeticKind::Shoes) {
         keys.push(cosmetic_key(CosmeticKind::Character, id));
     }
     keys
@@ -161,7 +166,7 @@ mod tests {
 
     #[test]
     fn clothes_should_come_from_a_character_and_be_free_with_a_free_one() {
-        for kind in [CosmeticKind::Top, CosmeticKind::Bottom] {
+        for kind in [CosmeticKind::Top, CosmeticKind::Bottom, CosmeticKind::Shoes] {
             let clothes = CATALOG.cosmetics(kind);
             assert_eq!(clothes.len(), CATALOG.characters.len());
             for c in clothes {

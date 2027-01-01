@@ -69,6 +69,8 @@ pub struct Avatar {
     pub top: String,
     #[serde(default)]
     pub bottom: String,
+    #[serde(default)]
+    pub shoes: String,
     #[serde(default = "no_glasses")]
     pub glasses: String,
 }
@@ -91,6 +93,7 @@ impl Default for Avatar {
             character: String::new(),
             top: String::new(),
             bottom: String::new(),
+            shoes: String::new(),
             glasses: no_glasses(),
         }
     }

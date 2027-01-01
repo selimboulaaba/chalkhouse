@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { loseHead } from "./firstPerson";
-import { dress } from "./outfit";
+import { dress, type Wear } from "./outfit";
 
 /** Both packs stand a little taller than the room was built for. */
 export const SCALE = { m: 0.965, w: 0.935 };
@@ -14,7 +14,6 @@ const OPEN_HATS = new Set(["none", "crown", "party", "halo"]);
 const bakedMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: new THREE.Color().setScalar(1.4), roughness: 0.78 });
 
 export type Model = { scene: THREE.Object3D; tint: THREE.MeshStandardMaterial; gear: THREE.Object3D[]; hair: THREE.Object3D[] };
-export type Wear = { top?: THREE.Object3D; bottom?: THREE.Object3D };
 
 /** `own`: your own body, seen from inside it, so without a head. Dispose of `tint` when done. */
 export function buildModel(from: THREE.Object3D, wear: Wear, own = false): Model {

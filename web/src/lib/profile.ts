@@ -86,6 +86,7 @@ function cleanAvatar(raw: unknown, profile: Pick<Profile, 'cosmetics'>): Avatar 
     character: pick('character', ''),
     top: pick('top', ''),
     bottom: pick('bottom', ''),
+    shoes: pick('shoes', ''),
     glasses: pick('glasses', 'none'),
   };
 }
@@ -103,7 +104,11 @@ function cleanGuest(raw: unknown): GuestSave {
   const cosmetics = (Object.keys(COSMETICS) as CosmeticKind[]).flatMap((kind) =>
     COSMETICS[kind].filter((c) => c.price > 0).map((c) => `${kind}:${c.id}`),
   );
-  const bought = Array.isArray(r.cosmetics) ? cosmetics.filter((c) => (r.cosmetics as unknown[]).includes(c)) : [];
+  const saved: unknown[] = Array.isArray(r.cosmetics) ? r.cosmetics : [];
+  // Shoes used to be part of the bottoms: who has those keeps both.
+  const look = record(r.avatar);
+  const old = r.avatar !== undefined && look.shoes === undefined;
+  const bought = cosmetics.filter((c) => saved.includes(c) || (old && c.startsWith('shoes:') && saved.includes(c.replace('shoes:', 'bottom:'))));
   const now = Date.now();
   return {
     chips: known ? whole(r.chips) : STARTING_CHIPS,
@@ -116,7 +121,7 @@ function cleanGuest(raw: unknown): GuestSave {
     claims: Array.isArray(r.claims)
       ? r.claims.filter((t): t is number => typeof t === 'number' && t <= now && now - t < DAY)
       : [],
-    avatar: cleanAvatar(r.avatar, { cosmetics: bought }),
+    avatar: cleanAvatar(old ? { ...look, shoes: look.bottom } : look, { cosmetics: bought }),
   };
 }
 

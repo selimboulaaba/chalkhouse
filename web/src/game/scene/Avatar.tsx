@@ -96,12 +96,14 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
   const model = useGLTF(characterUrl(info.id), false, true).scene;
   const top = useGLTF(characterUrl(clothes.top), false, true).scene;
   const bottom = useGLTF(characterUrl(clothes.bottom), false, true).scene;
+  const shoes = useGLTF(characterUrl(clothes.shoes), false, true).scene;
   const clips = useGLTF(animationsUrl(info.set), false, true).animations;
 
   const mine = body === rt.me;
 
   const rig = useMemo(() => {
-    const built = buildModel(model, { top: top === model ? undefined : top, bottom: bottom === model ? undefined : bottom }, mine);
+    const other = (from: THREE.Group) => (from === model ? undefined : from);
+    const built = buildModel(model, { top: other(top), bottom: other(bottom), shoes: other(shoes) }, mine);
     const { scene } = built;
     const clipOf = (n: string) => {
       const clip = clips.find((c) => c.name === n);
@@ -121,7 +123,7 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
       if (o instanceof THREE.Bone) clean.push({ bone: o, pos: o.position.clone(), quat: o.quaternion.clone() });
     });
     return { ...built, bones, mixer, actions, clean, posed: false, measured: false };
-  }, [model, top, bottom, clips, mine]);
+  }, [model, top, bottom, shoes, clips, mine]);
 
   useEffect(() => {
     // Started here too: React may run the cleanup and mount again with the same rig.

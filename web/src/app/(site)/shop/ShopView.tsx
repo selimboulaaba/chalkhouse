@@ -23,19 +23,23 @@ import {
 } from '@/ui';
 import { errorMessage } from '@/lib/api';
 import {
+  CLOTHES,
+  CLOTHES_LABEL,
   COSMETICS,
   ITEMS,
   LOADOUT_SLOTS,
   MAX_OWNED,
+  isGarment,
   ownsCosmetic,
   type CatalogItem,
+  type ClothesKind,
   type Cosmetic,
   type CosmeticKind,
   type Profile,
   type SabotageId,
 } from '@/lib/economy';
 import { useProfile } from '@/lib/profile';
-import { characterPortrait, resolveCharacter, resolveClothes, setOf, wardrobePicture } from '@/lib/characters';
+import { characterPortrait, resolveCharacter, resolveClothes, wardrobePicture } from '@/lib/characters';
 import type { Avatar as AvatarData, Cue } from '@/lib/types';
 import { LevelMeter, formatChips } from '../../_components/Wallet';
 import { LookPreview } from '../../_components/LookPreview';
@@ -44,16 +48,19 @@ import site from '../../_components/site.module.css';
 import { Pockets } from './Pockets';
 import styles from './shop.module.css';
 
-type Tab = 'sabotage' | 'defense' | 'characters' | 'clothes' | 'hats' | 'cues' | 'cloths';
-const TABS: Tab[] = ['sabotage', 'defense', 'characters', 'clothes', 'hats', 'cues', 'cloths'];
+type Tab = 'sabotage' | 'defense' | 'characters' | 'clothes' | 'cues' | 'cloths';
+const TABS: Tab[] = ['sabotage', 'defense', 'characters', 'clothes', 'cues', 'cloths'];
 
 export function ShopView() {
   const profile = useProfile((s) => s.profile);
   const guest = useProfile((s) => s.guest);
   const error = useProfile((s) => s.error);
   const refresh = useProfile((s) => s.refresh);
-  const asked = useSearchParams().get('tab') as Tab | null;
-  const tab = asked && TABS.includes(asked) ? asked : 'sabotage';
+  const params = useSearchParams();
+  const asked = params.get('tab');
+  // Hats had a shelf of their own before; old links still open them.
+  const tab = asked === 'hats' ? 'clothes' : (TABS.find((t) => t === asked) ?? 'sabotage');
+  const clothes = CLOTHES.find((k) => k === params.get('kind')) ?? (asked === 'hats' ? 'hat' : 'top');
 
   return (
     <main className={site.main}>
@@ -110,9 +117,8 @@ export function ShopView() {
                     </Shelf>
                   ),
                 },
-                { value: 'characters', label: 'Characters', content: <FittingRoom kinds={['character']} profile={profile} /> },
-                { value: 'clothes', label: 'Clothes', content: <FittingRoom kinds={['top', 'bottom']} profile={profile} /> },
-                { value: 'hats', label: 'Hats and glasses', content: <FittingRoom kinds={['hat', 'glasses']} profile={profile} /> },
+                { value: 'characters', label: 'Characters', content: <FittingRoom profile={profile} /> },
+                { value: 'clothes', label: 'Clothes', content: <FittingRoom clothes={clothes} profile={profile} /> },
                 { value: 'cues', label: 'Cues', content: <Cosmetics kind="cue" profile={profile} /> },
                 { value: 'cloths', label: 'Cloths', content: <Cosmetics kind="cloth" profile={profile} /> },
               ]}
@@ -347,18 +353,19 @@ function ItemCell({ item, profile }: { item: CatalogItem; profile: Profile }) {
 
 /* ---------------- Cosmetics ---------------- */
 
-const COSMETIC_COPY: Record<CosmeticKind, { title?: string; note: string; use: string; used: string }> = {
+const COSMETIC_COPY: Record<CosmeticKind, { note: string; use: string; used: string }> = {
   character: { note: 'Looks only. A character comes with its clothes, and you can mix them with any others you own.', use: 'Play as', used: 'Playing' },
-  top: { title: 'Tops', note: 'Only what fits your character is shown.', use: 'Wear', used: 'Wearing' },
-  bottom: { title: 'Bottoms and shoes', note: 'Shoes come with them.', use: 'Wear', used: 'Wearing' },
-  glasses: { title: 'Glasses', note: 'They don’t help you aim.', use: 'Wear', used: 'Wearing' },
-  hat: { title: 'Hats', note: 'Looks only. No hat has ever made a shot.', use: 'Wear', used: 'Wearing' },
+  top: { note: 'Every character can wear all of them.', use: 'Wear', used: 'Wearing' },
+  bottom: { note: 'Every character can wear all of them. Long trousers go inside tall boots.', use: 'Wear', used: 'Wearing' },
+  shoes: { note: 'Every character can wear all of them. They won’t make you any faster.', use: 'Wear', used: 'Wearing' },
+  glasses: { note: 'They don’t help you aim.', use: 'Wear', used: 'Wearing' },
+  hat: { note: 'Looks only. No hat has ever made a shot.', use: 'Wear', used: 'Wearing' },
   cue: { note: 'Looks only. They all hit the same, even the gold one.', use: 'Use', used: 'In use' },
   cloth: { note: 'The color of the cloth when you play. Balls roll the same on all of them.', use: 'Use', used: 'On your table' },
 };
 
-/** Shelves of things to wear, next to your player wearing them. */
-function FittingRoom({ kinds, profile }: { kinds: CosmeticKind[]; profile: Profile }) {
+/** Characters, or a tab for each kind of clothes, next to your player wearing them. */
+function FittingRoom({ clothes, profile }: { clothes?: ClothesKind; profile: Profile }) {
   const { avatar, wear, name } = useWardrobe();
   const colorLabel = useId();
   const [trying, setTrying] = useState<{ kind: CosmeticKind; id: string } | null>(null);
@@ -371,6 +378,9 @@ function FittingRoom({ kinds, profile }: { kinds: CosmeticKind[]; profile: Profi
   };
   const tried = trying && COSMETICS[trying.kind].find((c) => c.id === trying.id);
   const shown: AvatarData = trying ? { ...avatar, [trying.kind]: trying.id } : avatar;
+  const shelf = (kind: CosmeticKind) => (
+    <Cosmetics kind={kind} profile={profile} trying={trying?.kind === kind ? trying.id : null} onTry={(id) => onTry(kind, id)} />
+  );
 
   return (
     <div className={styles.fitting}>
@@ -408,12 +418,17 @@ function FittingRoom({ kinds, profile }: { kinds: CosmeticKind[]; profile: Profi
         </div>
       </div>
       <div className={styles.rails}>
-        {kinds.map((kind) => (
-          <section key={kind}>
-            {COSMETIC_COPY[kind].title ? <h2 className={styles.shelfTitle}>{COSMETIC_COPY[kind].title}</h2> : null}
-            <Cosmetics kind={kind} profile={profile} trying={trying?.kind === kind ? trying.id : null} onTry={(id) => onTry(kind, id)} />
-          </section>
-        ))}
+        {clothes ? (
+          <Tabs<ClothesKind>
+            size="sm"
+            aria-label="Clothes"
+            value={clothes}
+            onChange={(kind) => window.history.replaceState(null, '', `?tab=clothes&kind=${kind}`)}
+            items={CLOTHES.map((kind) => ({ value: kind, label: CLOTHES_LABEL[kind], content: shelf(kind) }))}
+          />
+        ) : (
+          shelf('character')
+        )}
       </div>
     </div>
   );
@@ -432,26 +447,23 @@ function Cosmetics({
 }) {
   const { avatar, wear, name } = useWardrobe();
   const character = resolveCharacter(avatar.character, name ?? 'You');
-  const clothes = kind === 'top' || kind === 'bottom';
-  const worn = clothes ? resolveClothes(avatar, character)[kind] : kind === 'character' ? character.id : (avatar[kind] ?? 'none');
+  const worn = isGarment(kind) ? resolveClothes(avatar, character)[kind] : kind === 'character' ? character.id : (avatar[kind] ?? 'none');
   return (
     <Shelf note={COSMETIC_COPY[kind].note} rack={kind === 'cue'}>
-      {COSMETICS[kind]
-        .filter((c) => !clothes || setOf(c.id) === character.set)
-        .map((c) => (
-          <CosmeticCell
-            key={c.id}
-            kind={kind}
-            cosmetic={c}
-            profile={profile}
-            avatar={avatar}
-            playerName={name}
-            worn={worn === c.id}
-            trying={trying === c.id}
-            onTry={onTry}
-            wear={wear}
-          />
-        ))}
+      {COSMETICS[kind].map((c) => (
+        <CosmeticCell
+          key={c.id}
+          kind={kind}
+          cosmetic={c}
+          profile={profile}
+          avatar={avatar}
+          playerName={name}
+          worn={worn === c.id}
+          trying={trying === c.id}
+          onTry={onTry}
+          wear={wear}
+        />
+      ))}
     </Shelf>
   );
 }

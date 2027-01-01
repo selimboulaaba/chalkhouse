@@ -22,6 +22,7 @@ export interface Avatar {
   /** Clothes, named after the character they come from. Missing or empty: the character's own. */
   top?: string;
   bottom?: string;
+  shoes?: string;
   glasses?: string;
 }
 

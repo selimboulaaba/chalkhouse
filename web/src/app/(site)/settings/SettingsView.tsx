@@ -50,6 +50,7 @@ function sameAvatar(a: AvatarData, b: AvatarData) {
     (a.character ?? '') === (b.character ?? '') &&
     (a.top ?? '') === (b.top ?? '') &&
     (a.bottom ?? '') === (b.bottom ?? '') &&
+    (a.shoes ?? '') === (b.shoes ?? '') &&
     (a.glasses ?? 'none') === (b.glasses ?? 'none')
   );
 }

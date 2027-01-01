@@ -352,6 +352,7 @@ fn bought_parts(catalog: &Catalog, a: &Avatar) -> Vec<Vec<String>> {
         (CosmeticKind::Character, &a.character),
         (CosmeticKind::Top, &a.top),
         (CosmeticKind::Bottom, &a.bottom),
+        (CosmeticKind::Shoes, &a.shoes),
         (CosmeticKind::Glasses, &a.glasses),
     ]
     .into_iter()
@@ -654,8 +655,8 @@ mod tests {
 
     #[test]
     fn bought_parts_should_accept_clothes_through_their_character() {
-        let a = Avatar { character: "casual-m".into(), top: "king-m".into(), bottom: "beach-m".into(), ..Avatar::default() };
-        assert_eq!(bought_parts(&CATALOG, &a), [["top:king-m", "character:king-m"]]);
+        let a = Avatar { character: "casual-m".into(), top: "king-m".into(), bottom: "beach-m".into(), shoes: "witch-w".into(), ..Avatar::default() };
+        assert_eq!(bought_parts(&CATALOG, &a), [["top:king-m", "character:king-m"], ["shoes:witch-w", "character:witch-w"]]);
     }
 
     #[test]

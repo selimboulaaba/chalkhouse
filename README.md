@@ -190,7 +190,7 @@ player's.
 
 Finished racks pay chips and XP: more for a win, for potted balls and for sabotage that worked, less against an easier
 bot. Racks against the bot pay at most 10 times a day. Levels unlock more items, characters, clothes, hats, glasses, cues and cloths. The everyday characters are free; the
-best ones are bought, and bring clothes that any character from the same pack (men, women) can wear. Cosmetics never
+best ones are bought, and bring a top, a bottom and shoes that any character can wear. Cosmetics never
 change how the game plays. Guests have the same progress saved in their browser; it isn't moved to an account.
 
 Prices and levels are in `web/src/lib/catalog.json` (also compiled into the server), rewards in

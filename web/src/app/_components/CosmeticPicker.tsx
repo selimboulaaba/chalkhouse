@@ -5,18 +5,19 @@ import Link from 'next/link';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { ClothArt, CueArt, HatGlyph, IconLock } from '@/ui';
 import { COSMETICS, ownsCosmetic, type CosmeticKind } from '@/lib/economy';
-import { characterPortrait, setOf, wardrobePicture, type CharacterSet } from '@/lib/characters';
+import { characterPortrait, wardrobePicture } from '@/lib/characters';
 import { useProfile } from '@/lib/profile';
 import type { Cue, Hat } from '@/lib/types';
 import styles from './picker.module.css';
 
-/** The shop shelf each kind is on. */
+/** Where the shop sells each kind. */
 const SHELF: Record<CosmeticKind, string> = {
   character: 'characters',
-  top: 'clothes',
-  bottom: 'clothes',
-  hat: 'hats',
-  glasses: 'hats',
+  top: 'clothes&kind=top',
+  bottom: 'clothes&kind=bottom',
+  shoes: 'clothes&kind=shoes',
+  hat: 'clothes&kind=hat',
+  glasses: 'clothes&kind=glasses',
   cue: 'cues',
   cloth: 'cloths',
 };
@@ -48,21 +49,21 @@ export function CosmeticPicker({
   value,
   onChange,
   freeOnly,
-  fits,
+  hideLabel,
 }: {
   kind: CosmeticKind;
   label: string;
   value: string;
   onChange: (id: string) => void;
   freeOnly?: boolean;
-  /** Clothes: only list what this pack can wear. */
-  fits?: CharacterSet;
+  /** Inside a tab that already shows the name. */
+  hideLabel?: boolean;
 }) {
   const labelId = useId();
   const profile = useProfile((s) => s.profile);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   // What is worn now is always listed, even before the profile has loaded.
-  const all = fits ? COSMETICS[kind].filter((c) => setOf(c.id) === fits) : COSMETICS[kind];
+  const all = COSMETICS[kind];
   const mine = all.filter((c) => c.price === 0 || (!freeOnly && (c.id === value || ownsCosmetic(profile, kind, c.id))));
   const locked = freeOnly || !profile ? [] : all.filter((c) => !mine.includes(c));
   const index = mine.findIndex((c) => c.id === value);
@@ -87,10 +88,12 @@ export function CosmeticPicker({
 
   return (
     <div className={styles.group}>
-      <span className={styles.label} id={labelId}>
-        {label}
-      </span>
-      <div role="radiogroup" aria-labelledby={labelId} className={styles.tiles}>
+      {hideLabel ? null : (
+        <span className={styles.label} id={labelId}>
+          {label}
+        </span>
+      )}
+      <div role="radiogroup" aria-label={hideLabel ? label : undefined} aria-labelledby={hideLabel ? undefined : labelId} className={styles.tiles}>
         {mine.map((c, i) => (
           <button
             key={c.id}

@@ -199,13 +199,13 @@ Level L costs 100+50(L-1) XP and pays 40+10L chips. Cosmetics never change how t
 GET  /api/profile                                          -> Profile
 POST /api/profile/loadout   {loadout: [id]}                -> Profile   max 4, no free items, no duplicates
 POST /api/profile/consume   {item}                         -> Profile   solo use of an owned consumable
-POST /api/shop/buy          {kind: item|hat|cue|cloth|character|top|bottom|glasses, id, qty?} -> Profile   400 unknown, 403 level, 409 chips/owned/max
+POST /api/shop/buy          {kind: item|hat|cue|cloth|character|top|bottom|shoes|glasses, id, qty?} -> Profile   400 unknown, 403 level, 409 chips/owned/max
 POST /api/rewards/solo      {level: easy|medium|hard, game: Game} -> RewardGrant   429 when capped
 POST /api/matches           {sabotage?: bool = true}       -> as before (body stays optional)
 ```
 PATCH /api/me rejects cosmetics the player doesn't own (free ones are always fine). `avatar.cloth` defaults to "blue".
-`avatar.top` and `avatar.bottom` are named after the character they come from; empty means the character's own. Owning a
-character also gives you its top and bottom.
+`avatar.top`, `avatar.bottom` and `avatar.shoes` are named after the character they come from; empty means the character's
+own. Any character can wear them. Owning a character also gives you its top, bottom and shoes.
 Solo racks run in the browser, so the server can't verify them: it recomputes the payout from the submitted final state,
 bounds it, and caps it to 10 racks a day, at least 60 s apart.
 

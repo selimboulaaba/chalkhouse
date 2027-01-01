@@ -21,6 +21,8 @@ export interface TabsProps<V extends string = string> {
   onChange?: (value: V) => void;
   'aria-label'?: string;
   className?: string;
+  /** "sm" for tabs inside a section or another tab. */
+  size?: 'sm' | 'md';
   /** Keep inactive panels mounted (hidden). */
   keepMounted?: boolean;
 }
@@ -32,6 +34,7 @@ export function Tabs<V extends string = string>({
   defaultValue,
   onChange,
   className,
+  size = 'md',
   keepMounted,
   'aria-label': ariaLabel,
 }: TabsProps<V>) {
@@ -55,7 +58,7 @@ export function Tabs<V extends string = string>({
   };
 
   return (
-    <div className={cx(styles.tabs, className)}>
+    <div className={cx(styles.tabs, size === 'sm' && styles.sm, className)}>
       <div role="tablist" aria-label={ariaLabel} className={styles.list}>
         {list.map((t, i) => {
           const selected = i === index;

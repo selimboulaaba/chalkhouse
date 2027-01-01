@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useEffectEvent, useId } from 'react';
-import { AVATAR_COLORS, Avatar, ColorSwatchPicker } from '@/ui';
+import { AVATAR_COLORS, Avatar, ColorSwatchPicker, Tabs } from '@/ui';
 import { randomStarter, resolveCharacter, resolveClothes } from '@/lib/characters';
-import { cosmeticById } from '@/lib/economy';
+import { CLOTHES, CLOTHES_LABEL, cosmeticById, isGarment } from '@/lib/economy';
 import { useSession } from '@/lib/session';
-import type { Avatar as AvatarData, Cloth, Cue, Hat } from '@/lib/types';
+import type { Avatar as AvatarData, Cloth, Cue } from '@/lib/types';
 import { CosmeticPicker } from './CosmeticPicker';
 import { LookPreview } from './LookPreview';
 import styles from './auth.module.css';
@@ -70,38 +70,27 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
           onChange={(color) => onChange({ ...value, color })}
         />
       </div>
-      {/* The first sign-in stays short; clothes wait in the settings and the shop. */}
-      {freeOnly ? null : (
-        <>
-          <CosmeticPicker
-            kind="top"
-            label="Top"
-            value={clothes.top}
-            onChange={(top) => onChange({ ...value, top })}
-            fits={character.set}
-          />
-          <CosmeticPicker
-            kind="bottom"
-            label="Bottoms and shoes"
-            value={clothes.bottom}
-            onChange={(bottom) => onChange({ ...value, bottom })}
-            fits={character.set}
-          />
-          <CosmeticPicker
-            kind="glasses"
-            label="Glasses"
-            value={value.glasses ?? 'none'}
-            onChange={(glasses) => onChange({ ...value, glasses })}
-          />
-        </>
-      )}
-      <CosmeticPicker
-        kind="hat"
-        label="Hat"
-        value={value.hat}
-        onChange={(hat) => onChange({ ...value, hat: hat as Hat })}
-        freeOnly={freeOnly}
-      />
+      <div className={styles.group}>
+        <span className={styles.groupLabel}>Clothes</span>
+        <Tabs
+          size="sm"
+          aria-label="Clothes"
+          items={CLOTHES.map((kind) => ({
+            value: kind,
+            label: CLOTHES_LABEL[kind],
+            content: (
+              <CosmeticPicker
+                kind={kind}
+                label={CLOTHES_LABEL[kind]}
+                hideLabel
+                value={isGarment(kind) ? clothes[kind] : (value[kind] ?? 'none')}
+                onChange={(id) => onChange({ ...value, [kind]: id })}
+                freeOnly={freeOnly}
+              />
+            ),
+          }))}
+        />
+      </div>
       <CosmeticPicker
         kind="cue"
         label="Cue"

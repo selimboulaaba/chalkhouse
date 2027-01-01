@@ -9,7 +9,14 @@ export type SabotageId =
   | 'smoke' | 'airhorn' | 'flash' | 'blackout' | 'butter'
   | 'towel' | 'bouncer';
 
-export type CosmeticKind = 'hat' | 'cue' | 'cloth' | 'character' | 'top' | 'bottom' | 'glasses';
+/** Clothes that come with a character. */
+export type Garment = 'top' | 'bottom' | 'shoes';
+export type CosmeticKind = 'hat' | 'cue' | 'cloth' | 'character' | Garment | 'glasses';
+/** What is sold and picked as clothes, in the order of the tabs. */
+export const CLOTHES = ['top', 'bottom', 'shoes', 'hat', 'glasses'] as const satisfies readonly CosmeticKind[];
+export type ClothesKind = (typeof CLOTHES)[number];
+export const CLOTHES_LABEL: Record<ClothesKind, string> = { top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', hat: 'Hats', glasses: 'Glasses' };
+export const isGarment = (kind: CosmeticKind): kind is Garment => kind === 'top' || kind === 'bottom' || kind === 'shoes';
 
 export type CatalogItem = {
   id: SabotageId;
@@ -37,6 +44,7 @@ export const COSMETICS: Record<CosmeticKind, Cosmetic[]> = {
   // Named after the character they come from, and included with it.
   top: catalog.tops,
   bottom: catalog.bottoms,
+  shoes: catalog.shoes,
   glasses: catalog.glasses,
 };
 export const LOADOUT_SLOTS = catalog.loadout_slots;
@@ -97,5 +105,5 @@ export function ownsCosmetic(profile: Pick<Profile, 'cosmetics'> | null, kind: C
   const c = cosmeticById(kind, id);
   if (!c) return false;
   const has = (key: string) => !!profile?.cosmetics.includes(key);
-  return c.price === 0 || has(`${kind}:${id}`) || ((kind === 'top' || kind === 'bottom') && has(`character:${id}`));
+  return c.price === 0 || has(`${kind}:${id}`) || (isGarment(kind) && has(`character:${id}`));
 }

@@ -401,15 +401,7 @@
 }
 
 .rails {
-  display: flex;
-  flex-direction: column;
-  gap: 48px;
   min-width: 0;
-}
-
-.shelfTitle {
-  margin-bottom: 8px;
-  font-size: var(--fs-3);
 }
 
 /* Cut by the edge of the ball they stand on. */

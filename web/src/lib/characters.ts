@@ -1,12 +1,12 @@
 // The 3D characters players can pick. Ids match public/models/characters/<id>.glb and the
 // catalog, and are saved in the avatar's `character` field.
 
-import { COSMETICS } from './economy';
+import { COSMETICS, type Garment } from './economy';
 
 export type CharacterSet = "m" | "w";
 export type CharacterInfo = { id: string; label: string; set: CharacterSet };
 
-/** Which pack a character, or something it wears, belongs to. Clothes only fit their own pack. */
+/** Which pack a character belongs to. Anyone can wear clothes from either one. */
 export const setOf = (id: string): CharacterSet => (id.endsWith("-w") ? "w" : "m");
 
 export const CHARACTERS: CharacterInfo[] = COSMETICS.character.map((c) => ({ id: c.id, label: c.name, set: setOf(c.id) }));
@@ -28,13 +28,13 @@ export function resolveCharacter(id: string | undefined, name: string): Characte
   return CHARACTERS.find((c) => c.id === starter) ?? CHARACTERS[0];
 }
 
-/** Whose top and bottom to show. Clothes from the other pack don't fit, so the character keeps its own. */
-export function resolveClothes(avatar: { top?: string; bottom?: string }, character: CharacterInfo): { top: string; bottom: string } {
-  const fit = (kind: "top" | "bottom") => {
+/** Whose top, bottom and shoes to show. What isn't picked is the character's own. */
+export function resolveClothes(avatar: Partial<Record<Garment, string>>, character: CharacterInfo): Record<Garment, string> {
+  const pick = (kind: Garment) => {
     const id = avatar[kind];
-    return id && setOf(id) === character.set && COSMETICS[kind].some((c) => c.id === id) ? id : character.id;
+    return id && COSMETICS[kind].some((c) => c.id === id) ? id : character.id;
   };
-  return { top: fit("top"), bottom: fit("bottom") };
+  return { top: pick("top"), bottom: pick("bottom"), shoes: pick("shoes") };
 }
 
 export const characterUrl = (id: string) => `/models/characters/${id}.glb`;
@@ -43,5 +43,5 @@ export const animationsUrl = (set: CharacterSet) => `/models/characters/anims-${
 export const characterPortrait = (id: string) => `/models/characters/${id}.webp`;
 /** A random everyday look, for new players. */
 export const randomStarter = () => STARTERS[Math.floor(Math.random() * STARTERS.length)];
-/** Small picture of a top, bottom or pair of glasses. */
-export const wardrobePicture = (kind: "top" | "bottom" | "glasses", id: string) => `/models/characters/wardrobe/${kind}-${id}.webp`;
+/** Small picture of a top, bottom, or pair of shoes or glasses. */
+export const wardrobePicture = (kind: Garment | "glasses", id: string) => `/models/characters/wardrobe/${kind}-${id}.webp`;

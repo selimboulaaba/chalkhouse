@@ -18,13 +18,15 @@ function Player({ avatar, info, turn, still }: { avatar: Avatar; info: Character
   const model = useGLTF(characterUrl(info.id), false, true).scene;
   const top = useGLTF(characterUrl(clothes.top), false, true).scene;
   const bottom = useGLTF(characterUrl(clothes.bottom), false, true).scene;
+  const shoes = useGLTF(characterUrl(clothes.shoes), false, true).scene;
   const clips = useGLTF(animationsUrl(info.set), false, true).animations;
   const group = useRef<THREE.Group>(null);
 
   const rig = useMemo(() => {
-    const built = buildModel(model, { top: top === model ? undefined : top, bottom: bottom === model ? undefined : bottom });
+    const other = (from: THREE.Group) => (from === model ? undefined : from);
+    const built = buildModel(model, { top: other(top), bottom: other(bottom), shoes: other(shoes) });
     return { ...built, mixer: new THREE.AnimationMixer(built.scene), head: built.scene.getObjectByName('HatAt')! };
-  }, [model, top, bottom]);
+  }, [model, top, bottom, shoes]);
 
   useEffect(() => {
     const idle = clips.find((c) => c.name === 'idle');

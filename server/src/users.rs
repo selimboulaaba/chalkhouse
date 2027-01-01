@@ -51,7 +51,7 @@ pub fn validate_avatar(a: &Avatar) -> Result<Avatar, &'static str> {
     if !known(CosmeticKind::Character, &a.character) {
         return Err("unknown character");
     }
-    if !known(CosmeticKind::Top, &a.top) || !known(CosmeticKind::Bottom, &a.bottom) {
+    if !known(CosmeticKind::Top, &a.top) || !known(CosmeticKind::Bottom, &a.bottom) || !known(CosmeticKind::Shoes, &a.shoes) {
         return Err("unknown clothes");
     }
     Ok(Avatar { color: a.color.to_ascii_uppercase(), ..a.clone() })
@@ -164,6 +164,7 @@ mod tests {
             Avatar { character: "robot-2".into(), ..base.clone() },
             Avatar { top: "cape".into(), ..base.clone() },
             Avatar { bottom: "../x".into(), ..base.clone() },
+            Avatar { shoes: "skates".into(), ..base.clone() },
             Avatar { glasses: String::new(), ..base },
         ];
         assert!(bad.iter().all(|a| validate_avatar(a).is_err()));
