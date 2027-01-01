@@ -11,7 +11,7 @@ export type Cloth = 'blue' | 'green' | 'burgundy' | 'charcoal' | 'purple' | 'gol
 export type EmoteName = 'finger' | 'clap' | 'beckon' | 'thumbs_up' | 'facepalm' | 'throat' | 'cigarette' | 'cigarette_out' | 'puff' | 'drink';
 
 export interface Avatar {
-  /** Hex color, e.g. "#C9A04E". */
+  /** Hex color, e.g. "#C9A04E": the player's ball, and the parts of clothes that have no color of their own. */
   color: string;
   hat: Hat;
   cue: Cue;
@@ -24,6 +24,11 @@ export interface Avatar {
   bottom?: string;
   shoes?: string;
   glasses?: string;
+  /** What each piece is dyed, as a hex color. Missing or empty: the color it comes in (lib/dyes.ts). */
+  top_color?: string;
+  bottom_color?: string;
+  shoes_color?: string;
+  hat_color?: string;
 }
 
 export interface User {

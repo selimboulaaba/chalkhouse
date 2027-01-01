@@ -78,6 +78,10 @@ function cleanAvatar(raw: unknown, profile: Pick<Profile, 'cosmetics'>): Avatar 
   const a = record(raw);
   const pick = <T extends string>(kind: CosmeticKind, fallback: T): T =>
     typeof a[kind] === 'string' && ownsCosmetic(profile, kind, a[kind]) ? (a[kind] as T) : fallback;
+  const dye = (key: string): string => {
+    const v = a[key];
+    return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '';
+  };
   return {
     color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : DEFAULT_GUEST_AVATAR.color,
     hat: pick<Hat>('hat', 'none'),
@@ -88,6 +92,10 @@ function cleanAvatar(raw: unknown, profile: Pick<Profile, 'cosmetics'>): Avatar 
     bottom: pick('bottom', ''),
     shoes: pick('shoes', ''),
     glasses: pick('glasses', 'none'),
+    top_color: dye('top_color'),
+    bottom_color: dye('bottom_color'),
+    shoes_color: dye('shoes_color'),
+    hat_color: dye('hat_color'),
   };
 }
 

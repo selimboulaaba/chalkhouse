@@ -29,7 +29,7 @@ fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
 }
 
-/// Checks every field against the catalog, not whether the player owns it. The color is normalized to uppercase.
+/// Checks every field against the catalog, not whether the player owns it. Colors are normalized to uppercase.
 pub fn validate_avatar(a: &Avatar) -> Result<Avatar, &'static str> {
     if !is_hex_color(&a.color) {
         return Err("avatar color must look like #RRGGBB");
@@ -54,7 +54,18 @@ pub fn validate_avatar(a: &Avatar) -> Result<Avatar, &'static str> {
     if !known(CosmeticKind::Top, &a.top) || !known(CosmeticKind::Bottom, &a.bottom) || !known(CosmeticKind::Shoes, &a.shoes) {
         return Err("unknown clothes");
     }
-    Ok(Avatar { color: a.color.to_ascii_uppercase(), ..a.clone() })
+    let dyes = [&a.top_color, &a.bottom_color, &a.shoes_color, &a.hat_color];
+    if !dyes.into_iter().all(|c| c.is_empty() || is_hex_color(c)) {
+        return Err("clothes colors must look like #RRGGBB");
+    }
+    Ok(Avatar {
+        color: a.color.to_ascii_uppercase(),
+        top_color: a.top_color.to_ascii_uppercase(),
+        bottom_color: a.bottom_color.to_ascii_uppercase(),
+        shoes_color: a.shoes_color.to_ascii_uppercase(),
+        hat_color: a.hat_color.to_ascii_uppercase(),
+        ..a.clone()
+    })
 }
 
 /// Escapes LIKE wildcards; `_` is legal in usernames so it must be literal.
@@ -165,6 +176,8 @@ mod tests {
             Avatar { top: "cape".into(), ..base.clone() },
             Avatar { bottom: "../x".into(), ..base.clone() },
             Avatar { shoes: "skates".into(), ..base.clone() },
+            Avatar { top_color: "green".into(), ..base.clone() },
+            Avatar { hat_color: "#12".into(), ..base.clone() },
             Avatar { glasses: String::new(), ..base },
         ];
         assert!(bad.iter().all(|a| validate_avatar(a).is_err()));
@@ -174,6 +187,16 @@ mod tests {
     fn validate_avatar_should_keep_a_valid_outfit() {
         let a = Avatar { character: "casual-m".into(), top: "king-m".into(), glasses: "shades".into(), ..Avatar::default() };
         assert_eq!(validate_avatar(&a), Ok(a));
+    }
+
+    #[test]
+    fn validate_avatar_should_accept_dyes_and_their_absence() {
+        let a = Avatar { top_color: "#2f7d4f".into(), ..Avatar::default() };
+        let ok = validate_avatar(&a).expect("valid dye");
+        assert_eq!((ok.top_color.as_str(), ok.hat_color.as_str()), ("#2F7D4F", ""));
+        // Saved before clothes could be dyed.
+        let old: Avatar = serde_json::from_str(r##"{"color":"#C9A04E","hat":"cap","cue":"walnut"}"##).expect("old avatar");
+        assert_eq!(old.shoes_color, "");
     }
 
     #[test]

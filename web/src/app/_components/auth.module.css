@@ -165,6 +165,13 @@
   gap: 12px;
 }
 
+.groupHint {
+  margin-top: -6px;
+  font-size: var(--fs-00);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
 .groupLabel {
   font-size: var(--fs-0);
   font-weight: 700;

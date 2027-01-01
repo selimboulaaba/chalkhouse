@@ -51,7 +51,8 @@ function sameAvatar(a: AvatarData, b: AvatarData) {
     (a.top ?? '') === (b.top ?? '') &&
     (a.bottom ?? '') === (b.bottom ?? '') &&
     (a.shoes ?? '') === (b.shoes ?? '') &&
-    (a.glasses ?? 'none') === (b.glasses ?? 'none')
+    (a.glasses ?? 'none') === (b.glasses ?? 'none') &&
+    (['top_color', 'bottom_color', 'shoes_color', 'hat_color'] as const).every((k) => (a[k] ?? '').toLowerCase() === (b[k] ?? '').toLowerCase())
   );
 }
 

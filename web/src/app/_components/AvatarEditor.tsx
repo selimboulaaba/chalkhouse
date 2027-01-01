@@ -6,7 +6,9 @@ import { randomStarter, resolveCharacter, resolveClothes } from '@/lib/character
 import { CLOTHES, CLOTHES_LABEL, cosmeticById, isGarment } from '@/lib/economy';
 import { useSession } from '@/lib/session';
 import type { Avatar as AvatarData, Cloth, Cue } from '@/lib/types';
+import { isDyeable, putOn } from '@/lib/dyes';
 import { CosmeticPicker } from './CosmeticPicker';
+import { DyePicker } from './DyePicker';
 import { LookPreview } from './LookPreview';
 import styles from './auth.module.css';
 
@@ -56,13 +58,14 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
         kind="character"
         label="Character"
         value={missing ? '' : character.id}
-        onChange={(id) => onChange({ ...value, character: id })}
+        onChange={(id) => onChange({ ...value, ...putOn(value, 'character', id) })}
         freeOnly={freeOnly}
       />
       <div className={styles.group}>
         <span className={styles.groupLabel} id={colorLabel}>
-          Ball and outfit color
+          Your color
         </span>
+        <span className={styles.groupHint}>For your ball, and for clothes that come in your color. Dye each piece on its own under Clothes.</span>
         <ColorSwatchPicker
           aria-labelledby={colorLabel}
           swatches={AVATAR_COLORS}
@@ -79,14 +82,26 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
             value: kind,
             label: CLOTHES_LABEL[kind],
             content: (
-              <CosmeticPicker
-                kind={kind}
-                label={CLOTHES_LABEL[kind]}
-                hideLabel
-                value={isGarment(kind) ? clothes[kind] : (value[kind] ?? 'none')}
-                onChange={(id) => onChange({ ...value, [kind]: id })}
-                freeOnly={freeOnly}
-              />
+              <>
+                <CosmeticPicker
+                  kind={kind}
+                  label={CLOTHES_LABEL[kind]}
+                  hideLabel
+                  value={isGarment(kind) ? clothes[kind] : (value[kind] ?? 'none')}
+                  // Picking what you already wear keeps its color.
+                  onChange={(id) => onChange({ ...value, ...(isGarment(kind) && clothes[kind] === id ? { [kind]: id } : putOn(value, kind, id)) })}
+                  freeOnly={freeOnly}
+                />
+                {isDyeable(kind) ? (
+                  <DyePicker
+                    kind={kind}
+                    id={isGarment(kind) ? clothes[kind] : value.hat}
+                    value={value[`${kind}_color`]}
+                    playerColor={value.color}
+                    onChange={(color) => onChange({ ...value, [`${kind}_color`]: color })}
+                  />
+                ) : null}
+              </>
             ),
           }))}
         />

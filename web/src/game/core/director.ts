@@ -116,7 +116,7 @@ class Director {
     this.sabotage = sabotage && mode === "bot";
     engine.reset(this.sabotage, rules);
     void useProfile.getState().refresh().catch(() => {});
-    const bot: SeatInfo = { name: `House bot (${level})`, avatar: { color: "#8A8F98", hat: "cap", cue: "ebony" }, isBot: true };
+    const bot: SeatInfo = { name: `House bot (${level})`, avatar: { color: "#8A8F98", hat: "cap", hat_color: "#8A8F98", cue: "ebony" }, isBot: true };
     useGame.setState({
       mySeat: 0,
       seats: [me, mode === "bot" ? bot : null],

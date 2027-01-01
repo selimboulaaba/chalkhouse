@@ -25,7 +25,7 @@ function restPoint(mesh: THREE.SkinnedMesh, n: number, out = new THREE.Vector3()
 }
 
 /** Which part of the outfit each vertex belongs to. Connected surfaces are never split. */
-function partsOf(mesh: THREE.SkinnedMesh): Parts {
+export function partsOf(mesh: THREE.SkinnedMesh): Parts {
   const geo = mesh.geometry;
   const done = partCache.get(geo);
   if (done) return done;
@@ -257,11 +257,12 @@ export function dress(scene: THREE.Object3D, own: THREE.Object3D, wear: Wear): v
   const mine = skinned(scene);
   const { bones } = mine[0].skeleton;
   const parent = mine[0].parent!;
-  const hang = (from: THREE.SkinnedMesh, geometry: THREE.BufferGeometry) => {
+  const hang = (from: THREE.SkinnedMesh, geometry: THREE.BufferGeometry, part: Region) => {
     const foreign = setOfMesh(from) !== setOfMesh(body);
     // Each file packs its vertices its own way, and its bind matrices undo that.
     const m = foreign ? body : from;
     const piece = new THREE.SkinnedMesh(foreign ? refit(from, geometry, body) : geometry, from.material);
+    piece.userData.region = part;
     piece.position.copy(m.position);
     piece.quaternion.copy(m.quaternion);
     piece.scale.copy(m.scale);
@@ -286,19 +287,20 @@ export function dress(scene: THREE.Object3D, own: THREE.Object3D, wear: Wear): v
     if (g) m.geometry = g;
     else m.removeFromParent();
   }
-  if (wear.top) for (const c of cuts(wear.top, "top")) hang(c.mesh, c.geometry);
+  if (wear.top) for (const c of cuts(wear.top, "top")) hang(c.mesh, c.geometry, "top");
   const feet = wear.shoes || mixed ? cuts(shoes, "shoes") : [];
-  for (const c of feet) hang(c.mesh, mixed ? withoutAnkles(c) : c.geometry);
+  for (const c of feet) hang(c.mesh, mixed ? withoutAnkles(c) : c.geometry, "shoes");
   if (wear.bottom || mixed) {
     const legs = cuts(bottom, "bottom");
     const top = mixed ? reach(feet, true).max : 0;
-    for (const c of legs) hang(c.mesh, mixed ? tuck(c.mesh, c.geometry, top) : c.geometry);
+    for (const c of legs) hang(c.mesh, mixed ? tuck(c.mesh, c.geometry, top) : c.geometry, "bottom");
     const hem = reach(legs).min;
     // Legs that stop above the shoes: show the shin in between.
     if (mixed && hem > top - 0.03) {
       const skin = mine.find((m) => (m.material as THREE.Material).name === "body") ?? mine[0];
       const leg = bareLeg(body, Math.max(0.06, top - (top > 0.3 ? 0.03 : 0.08)), Math.max(hem, top) + 0.06);
       const piece = new THREE.SkinnedMesh(leg, skin.material);
+      piece.userData.region = "bottom" satisfies Region;
       piece.position.copy(body.position);
       piece.quaternion.copy(body.quaternion);
       piece.scale.copy(body.scale);
@@ -307,5 +309,5 @@ export function dress(scene: THREE.Object3D, own: THREE.Object3D, wear: Wear): v
     }
   }
   const band = (wear.top ?? own) !== bottom && waistband(bottom);
-  if (band) hang(band.mesh, band.geometry);
+  if (band) hang(band.mesh, band.geometry, "bottom");
 }

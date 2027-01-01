@@ -10,7 +10,7 @@ import { GESTURES } from "../core/gestures";
 import type { AvatarRuntime } from "../core/runtime";
 import { rt } from "../core/runtime";
 import { useGame, type AvatarLook } from "../core/store";
-import { buildModel, paintModel, SCALE } from "./characters/model";
+import { buildModel, SCALE } from "./characters/model";
 import { applyPose, eyeHeight, handOnCue, findBones, type PoseWeights } from "./characters/pose";
 import { Glasses } from "./Glasses";
 import { Hat } from "./Hats";
@@ -92,18 +92,18 @@ function follow(body: AvatarRuntime, delta: number): void {
 }
 
 function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRuntime; look: AvatarLook }) {
-  const clothes = resolveClothes(look, info);
+  const { top: topId, bottom: bottomId, shoes: shoesId } = resolveClothes(look, info);
   const model = useGLTF(characterUrl(info.id), false, true).scene;
-  const top = useGLTF(characterUrl(clothes.top), false, true).scene;
-  const bottom = useGLTF(characterUrl(clothes.bottom), false, true).scene;
-  const shoes = useGLTF(characterUrl(clothes.shoes), false, true).scene;
+  const top = useGLTF(characterUrl(topId), false, true).scene;
+  const bottom = useGLTF(characterUrl(bottomId), false, true).scene;
+  const shoes = useGLTF(characterUrl(shoesId), false, true).scene;
   const clips = useGLTF(animationsUrl(info.set), false, true).animations;
 
   const mine = body === rt.me;
 
   const rig = useMemo(() => {
     const other = (from: THREE.Group) => (from === model ? undefined : from);
-    const built = buildModel(model, { top: other(top), bottom: other(bottom), shoes: other(shoes) }, mine);
+    const built = buildModel(model, { top: other(top), bottom: other(bottom), shoes: other(shoes) }, { top: topId, bottom: bottomId, shoes: shoesId }, mine);
     const { scene } = built;
     const clipOf = (n: string) => {
       const clip = clips.find((c) => c.name === n);
@@ -123,20 +123,17 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
       if (o instanceof THREE.Bone) clean.push({ bone: o, pos: o.position.clone(), quat: o.quaternion.clone() });
     });
     return { ...built, bones, mixer, actions, clean, posed: false, measured: false };
-  }, [model, top, bottom, shoes, clips, mine]);
+  }, [model, top, bottom, shoes, topId, bottomId, shoesId, clips, mine]);
 
   useEffect(() => {
     // Started here too: React may run the cleanup and mount again with the same rig.
     for (const a of Object.values(rig.actions)) a.play();
-    return () => {
-      rig.mixer.stopAllAction();
-      rig.tint.dispose();
-    };
+    return () => void rig.mixer.stopAllAction();
   }, [rig]);
 
   useEffect(() => {
-    paintModel(rig, { color: look.color, hat: look.hat });
-  }, [rig, look.color, look.hat]);
+    rig.paint(look);
+  }, [rig, look]);
 
   const pose = useRef<PoseWeights>({ lean: 0, carry: 0, both: 0, cue: 1, move: 0 });
   const gait = useRef({ walk: 0, run: 0 });
@@ -198,8 +195,8 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
   return (
     <>
       <primitive object={rig.scene} scale={SCALE[info.set]} />
-      {!mine && look.hat !== "none" && createPortal(<Hat id={look.hat} color={look.color} body={body} />, rig.bones.HatAt)}
-      {!mine && createPortal(<Glasses id={look.glasses} />, rig.bones.HatAt)}
+      {!mine && look.hat !== "none" && createPortal(<Hat id={look.hat} color={look.hat_color} fit={rig.fit} body={body} />, rig.bones.HatAt)}
+      {!mine && createPortal(<Glasses id={look.glasses} fit={rig.fit} />, rig.bones.HatAt)}
     </>
   );
 }

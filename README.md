@@ -94,7 +94,8 @@ is used up, direct connections still work. Browsers only allow the microphone on
 ## Storage
 
 Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avatars are built from presets
-(a color, a hat, a cue and a cloth) and stored as JSON on the user row.
+(a character, clothes and their colors, a cue and a cloth) and stored as JSON on the user row. What each color changes is in
+`web/src/lib/dyes.ts`.
 
 ## Controls
 

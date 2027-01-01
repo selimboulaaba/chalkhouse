@@ -9,6 +9,12 @@ export function hexToRgb(hex: string): [number, number, number] | null {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** Darker by `k`, 0 to 1. */
+export function shade(hex: string, k: number): string {
+  const rgb = hexToRgb(hex);
+  return rgb ? `rgb(${rgb.map((v) => Math.round(v * k)).join(' ')})` : hex;
+}
+
 export function luminance(hex: string): number {
   const rgb = hexToRgb(hex);
   if (!rgb) return 0;
