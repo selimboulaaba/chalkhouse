@@ -473,6 +473,8 @@ button.prompt kbd {
   max-height: calc(100dvh - 180px);
   overflow-y: auto;
   display: grid;
+  /* As wide as the panel, whatever is in it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-5);
 }
 
@@ -830,6 +832,11 @@ button.prompt kbd {
   margin: 0;
 }
 
+/* One thing at a time: no room for the rest behind the rules. */
+.hud[data-touch]:has(~ .rules) .bottomCenter {
+  visibility: hidden;
+}
+
 /* Upright: the words get their own row above the thumbs. */
 @media (orientation: portrait) {
   .hud[data-touch] .bottom {
@@ -838,6 +845,10 @@ button.prompt kbd {
   .hud[data-touch] .bottomCenter {
     grid-column: 1 / -1;
     grid-row: 1;
+  }
+  /* Under the menu and microphone buttons. */
+  .hud[data-touch] .bannerSlot {
+    translate: 0 54px;
   }
 }
 
@@ -849,9 +860,21 @@ button.prompt kbd {
     top: calc(max(10px, env(safe-area-inset-top)) + 66px);
     right: max(12px, env(safe-area-inset-right));
   }
+  /* Under the items. */
+  .hud[data-touch] .bannerSlot {
+    translate: 0 62px;
+  }
+  /* Between the menu button and the gestures. */
+  .rules[data-touch] {
+    width: min(520px, calc(100vw - 136px));
+  }
   .lobby {
     width: min(380px, calc(100vw - 300px));
     max-height: calc(100dvh - 24px);
+    padding: 20px;
+  }
+  .code {
+    font-size: 1.75rem;
   }
   .settingsBody {
     height: calc(100dvh - 148px);

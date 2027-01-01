@@ -56,6 +56,12 @@
 }
 
 @media (max-width: 520px) {
+  .bindings .bindRow {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bindName {
+    grid-column: 1 / -1;
+  }
   .keyRow {
     grid-template-columns: 1fr;
     gap: 4px;

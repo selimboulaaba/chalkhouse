@@ -2,7 +2,7 @@
   flex: 1;
   display: grid;
   gap: 16px;
-  padding: 0 16px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
 }
 
 .landing > * {

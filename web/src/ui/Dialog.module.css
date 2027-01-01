@@ -191,7 +191,7 @@
 /* A phone on its side: what the dialog is about gets the height. */
 @media (orientation: landscape) and (max-height: 520px) {
   .backdrop {
-    padding: 8px;
+    padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
   }
 
   .panel {

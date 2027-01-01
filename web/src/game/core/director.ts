@@ -124,7 +124,7 @@ class Director {
       control: "walk",
     });
     rt.other.visible = mode === "bot";
-    showBanner("Walk to the table and press E to break", "info");
+    showBanner(isTouch() ? "Walk to the table to break" : "Walk to the table and press E to break", "info");
   }
 
   async startOnline(matchId: string, net: Net): Promise<void> {
@@ -400,12 +400,22 @@ class Director {
     rt.placing.x = cue.on_table ? cue.pos.x : HEAD_SPOT_X;
     rt.placing.z = cue.on_table ? cue.pos.z : 0;
     rt.placing.active = true;
+    // You tap the cloth itself, so it has to be in view.
+    if (isTouch()) this.lookAtCloth(rt.placing.x, rt.placing.z);
     useGame.setState({ control: "placing", power: 0 });
     const limited = game.snooker ? "inside the D" : "behind the head string";
     const how = isTouch()
       ? { limited: `Tap ${limited} to place the cue ball`, anywhere: "Ball in hand: tap the cloth to place it" }
       : { limited: `Look ${limited} and click to place the cue ball`, anywhere: "Ball in hand: look at the cloth and click to place it" };
     showBanner(game.kitchen_only ? how.limited : how.anywhere, "info");
+  }
+
+  /** Turns your head to this spot on the table. */
+  private lookAtCloth(x: number, z: number): void {
+    const dx = x - rt.me.pos.x;
+    const dz = z - rt.me.pos.z;
+    rt.cam.yaw = Math.atan2(-dx, -dz);
+    rt.cam.pitch = Math.atan2(rt.eye.height - TABLE_H, Math.max(0.6, Math.hypot(dx, dz)));
   }
 
   private enterAim(): void {
@@ -1109,7 +1119,7 @@ class Director {
       showBanner(left ? `${other.name} left, so the rack is yours.` : "The rack ended while you were away.", "info");
     }
     if (was === "loading" || was === "lobby") {
-      if (game.phase === "break") showBanner(game.turn === mySeat ? "You break. Press E at the table." : "Your friend breaks first.", "info");
+      if (game.phase === "break") showBanner(game.turn === mySeat ? isTouch() ? "You break. Walk to the table." : "You break. Press E at the table." : "Your friend breaks first.", "info");
     }
     this.settle(game);
   }

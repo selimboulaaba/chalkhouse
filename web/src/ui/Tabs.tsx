@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import styles from './Tabs.module.css';
 import { cx } from './cx';
 import { nextEnabled, useControllable } from './internal';
@@ -43,6 +43,13 @@ export function Tabs<V extends string = string>({
   const [value, setValue] = useControllable<V>(valueProp, defaultValue ?? list[0]?.value, onChange);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const index = Math.max(0, list.findIndex((t) => t.value === value));
+
+  // The row scrolls sideways when it's too long: keep the open tab in view. Not scrollIntoView, which moves the page too.
+  useEffect(() => {
+    const tab = refs.current[index];
+    const row = tab?.parentElement;
+    if (tab && row && row.scrollWidth > row.clientWidth) row.scrollLeft = tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+  }, [index]);
 
   const onKey = (e: KeyboardEvent, i: number) => {
     const dis = (t: TabItem<V>) => !!t.disabled;

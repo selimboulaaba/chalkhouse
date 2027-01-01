@@ -54,7 +54,7 @@ a.wallet:hover,
   display: none;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (max-height: 520px) {
   :global([data-rail]) .wallet {
     flex-direction: row;
     gap: 7px;

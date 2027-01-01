@@ -51,3 +51,18 @@
     grid-column: 1;
   }
 }
+
+/* The buttons go under the name instead of squeezing it out. */
+@media (max-width: 520px) {
+  .requests li {
+    flex-wrap: wrap;
+  }
+
+  .requests li > :nth-child(2) {
+    flex: 1 0 calc(100% - 66px);
+  }
+
+  .requests li > :last-child {
+    margin-left: 66px;
+  }
+}
