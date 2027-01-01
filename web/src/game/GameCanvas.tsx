@@ -5,7 +5,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useState } from "react";
 import * as THREE from "three";
 import { COSMETICS } from "@/lib/economy";
-import { useSettings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, useSettings } from "@/lib/settings";
 import { rt } from "./core/runtime";
 import { useGame, type AvatarLook } from "./core/store";
 import { AimGuide, KitchenLine } from "./scene/AimGuide";
@@ -28,6 +28,10 @@ import { Rig } from "./systems/Rig";
 const FALLBACK_LOOK: AvatarLook = { color: "#C9A04E", hat: "none", cue: "walnut" };
 /** Adaptive resolution never drops below this fraction of the chosen resolution. */
 const ADAPTIVE_FLOOR = 0.6;
+/** Denser screens than this cost a lot more and look the same. */
+const MAX_PIXEL_RATIO = 2;
+/** One object for good: a new one makes the canvas replace the camera. Rig.tsx drives it, field of view included. */
+const CAMERA_SETUP = { fov: DEFAULT_SETTINGS.fov, near: 0.03, far: 60, position: [-4, 2.4, 3] as [number, number, number] };
 
 /** Applies the resolution to the renderer whenever it changes. */
 function DprSync({ dpr }: { dpr: number }) {
@@ -42,11 +46,9 @@ export function GameCanvas() {
   const mySeat = useGame((s) => s.mySeat);
   const mode = useGame((s) => s.mode);
   const resolutionScale = useSettings((s) => s.resolutionScale);
-  const maxPixelRatio = useSettings((s) => s.maxPixelRatio);
   const adaptive = useSettings((s) => s.adaptiveResolution);
   const shadows = useSettings((s) => s.shadows);
   const antialias = useSettings((s) => s.antialias);
-  const fov = useSettings((s) => s.fov);
   const roomDetail = useSettings((s) => s.roomDetail);
   const showFps = useSettings((s) => s.showFps);
   // 1 = full chosen resolution; adaptive mode lowers it while the frame rate struggles.
@@ -56,7 +58,7 @@ export function GameCanvas() {
   useEffect(() => wireItemSfx(), []);
 
   const deviceRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-  const dpr = Math.max(0.5, Math.min(deviceRatio, maxPixelRatio) * resolutionScale * (adaptive ? adaptFactor : 1));
+  const dpr = Math.max(0.5, Math.min(deviceRatio, MAX_PIXEL_RATIO) * resolutionScale * (adaptive ? adaptFactor : 1));
 
   const me = seats[mySeat];
   const rival = mode === "practice" ? null : seats[1 - mySeat];
@@ -66,12 +68,13 @@ export function GameCanvas() {
 
   return (
     <Canvas
-      // Anti-aliasing and the shadow map can only be set when the renderer is created.
-      key={`${antialias}-${shadows === "off" ? "noshadow" : "shadow"}`}
-      shadows={shadows === "off" ? false : "percentage"}
+      // Anti-aliasing can only be set when the renderer is created.
+      key={antialias ? "smooth" : "jagged"}
+      // Always on: with shadows off no light casts any (Hall.tsx), which costs nothing.
+      shadows="percentage"
       dpr={dpr}
       gl={{ antialias, powerPreference: "high-performance" }}
-      camera={{ fov, near: 0.03, far: 60, position: [-4, 2.4, 3] }}
+      camera={CAMERA_SETUP}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.2;

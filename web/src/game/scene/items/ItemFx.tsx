@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { useSettings } from "@/lib/settings";
 import { bus } from "../../core/events";
-import { ItemEffects, setActiveEffects } from "./fx";
+import { clearActiveEffects, ItemEffects, setActiveEffects } from "./fx";
 
 /** Impact effects of every item: smash, splashes, horn, flash, block. See fx.ts. */
 export function ItemFx() {
@@ -15,7 +15,7 @@ export function ItemFx() {
     const offs = [bus.on("item:impact", (e) => fx.impact(e)), bus.on("cue:chalk", ({ x, y, z }) => fx.chalkDust(x, y, z))];
     return () => {
       offs.forEach((off) => off());
-      setActiveEffects(null);
+      clearActiveEffects(fx);
       fx.dispose();
     };
   }, [fx]);

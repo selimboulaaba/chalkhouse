@@ -18,10 +18,14 @@ let roll: { gain: GainNode; filter: BiquadFilterNode } | null = null;
 
 export type AudioSettings = { volume: number; ballVolume: number; tableVolume: number; muted: boolean; muteInBackground: boolean };
 let mix: AudioSettings = { volume: 0.7, ballVolume: 1, tableVolume: 1, muted: false, muteInBackground: true };
-let hidden = false;
+
+/** Another tab is in front, or another window has the focus. */
+function inBackground(): boolean {
+  return document.visibilityState === "hidden" || !document.hasFocus();
+}
 
 function masterLevel(): number {
-  return mix.muted || (mix.muteInBackground && hidden) ? 0 : mix.volume;
+  return mix.muted || (mix.muteInBackground && inBackground()) ? 0 : mix.volume;
 }
 
 function applyMix(): void {
@@ -50,10 +54,9 @@ export function setAudioSettings(next: AudioSettings): void {
 }
 
 if (typeof document !== "undefined") {
-  document.addEventListener("visibilitychange", () => {
-    hidden = document.visibilityState === "hidden";
-    applyMix();
-  });
+  document.addEventListener("visibilitychange", applyMix);
+  window.addEventListener("focus", applyMix);
+  window.addEventListener("blur", applyMix);
 }
 
 function ensure(): AudioContext | null {

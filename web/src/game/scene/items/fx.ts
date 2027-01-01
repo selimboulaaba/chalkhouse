@@ -520,8 +520,12 @@ export class ItemEffects {
 }
 
 let active: ItemEffects | null = null;
-export function setActiveEffects(fx: ItemEffects | null): void {
+export function setActiveEffects(fx: ItemEffects): void {
   active = fx;
+}
+/** Only if `fx` is still the active one: a new canvas may have taken over already. */
+export function clearActiveEffects(fx: ItemEffects): void {
+  if (active === fx) active = null;
 }
 
 /** Called by RoomPhysics the moment the thrown TV touches the cloth. */

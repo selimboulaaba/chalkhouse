@@ -116,12 +116,9 @@ export function Hall({ shadows = "medium", roomDetail = true }: { shadows?: Shad
         <pointLight position={[LOUNGE.lamp.x + 0.35, 1.7, LOUNGE.lamp.z + 0.35]} intensity={4.5} distance={5} decay={1.6} color="#FFB870" userData={{ base: 4.5, keep: 0.06 }} />
         <pointLight position={[JUKEBOX_FRONT.x + 0.5, 1.5, JUKEBOX_FRONT.z - 0.5]} intensity={3} distance={4} decay={1.6} color="#FFA65C" userData={{ base: 3, keep: 0.06 }} />
         <pointLight position={[-halfX + 1.1, 2.4, 0.3]} intensity={5} distance={5} decay={1.5} color="#FFC890" userData={{ base: 5, keep: 0.06 }} />
-        {roomDetail && (
-          <>
-            <pointLight position={[0, 2.25, -halfZ + 0.45]} intensity={3} distance={5} decay={1.6} color="#FFB870" userData={{ base: 3, keep: 0.06, neon: true }} />
-            <pointLight position={[DARTBOARD.x + 0.4, 2.4, halfZ - 0.9]} intensity={3.5} distance={4.5} decay={1.6} color="#FFD9A0" userData={{ base: 3.5, keep: 0.06 }} />
-          </>
-        )}
+        {/* Dark without room details, not gone: another number of lights means compiling every shader again, a freeze of seconds. */}
+        <pointLight position={[0, 2.25, -halfZ + 0.45]} intensity={roomDetail ? 3 : 0} distance={5} decay={1.6} color="#FFB870" userData={{ base: roomDetail ? 3 : 0, keep: 0.06, neon: roomDetail }} />
+        <pointLight position={[DARTBOARD.x + 0.4, 2.4, halfZ - 0.9]} intensity={roomDetail ? 3.5 : 0} distance={4.5} decay={1.6} color="#FFD9A0" userData={{ base: roomDetail ? 3.5 : 0, keep: 0.06 }} />
       </group>
 
       {/* Floor and ceiling */}

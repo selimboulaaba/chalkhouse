@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, cx, IconCamera, IconCue, IconSettings, IconSun, IconVolume, Kbd, SegmentedControl, Select, Slider, Toggle } from '@/ui';
+import { Button, cx, IconCamera, IconCue, IconSun, IconVolume, Kbd, SegmentedControl, Select, Slider, Toggle } from '@/ui';
 import { KeyBindings } from './KeyBindings';
 import {
   useSettings,
@@ -67,7 +67,7 @@ function SoundTab() {
         />
         <Slider
           label="Table sounds"
-          hint="Cue strikes, cushions and pockets."
+          hint="Cue strikes, cushions, pockets and things you throw."
           min={0}
           max={1}
           step={0.05}
@@ -93,7 +93,7 @@ function SoundTab() {
       <Group title="Behavior">
         <Toggle
           label="Mute when in the background"
-          description="Silence the game while you're on another tab or window."
+          description="Silence the game while you're in another tab or window."
           checked={s.muteInBackground}
           onChange={(muteInBackground) => s.update({ muteInBackground })}
           alignEnd
@@ -117,7 +117,7 @@ function ControlsTab() {
       <Group title="Camera">
         <Slider
           label="Look sensitivity"
-          hint="How fast the camera turns while walking."
+          hint="How fast you look around, and up and down over a shot."
           min={0.2}
           max={3}
           step={0.1}
@@ -262,15 +262,6 @@ function GraphicsTab() {
           formatValue={(v) => `${Math.round(v)}°`}
         />
       </Group>
-      <ResetRow section="graphics" label="Reset graphics" />
-    </div>
-  );
-}
-
-function PerformanceTab() {
-  const s = useSettings();
-  return (
-    <div className={styles.tab}>
       <Group title="Frame rate">
         <Toggle
           label="Adaptive resolution"
@@ -278,17 +269,6 @@ function PerformanceTab() {
           checked={s.adaptiveResolution}
           onChange={(adaptiveResolution) => s.update({ adaptiveResolution })}
           alignEnd
-        />
-        <Slider
-          label="Pixel density limit"
-          hint="Caps the detail on high-resolution screens. Lower saves a lot of work on 4K and Retina displays."
-          min={1}
-          max={2}
-          step={0.25}
-          value={s.maxPixelRatio}
-          onChange={(maxPixelRatio) => s.update({ maxPixelRatio })}
-          showValue
-          formatValue={(v) => `${v.toFixed(2)}×`}
         />
         <Toggle
           label="Show frame rate"
@@ -298,7 +278,7 @@ function PerformanceTab() {
           alignEnd
         />
       </Group>
-      <ResetRow section="performance" label="Reset performance settings" />
+      <ResetRow section="graphics" label="Reset graphics" />
     </div>
   );
 }
@@ -343,7 +323,6 @@ const SECTIONS: { value: Section; label: string; icon: ReactNode; render: () => 
     ),
   },
   { value: 'graphics', label: 'Graphics', icon: <IconCamera size={18} />, render: () => <GraphicsTab /> },
-  { value: 'performance', label: 'Performance', icon: <IconSettings size={18} />, render: () => <PerformanceTab /> },
 ];
 
 /**
