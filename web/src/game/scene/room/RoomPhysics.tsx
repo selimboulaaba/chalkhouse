@@ -17,7 +17,7 @@ import {
   type RapierRigidBody,
 } from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
 import { HX, HZ, ROOM, TABLE_H, WALK } from "../../core/constants";
 import { director } from "../../core/director";
@@ -225,11 +225,7 @@ function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
 
   const register = useCallback(
     (body: RapierRigidBody | null) => {
-      if (!body) {
-        if (entry.current && roomProps.get(spawn.id) === entry.current) roomProps.delete(spawn.id);
-        entry.current = null;
-        return;
-      }
+      if (!body) return;
       const spawnPos = new THREE.Vector3(...spawn.pos);
       const spawnRot = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(spawn.rot ?? [0, 0, 0])));
       entry.current = {
@@ -263,6 +259,16 @@ function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
     },
     [spawn],
   );
+
+  // RigidBody never calls its ref with null, so a prop that leaves the room is taken off the list
+  // here. In a layout effect: that runs before the physics engine frees the body, and using a
+  // freed body crashes the engine for good.
+  useLayoutEffect(() => {
+    if (entry.current) roomProps.set(spawn.id, entry.current);
+    return () => {
+      if (entry.current && roomProps.get(spawn.id) === entry.current) roomProps.delete(spawn.id);
+    };
+  }, [spawn]);
 
   const [linear, angular] = DAMPING[spawn.kind];
   return (
