@@ -18,6 +18,7 @@ const GROUPS: { title: string; actions: [KeyAction, string][] }[] = [
       ['stepUp', 'Step up to the shot'],
       ['interact', 'Pick up, use, throw'],
       ['drop', 'Drop what you hold'],
+      ['chalk', 'Chalk your cue'],
     ],
   },
   {
@@ -29,6 +30,10 @@ const GROUPS: { title: string; actions: [KeyAction, string][] }[] = [
       ['item4', 'Pocket 3'],
       ['item5', 'Pocket 4'],
     ],
+  },
+  {
+    title: 'Voice chat',
+    actions: [['talk', 'Mute, or push to talk']],
   },
   {
     title: 'At the table',
@@ -63,7 +68,7 @@ export function KeyBindings() {
       e.stopPropagation();
       if (e.code === 'Escape') return setCapture(null);
       const code = e.code === 'Backspace' || e.code === 'Delete' ? null : e.code;
-      if (code === null && capture.slot === 0 && !keys[capture.action][1]) {
+      if (code === null && !keys[capture.action][1 - capture.slot]) {
         toast.error('Keep at least one key', `${ACTION_NAMES[capture.action]} needs a key.`);
         return setCapture(null);
       }
@@ -86,7 +91,7 @@ export function KeyBindings() {
   return (
     <div className={styles.bindings}>
       <p className={styles.note}>
-        Click a key, then press the one you want. Esc cancels, Backspace clears the second slot. Esc and the mouse buttons
+        Click a key, then press the one you want. Esc cancels, Backspace clears one. Esc and the mouse buttons
         can&apos;t be changed.
       </p>
       {GROUPS.map((g) => (

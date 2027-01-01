@@ -17,7 +17,7 @@ import {
   type RapierRigidBody,
 } from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
 import { HX, HZ, ROOM, TABLE_H, WALK } from "../../core/constants";
 import { director } from "../../core/director";
@@ -49,6 +49,7 @@ import {
 import { dartScore, flyDart } from "./darts";
 import { BallBodies, CharacterBody, ballOf, isBody } from "./Hitboxes";
 import { hitBall, PROP_MASS } from "./ballHits";
+import { propSync } from "./propSync";
 import { BOTTLE, CHALK, COASTER, CUSHION, MAGAZINE, PAPER_R, PropModel, RUBBER_R, TAPE } from "./PropModel";
 import { FLOOR, PLAYER, STOOL, WALL, onTablePart, partName, propName, surfaceAt, tableName } from "./surfaces";
 import { mountProp, removeProp, respawnProp, roomProps, roomToast, syncSolid, useRoom, type PropEntry } from "./store";
@@ -183,13 +184,15 @@ function speedInto(p: PropEntry, normal: { x: number; y: number; z: number }): n
   return Math.max(...p.recent.map((v) => Math.abs(v.x * normal.x + v.y * normal.y + v.z * normal.z)));
 }
 
-function makeSound(p: PropEntry, speed: number): void {
+/** `victim`: it hit the other player. */
+function makeSound(p: PropEntry, speed: number, victim = false): void {
   const now = performance.now() / 1000;
   if (!p.on || (now - p.lastSound < SOUND_GAP && speed < p.lastLoud * LOUDER)) return;
   p.lastSound = now;
   p.lastLoud = speed;
   const t = p.body.translation();
   impactSound(p.kind, p.on, speed, heardAt(t.x, t.y, t.z));
+  propSync.note(p, "move", { on: victim ? "you" : p.on, v: speed });
 }
 
 /** `p` just hit the collider called `name`. */
@@ -197,18 +200,19 @@ function hit(p: PropEntry, name: string | undefined, normal: { x: number; y: num
   p.flying = false;
   const now = performance.now() / 1000;
   const ball = ballOf(name);
-  if (ball >= 0) hitBall(p, ball, normal, now);
+  // Each player's own throws change the course of the balls, for both.
+  if (ball >= 0 && !propSync.follows(p.id)) hitBall(p, ball, normal, now);
   // Whoever gets hit flinches.
   if (isBody(name) && p.recent.some((v) => v.length() > FLINCH_SPEED)) mood.startle.other = Math.max(mood.startle.other, STARTLE_TIME * 0.7);
   p.on = surfaceAt(name, p.body.translation());
   const speed = speedInto(p, normal);
   if (speed < QUIET) return;
-  makeSound(p, speed);
+  makeSound(p, speed, isBody(name));
   if (p.on === "dartboard" && speed > 1.5) roomToast("You hit the dartboard");
 }
 
 function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
-  const held = useRoom((s) => s.heldId === spawn.id);
+  const held = useRoom((s) => s.heldId === spawn.id || s.otherHeldId === spawn.id);
   const entry = useRef<PropEntry | null>(null);
   const model = useRef<THREE.Group>(null);
 
@@ -220,16 +224,16 @@ function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
       // The physics engine doesn't report bodies that don't move.
       model.current.parent.position.copy(p.mount.pos);
       model.current.parent.quaternion.copy(p.mount.rot);
+    } else if (p?.placed && model.current.parent) {
+      p.placed = false;
+      model.current.parent.position.copy(p.body.translation());
+      model.current.parent.quaternion.copy(p.body.rotation());
     }
   });
 
   const register = useCallback(
     (body: RapierRigidBody | null) => {
-      if (!body) {
-        if (entry.current && roomProps.get(spawn.id) === entry.current) roomProps.delete(spawn.id);
-        entry.current = null;
-        return;
-      }
+      if (!body) return;
       const spawnPos = new THREE.Vector3(...spawn.pos);
       const spawnRot = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(spawn.rot ?? [0, 0, 0])));
       entry.current = {
@@ -258,11 +262,23 @@ function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
         mount: spawn.mounted ? { pos: spawnPos, rot: spawnRot } : null,
         mounts: !!spawn.mounted,
         solid: true,
+        placed: false,
       };
       roomProps.set(spawn.id, entry.current);
+      propSync.mounted(spawn.id);
     },
     [spawn],
   );
+
+  // RigidBody never calls its ref with null, so a prop that leaves the room is taken off the list
+  // here. In a layout effect: that runs before the physics engine frees the body, and using a
+  // freed body crashes the engine for good.
+  useLayoutEffect(() => {
+    if (entry.current) roomProps.set(spawn.id, entry.current);
+    return () => {
+      if (entry.current && roomProps.get(spawn.id) === entry.current) roomProps.delete(spawn.id);
+    };
+  }, [spawn]);
 
   const [linear, angular] = DAMPING[spawn.kind];
   return (
@@ -294,15 +310,33 @@ function tvLanded(p: PropEntry, x: number, z: number): void {
   const refused = director.useItem("tv", x, z, true);
   if (refused === null) {
     smashTv(x, z);
-    removeProp(p, TV_RESTOCK);
+    const back = propSync.online ? TV_RESTOCK_OTHER : TV_RESTOCK; // you share it online
+    removeProp(p, back);
+    propSync.note(p, "gone", { v: back });
   }
+}
+
+/** Puts a prop back in its place, for both players. */
+function sendHome(p: PropEntry): void {
+  respawnProp(p);
+  propSync.note(p, "home");
+}
+
+/**
+ * Online, whoever sets a thing in motion simulates it for both: you, when you walk into it or
+ * something of yours hits it.
+ */
+function takeOver(p: PropEntry, handle: number, name: string | undefined, byCollider: Map<number, PropEntry>): void {
+  if (name === PLAYER) return propSync.claim(p);
+  const q = byCollider.get(handle);
+  if (q && !q.held && propSync.owns(p.id) && p.recent.some((v) => v.length() > JOLT)) propSync.claim(q);
 }
 
 /**
  * Finds what `p` started touching in this physics step. onCollisionEnter would miss quick bounces:
  * it runs once per frame, and with several steps in a frame the contact is already over.
  */
-function touch(world: ReturnType<typeof useRapier>["world"], p: PropEntry, nameOf: (handle: number) => string | undefined): void {
+function touch(world: ReturnType<typeof useRapier>["world"], p: PropEntry, nameOf: (handle: number) => string | undefined, byCollider: Map<number, PropEntry>): void {
   if (p.body.numColliders() === 0) return;
   const own = p.body.collider(0);
   const before = p.contacts;
@@ -315,7 +349,11 @@ function touch(world: ReturnType<typeof useRapier>["world"], p: PropEntry, nameO
   p.contacts = after;
   p.touching = 0;
   for (const handle of after.keys()) if (onTablePart(nameOf(handle))) p.touching++;
-  for (const [handle, normal] of after) if (!before.has(handle)) hit(p, nameOf(handle), normal);
+  for (const [handle, normal] of after) {
+    if (before.has(handle)) continue;
+    if (propSync.online) takeOver(p, handle, nameOf(handle), byCollider);
+    hit(p, nameOf(handle), normal);
+  }
 }
 
 /** Bin scoring, and sending props home when they leave play. */
@@ -336,14 +374,14 @@ function PropRules() {
         const what = PROP_LABELS[prop as PropSpawn["kind"]] ?? "something";
         const which = ball === 0 ? "the cue ball" : `the ${ball}`;
         roomToast(mine ? `You knocked ${which} off course` : `${/^[aeiou]/.test(what) ? "An" : "A"} ${what} knocked ${which} off course`);
-        // Your own throw is heard when it hits; theirs isn't in your room.
-        if (!mine && prop in PROP_LABELS) impactSound(prop as PropSpawn["kind"], "ball", 4, heardAt(rt.ballPos[ball * 2], TABLE_H, rt.ballPos[ball * 2 + 1]));
       }),
     [],
   );
 
   const { colliderStates } = useRapier();
   useAfterPhysicsStep((world) => {
+    const byCollider = new Map<number, PropEntry>();
+    if (propSync.online) for (const p of roomProps.values()) if (p.body.numColliders() > 0) byCollider.set(p.body.collider(0).handle, p);
     for (const p of roomProps.values()) {
       if (p.held || p.mount || p.gone) {
         p.contacts.clear();
@@ -364,21 +402,23 @@ function PropRules() {
       const stuck = p.kind === "dart" && p.flying ? flyDart(p.body) : null;
       if (stuck) {
         mountProp(p, stuck.pos, stuck.rot);
+        propSync.note(p, "mount", { on: "dartboard", v: 4 });
         sound("board", 0.9, heardAt(stuck.pos.x, stuck.pos.y, stuck.pos.z));
         roomToast(dartScore(stuck.pos.x, stuck.pos.y));
         continue;
       }
-      touch(world, p, (handle) => colliderStates.get(handle)?.object.name);
+      touch(world, p, (handle) => colliderStates.get(handle)?.object.name, byCollider);
     }
   });
 
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
-    const tvTaken = rt.other.gesture?.item === "tv"; // in the opponent's arms already
+    propSync.frame(dt);
+    const tvTaken = rt.other.item === "tv" || rt.other.gesture?.item === "tv"; // in the opponent's arms already
     for (const p of roomProps.values()) {
       if (tvTaken && p.kind === "tv" && !p.held && !p.gone) removeProp(p, TV_RESTOCK_OTHER);
       if (p.held) {
-        p.armed = p.kind === "tv";
+        p.armed = p.kind === "tv" && rt.held === p.id;
         p.touching = 0;
         continue;
       }
@@ -386,12 +426,13 @@ function PropRules() {
       if (p.mount) continue;
       if (p.respawnIn >= 0) {
         p.respawnIn -= Math.min(rawDelta, 1); // real seconds, even at a low frame rate
-        if (p.respawnIn < 0) respawnProp(p);
+        if (p.respawnIn < 0) sendHome(p);
         continue;
       }
+      if (propSync.follows(p.id)) continue; // the other player's browser looks after it
       const t = p.body.translation();
       if (Math.abs(t.x) > W + 0.1 || Math.abs(t.z) > D + 0.1 || t.y < -0.2 || t.y > H + 0.1) {
-        respawnProp(p);
+        sendHome(p);
         continue;
       }
       if (p.armed && p.touching > 0 && t.y > TABLE_H && Math.abs(t.x) < HX + TV_OVERHANG && Math.abs(t.z) < HZ + TV_OVERHANG) {
@@ -403,6 +444,7 @@ function PropRules() {
         const n = useRoom.getState().binShots + 1;
         useRoom.setState({ binShots: n });
         sound("bin", 0.6, heardAt(BIN.x, BIN.h, BIN.z));
+        propSync.note(p, "move", { on: "score" });
         roomToast(n === 1 ? "In the bin!" : `In the bin! ${n} so far`);
         p.respawnIn = BIN_LINGER;
         continue;
@@ -411,7 +453,7 @@ function PropRules() {
       const onTable = Math.abs(t.x) < TABLE_OUT_X + 0.05 && Math.abs(t.z) < TABLE_OUT_Z + 0.05 && t.y > TABLE_H;
       p.tableTime = onTable ? p.tableTime + dt : 0;
       if (p.tableTime > TABLE_LINGER) {
-        respawnProp(p);
+        sendHome(p);
         continue;
       }
       // Behind the bar or the sofa: where would the player have to stand to reach it?
@@ -423,7 +465,7 @@ function PropRules() {
         const stranded = Math.hypot(feet.x - t.x, feet.z - t.z) > REACH || t.y > 2.1 || (t.x > 4.9 && Math.abs(t.z - 0.2) < 2);
         const astray = p.kind === "tv" && Math.hypot(t.x - p.spawnPos.x, t.z - p.spawnPos.z) > 0.6;
         p.strandedTime = stranded || astray ? p.strandedTime + dt : 0;
-        if (p.strandedTime > (stranded ? STRANDED_LINGER : TV_LINGER)) respawnProp(p);
+        if (p.strandedTime > (stranded ? STRANDED_LINGER : TV_LINGER)) sendHome(p);
       }
     }
   });
@@ -431,13 +473,14 @@ function PropRules() {
 }
 
 export function RoomPhysics({ shadows, detail }: { shadows: boolean; detail: boolean }) {
+  const touched = useRoom((s) => s.touched);
   return (
     <Physics timeStep={1 / 60} gravity={[0, -9.81, 0]}>
       <StaticWorld />
       <PlayerBody />
       <CharacterBody body={rt.other} />
       <BallBodies />
-      {PROP_SPAWNS.filter((s) => detail || !s.detail).map((s) => (
+      {PROP_SPAWNS.filter((s) => detail || !s.detail || touched[s.id]).map((s) => (
         <Prop key={s.id} spawn={s} shadows={shadows} />
       ))}
       <PropRules />

@@ -118,23 +118,52 @@ export type ShotOutcomeJson = Record<string, unknown>;
 export interface RoomPlayer {
   user: PublicUser;
   seat: 0 | 1;
-  online?: boolean;
+  connected?: boolean;
 }
 
 export type AvatarAnim = 'idle' | 'walk' | 'jog' | 'aim' | 'shoot' | (string & {});
 
 // ---------- WebSocket messages ----------
 
+/** Something happened to a thing in the room. Mirrors server/src/ws/props.rs. */
+export type PropEvent = {
+  /** The sender's clock (seconds). */
+  t: number;
+  id: string;
+  /** Counts how often it changed hands. */
+  rev: number;
+  /** The first four are arm moves of whoever touches it; the rest say where it is. */
+  st: 'grab' | 'wind' | 'slack' | 'throw' | 'held' | 'move' | 'rest' | 'mount' | 'home' | 'gone';
+  p?: [number, number, number];
+  q?: [number, number, number, number];
+  /** What it just hit. */
+  on?: string;
+  /** How fast it hit (m/s), how far the arm already is, or how long it's gone (seconds). */
+  v?: number;
+};
+
+/** WebRTC setup between two browsers. The server passes it on without looking. */
+export type VoiceSignal =
+  | { sdp: { type: 'offer' | 'answer'; sdp: string } }
+  | { ice: RTCIceCandidateInit }
+  /** The side that can't make offers asks for a new attempt. */
+  | { restart: true };
+
 export type ClientMessage =
   | { t: 'join_room'; match_id: string }
   | { t: 'leave_room' }
-  | { t: 'avatar'; x: number; z: number; yaw: number; anim: AvatarAnim }
+  | { t: 'avatar'; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
   | { t: 'aim'; angle: number; power: number; spin_x: number; spin_y: number }
   | { t: 'shoot'; shot: Shot }
   | { t: 'place_cue'; x: number; z: number }
   | { t: 'use_item'; item: SabotageId; x: number; z: number }
   | { t: 'knock'; seq: number; knock: Knock; prop: string }
+  | { t: 'props'; ev: PropEvent[] }
+  | { t: 'jukebox'; on: boolean }
+  | { t: 'chalk' }
   | { t: 'chat'; text: string }
+  | { t: 'voice_state'; on: boolean; id: string; muted?: boolean; claim?: boolean }
+  | { t: 'voice_signal'; from: string; to: string; data: VoiceSignal }
   | { t: 'ping' };
 
 export type ServerMessage =
@@ -153,13 +182,18 @@ export type ServerMessage =
       status: 'waiting' | 'playing' | 'finished';
       seq: number;
       rematch: [boolean, boolean];
+      /** The server relays voice messages. Missing on older ones. */
+      voice?: boolean;
     }
   | { t: 'cue_placed'; x: number; z: number }
-  | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim }
+  | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
   | { t: 'aim'; user_id?: string; angle: number; power: number; spin_x: number; spin_y: number }
+  | { t: 'chalk'; user_id: string }
   | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
   | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }
   | { t: 'knocked'; seq: number; seat: number; prop: string; knocks: Knock[]; state: GameStateJson; outcome: ShotOutcomeJson }
+  | { t: 'props'; seat: number; sync: boolean; ev: PropEvent[] }
+  | { t: 'jukebox'; on: boolean; seed: number; at: number }
   | {
       t: 'item_used';
       seq: number;
@@ -172,6 +206,8 @@ export type ServerMessage =
   | { t: 'rewards'; grant: RewardGrant }
   | { t: 'game_over'; winner_seat: number; winner_user_id: string }
   | { t: 'chat'; user_id: string; text: string; at?: string }
+  | { t: 'voice_state'; seat: number; on: boolean; id: string; muted: boolean }
+  | { t: 'voice_signal'; from: string; to: string; data: VoiceSignal }
   | { t: 'error'; msg: string }
   | { t: 'pong' };
 

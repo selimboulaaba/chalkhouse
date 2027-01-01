@@ -22,7 +22,7 @@ const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:8080/ws';
  * aimed them; joining is redone from `room` on every open, and a closed socket has already left.
  */
 const VOLATILE: ReadonlySet<ClientMessage['t']> = new Set([
-  'avatar', 'aim', 'use_item', 'shoot', 'place_cue', 'join_room', 'leave_room', 'ping',
+  'avatar', 'aim', 'use_item', 'shoot', 'place_cue', 'chalk', 'join_room', 'leave_room', 'props', 'jukebox', 'voice_state', 'voice_signal', 'ping',
 ]);
 
 const BACKOFF_MIN_MS = 500;

@@ -10,11 +10,19 @@ import { itemMaterials, type ItemMatKey } from "./itemMaterials";
 
 type ThrownKind = Extract<SabotageId, "tv" | "chicken" | "spit" | "gum" | "beer" | "soap" | "magnet" | "smoke" | "towel">;
 /** The thrown items, plus what only shows up in a hand or as the liquid that leaves it. */
-export type ItemModelKind = ThrownKind | "airhorn" | "camera" | "mugEmpty" | "beerSplash" | "soapSquirt";
+export type ItemModelKind = ThrownKind | "airhorn" | "camera" | "butter" | "remote" | "towelHeld" | "mugEmpty" | "beerSplash" | "soapSquirt";
 
 const MODELS: ThrownKind[] = ["tv", "chicken", "spit", "gum", "beer", "soap", "magnet", "smoke", "towel"];
 /** Instant items (air horn, flash...) are never seen in the air. */
 export const hasModel = (id: SabotageId): id is ThrownKind => (MODELS as string[]).includes(id);
+
+/** What someone has in their hand when they use it, or have it ready. */
+export function handModel(id: SabotageId): ItemModelKind | null {
+  if (id === "flash") return "camera";
+  if (id === "blackout") return "remote";
+  if (id === "airhorn" || id === "butter") return id;
+  return id !== "spit" && hasModel(id) ? id : null;
+}
 
 /** TV cabinet, antennas not included. The origin of the model is the center of this box. */
 export const TV = { w: 0.45, h: 0.36, d: 0.34 };
@@ -103,6 +111,22 @@ function towelGeometry(): THREE.BufferGeometry {
     // Crumpled toward the middle, corners flapping.
     const z = Math.sin(x * 34 + y * 11) * 0.014 + Math.sin(y * 41 - x * 17) * 0.011 - (x * x + y * y) * 1.1;
     p.setXYZ(i, x * 0.86, z + 0.02, y * 0.86);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The same towel gathered in a fist: a little above it, the rest hanging in folds. */
+function gatheredTowel(): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(1, 1, 40, 16);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) * 2; // -1..1 across
+    const v = 0.5 - p.getY(i); // 0 top, 1 bottom
+    const drop = Math.max(0, v - 0.16) / 0.84;
+    const wide = v < 0.16 ? 0.02 + (0.16 - v) * 0.2 : 0.02 + 0.075 * Math.sqrt(drop);
+    const fold = Math.sin(u * 9 + v * 2) * (0.008 + 0.016 * drop);
+    p.setXYZ(i, fold + u * u * 0.012, 0.045 - v * (0.3 - 0.05 * u * u) - Math.sin(u * 4) * 0.018 * drop, u * wide);
   }
   g.computeVertexNormals();
   return g;
@@ -212,6 +236,20 @@ function build(kind: ItemModelKind): Part[] {
       k.box("white", [0.05, 0.03, 0.003], [0.006, 0.063, 0.018]);
       k.cyl("comb", 0.006, 0.006, 0.006, [-0.045, 0.042, 0], [0, 0, 0], 12);
       break;
+    case "butter":
+      // Half a stick, still in its wrapper at the bottom
+      k.rbox("butter", [0.034, 0.07, 0.034], 0.004, [0, 0.03, 0]);
+      k.rbox("white", [0.037, 0.05, 0.037], 0.003, [0, -0.02, 0]);
+      for (const [x, z, r] of [[0.017, 0, 0.35], [-0.017, 0, -0.35]] as const) k.box("white", [0.001, 0.018, 0.034], [x + r * 0.012, 0.012, z], [0, 0, -r]);
+      for (const [x, z, r] of [[0, 0.017, 0.35], [0, -0.017, -0.35]] as const) k.box("white", [0.034, 0.018, 0.001], [x, 0.012, z + r * 0.012], [r, 0, 0]);
+      break;
+    case "remote":
+      // Lies along the fingers, buttons up
+      k.rbox("black", [0.02, 0.042, 0.13], 0.006, [0, 0, 0]);
+      k.cyl("comb", 0.007, 0.007, 0.004, [-0.0105, 0, 0.04], [0, 0, PI / 2], 14);
+      for (let i = 0; i < 6; i++) k.cyl("white", 0.0045, 0.0045, 0.003, [-0.0105, i % 2 ? 0.009 : -0.009, 0.016 - Math.floor(i / 2) * 0.017], [0, 0, PI / 2], 10);
+      k.box("comb", [0.012, 0.024, 0.002], [0, 0, 0.0655]);
+      break;
     case "soap":
       k.add("soap", new THREE.LatheGeometry([[0.001, 0], [0.036, 0], [0.04, 0.008], [0.041, 0.06], [0.034, 0.085], [0.038, 0.12], [0.036, 0.15], [0.016, 0.172], [0.014, 0.18], [0.001, 0.18]].map(([x, y]) => new THREE.Vector2(x, y)), 28), [0, -0.105, 0], [0, 0, 0], [1.1, 1, 0.72]);
       k.add("soapLabel", new THREE.CylinderGeometry(0.042, 0.042, 0.046, 28, 1, true), [0, -0.073, 0], [0, 0, 0], [1.1, 1, 0.72]);
@@ -236,6 +274,9 @@ function build(kind: ItemModelKind): Part[] {
       break;
     case "towel":
       k.add("towel", towelGeometry());
+      break;
+    case "towelHeld":
+      k.add("towel", gatheredTowel());
       break;
   }
   return k.build();

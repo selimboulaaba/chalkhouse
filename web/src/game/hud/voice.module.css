@@ -1,0 +1,34 @@
+.pill {
+  margin-top: var(--s-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  max-width: min(560px, 90vw);
+  padding: 8px 22px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: inherit;
+  transition: background-color 120ms linear, color 120ms linear;
+}
+
+.badge[data-muted] {
+  opacity: 0.6;
+}
+
+.badge[data-speaking] {
+  background: var(--paper);
+  color: var(--ink);
+}

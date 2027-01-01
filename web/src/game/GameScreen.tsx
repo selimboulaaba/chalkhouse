@@ -7,7 +7,7 @@ import { Spinner } from "@/ui";
 import { useGame } from "./core/store";
 import { Hud } from "./hud/Hud";
 import styles from "./hud/hud.module.css";
-import { setAudioSettings } from "./systems/audio";
+import { mixOf, setAudioSettings } from "./systems/audio";
 
 // WebGL only runs in the browser.
 const GameCanvas = dynamic(() => import("./GameCanvas").then((m) => m.GameCanvas), { ssr: false });
@@ -19,7 +19,7 @@ export function GameScreen() {
   // Push the sound mix to the audio engine now and whenever it changes.
   useEffect(() => {
     const apply = (s: ReturnType<typeof useSettings.getState>) =>
-      setAudioSettings({ volume: s.volume, ballVolume: s.ballVolume, tableVolume: s.tableVolume, muted: s.muted, muteInBackground: s.muteInBackground });
+      setAudioSettings(mixOf(s));
     apply(useSettings.getState());
     return useSettings.subscribe(apply);
   }, []);

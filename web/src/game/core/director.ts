@@ -5,10 +5,13 @@ import * as THREE from "three";
 import type { Knock } from "@/lib/types";
 import { itemById, type RewardGrant, type SabotageId } from "@/lib/economy";
 import { useProfile } from "@/lib/profile";
-import { roomToast } from "../scene/room/store";
+import { propSync } from "../scene/room/propSync";
+import { handModel } from "../scene/items/ItemModel";
+import { roomProps, roomToast, useRoom } from "../scene/room/store";
 import { BOT_REWARD, HEAD_SPOT_X, FRAME_STRIDE, ITEM, KNOCK, SHOT, TABLE_H } from "./constants";
 import { bus } from "./events";
 import { advanceGesture, ITEM_GESTURE, startGesture } from "./gestures";
+import { updateHands } from "./hands";
 import { handPoint, standPoint, wrapAngle, yawFacing } from "./geometry";
 import { describeUse, sentence, stockProblem } from "./items";
 import { isCursed, PoolEngine, type BotLevel, type GameState, type ItemOutcome, type ItemUse, type Shot, type ShotOutcome, type SimEvent } from "./pool";
@@ -44,8 +47,14 @@ type Step = () => void | Promise<void>;
 
 /** Seconds without an answer from the server before a shot or item counts as lost. */
 const REPLY_TIMEOUT = 5;
+/** Chalk a shot takes off the tip (0..1). */
+const CHALK_WEAR = 0.3;
 /** More steps than this waiting (tab was in the background): skip their animations. */
 const MAX_BACKLOG = 2;
+
+/** Seconds the bot holds an item before it throws it. */
+const BOT_SHOWS = 1;
+const kindOf = (propId: string | null) => (propId ? (roomProps.get(propId)?.kind ?? null) : null);
 
 const sleep = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
 
@@ -117,6 +126,7 @@ class Director {
     rt.engine = engine;
     this.net = net;
     this.matchId = matchId;
+    propSync.start(net);
     void useProfile.getState().refresh().catch(() => {});
     this.unsubs.push(
       net.on("room_state", (m) => this.onRoomState(m)),
@@ -125,6 +135,7 @@ class Director {
         rt.other.target.set(m.x, 0, m.z);
         rt.other.targetYaw = m.yaw;
         rt.other.anim = m.anim;
+        rt.other.wants = m.item && handModel(m.item) ? m.item : null;
       }),
       net.on("aim", (m) => {
         const s = useGame.getState();
@@ -133,6 +144,10 @@ class Director {
         rt.cue.visible = true;
         rt.cue.angle = m.angle;
         rt.cue.pull = m.power;
+      }),
+      net.on("chalk", () => {
+        // Picking the chalk up may still be playing here; an item being used goes first.
+        if (!rt.other.gesture?.item) startGesture(rt.other, "chalk");
       }),
       net.on("cue_placed", (m) => this.enqueue(() => this.onCuePlaced(m))),
       net.on("shot", (m: ShotMsg) => {
@@ -145,6 +160,10 @@ class Director {
         // Its shot already played (or was never seen): only the state is news.
         else this.enqueue(() => this.settle(m.state));
       }),
+      net.on("props", (m) => propSync.receive(m)),
+      net.on("jukebox", (m: { on: boolean; seed: number; at: number }) =>
+        useRoom.setState({ song: m.on ? { seed: m.seed, began: performance.now() / 1000 - m.at } : null }),
+      ),
       net.on("knocked", (m: KnockedMsg) => this.onKnocked(m)),
       net.on("item_used", (m: ItemUsedMsg) => this.onItemUsed(m)),
       net.on("profile", (m) => useProfile.getState().setProfile(m.profile)),
@@ -172,6 +191,8 @@ class Director {
     this.unsubs = [];
     if (this.net && this.matchId) this.net.send({ t: "leave_room" });
     this.net = null;
+    propSync.stop();
+    useRoom.setState({ song: null });
     this.matchId = null;
     this.sabotage = false;
     this.clearSteps();
@@ -252,6 +273,13 @@ class Director {
   update(delta: number): void {
     advanceGesture(rt.me, delta);
     advanceGesture(rt.other, delta);
+    const { selectedItem } = useGame.getState();
+    // Sent, but the server hasn't answered yet: it stays in your hand until you throw it.
+    const item = selectedItem ?? (this.itemSent && !this.itemSent.landed && itemById(this.itemSent.item).use === "throw" ? this.itemSent.item : null);
+    rt.me.wants = item && item !== "spit" ? item : null;
+    const { heldId, otherHeldId } = useRoom.getState();
+    updateHands(rt.me, kindOf(heldId));
+    updateHands(rt.other, kindOf(otherHeldId));
     if (this.flights.length === 0) return;
     for (const f of this.flights) f.p.t = Math.min(1, f.p.t + delta / ITEM.flightTime);
     const landed = this.flights.filter((f) => f.p.t >= 1);
@@ -265,12 +293,24 @@ class Director {
   }
 
   /** Wind-up. Resolves the moment the item leaves the hand (or goes off in it). */
-  private windUp(item: SabotageId, mine: boolean): Promise<void> {
-    if (this.behind) return Promise.resolve();
-    return new Promise((onRelease) => startGesture(mine ? rt.me : rt.other, ITEM_GESTURE[item], { item, onRelease }));
+  private async windUp(item: SabotageId, mine: boolean): Promise<void> {
+    if (this.behind) return;
+    const who = mine ? rt.me : rt.other;
+    if (!mine && !this.net && itemById(item).use !== "instant" && item !== "spit") {
+      // The bot has nothing picked yet: let it be seen with the thing first.
+      const token = this.alive;
+      who.wants = item;
+      await sleep(BOT_SHOWS);
+      if (token !== this.alive) return;
+      who.wants = null;
+    }
+    return new Promise((onRelease) => {
+      startGesture(who, ITEM_GESTURE[item], { item, onRelease });
+      who.item = null; // the move has it now
+    });
   }
 
-  private fly(item: SabotageId, mine: boolean, x: number, z: number): Promise<void> {
+  private fly(item: SabotageId, mine: boolean, to: THREE.Vector3): Promise<void> {
     if (this.behind) return Promise.resolve();
     const who = mine ? rt.me : rt.other;
     const from = new THREE.Vector3();
@@ -281,7 +321,7 @@ class Director {
       // Liquids leave the top of what's in the hand.
       if (item === "beer" || item === "soap") from.add(new THREE.Vector3(0.02, 0.09, 0).applyQuaternion(who.hand.quat));
     }
-    const p: Projectile = { id: ++this.projectileId, item, from, to: new THREE.Vector3(x, TABLE_H, z), rot: who.hand.quat.clone(), t: 0 };
+    const p: Projectile = { id: ++this.projectileId, item, from, to, rot: who.hand.quat.clone(), t: 0 };
     rt.projectiles.push(p);
     return new Promise((done) => this.flights.push({ p, done }));
   }
@@ -361,6 +401,19 @@ class Director {
     rt.cue.visible = false;
     rt.placing.active = false;
     useGame.setState({ control: "walk", power: 0 });
+  }
+
+  /** Switches the jukebox. Online the server does it, so everyone hears the same song. */
+  toggleJukebox(): void {
+    const { song } = useRoom.getState();
+    if (this.net) this.net.send({ t: "jukebox", on: !song });
+    else useRoom.setState({ song: song ? null : { seed: (Math.random() * 0xffffffff) >>> 0, began: performance.now() / 1000 } });
+  }
+
+  /** Chalks your cue, for the other player to see too. The chalk has to be in your hand. */
+  chalkCue(): void {
+    startGesture(rt.me, "chalk");
+    this.net?.send({ t: "chalk" });
   }
 
   placeCue(x: number, z: number): void {
@@ -540,9 +593,16 @@ class Director {
     const sent = this.itemSent;
     const mine = m.use.seat === useGame.getState().mySeat;
     if (mine) this.itemSent = null;
-    this.enqueue(() => {
+    this.enqueue(async () => {
+      // You see the TV from the room fly: wait for it to come down instead of showing a second one.
+      const token = this.alive;
+      const seen = !mine && m.use.item === "tv" && propSync.tvThrown();
+      if (seen) {
+        useGame.setState({ itemPhase: "flight" });
+        await propSync.tvDown();
+      }
       const engine = this.engine;
-      if (!engine) return;
+      if (!engine || token !== this.alive) return;
       let sim: Sim = { frames: new Float32Array(0), events: [], duration: 0 };
       try {
         engine.loadState(m.state_before);
@@ -552,7 +612,7 @@ class Director {
       }
       engine.loadState(m.state_before);
       useGame.setState({ game: engine.state() });
-      return this.playItem(m.use, m.outcome, sim, m.state, mine && sent?.item === m.use.item && sent.landed);
+      return this.playItem(m.use, m.outcome, sim, m.state, seen || (mine && sent?.item === m.use.item && sent.landed));
     });
   }
 
@@ -574,8 +634,13 @@ class Director {
       if (token !== this.alive) return;
     }
     bus.emit("item:used", { use, outcome, mine });
-    if (itemById(use.item).use !== "instant" && !landed) {
-      await this.fly(use.item, mine, outcome.pos.x, outcome.pos.z);
+    if (use.item === "butter") {
+      // At the cue it's for.
+      const { tip, dir } = (mine ? rt.other : rt.me).cue;
+      await this.fly(use.item, mine, tip.clone().addScaledVector(dir, 0.8));
+      if (token !== this.alive) return;
+    } else if (itemById(use.item).use !== "instant" && !landed) {
+      await this.fly(use.item, mine, new THREE.Vector3(outcome.pos.x, TABLE_H, outcome.pos.z));
       if (token !== this.alive) return;
     }
     bus.emit("item:impact", { use, outcome, mine });
@@ -621,7 +686,7 @@ class Director {
     if (!this.net || now - this.lastSent < 80) return;
     this.lastSent = now;
     const c = useGame.getState().control;
-    this.net.send({ t: "avatar", x: +rt.me.pos.x.toFixed(3), z: +rt.me.pos.z.toFixed(3), yaw: +rt.me.yaw.toFixed(3), anim: rt.me.anim });
+    this.net.send({ t: "avatar", x: +rt.me.pos.x.toFixed(3), z: +rt.me.pos.z.toFixed(3), yaw: +rt.me.yaw.toFixed(3), anim: rt.me.anim, ...(rt.me.wants && { item: rt.me.wants }) });
     if (c === "aim") {
       const { spinX, spinY } = useGame.getState();
       this.net.send({ t: "aim", angle: rt.cue.angle, power: rt.cue.pull, spin_x: spinX, spin_y: spinY });
@@ -750,6 +815,8 @@ class Director {
   /** Cue stroke, then the balls. False if the game was left in the meantime. */
   private async strike(shot: Shot, sim: Sim): Promise<boolean> {
     const token = this.alive;
+    const { cue } = rt.cue.owner === "me" ? rt.me : rt.other;
+    cue.chalk = Math.max(0, cue.chalk - CHALK_WEAR);
     if (!this.behind) {
       rt.cue.angle = shot.angle;
       rt.cue.visible = true;
@@ -925,6 +992,7 @@ class Director {
     const mySeat = m.your_seat;
     const other = seats[1 - mySeat];
     rt.other.visible = !!other?.connected;
+    if (!rt.other.visible) propSync.adopt();
     const before = useGame.getState().seats[1 - mySeat];
     if (before?.connected && other && !other.connected && m.game?.phase === "play") {
       roomToast(`${other.name} left. You win the rack if they're not back in 2 minutes.`);

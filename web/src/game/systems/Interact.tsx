@@ -8,11 +8,14 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { getSettings, isBound } from "@/lib/settings";
 import { ROOM } from "../core/constants";
-import { GESTURES, startGesture } from "../core/gestures";
+import { director } from "../core/director";
+import { GESTURES, startGesture, throwOf } from "../core/gestures";
+import { twoHanded } from "../core/hands";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import { heldPose } from "../scene/items/HandItems";
 import { JUKEBOX_FRONT, PROP_LABELS } from "../scene/room/layout";
+import { propSync } from "../scene/room/propSync";
 import { roomMaterials } from "../scene/room/materials";
 import { roomProps, unmountProp, useRoom, type InteractTarget, type PropEntry } from "../scene/room/store";
 import { unlockAudio } from "./audio";
@@ -31,6 +34,7 @@ const THROW = { min: 5.5, max: 11, tvMin: 3, tvMax: 9, lift: 0.1 };
 /** A click that only grabs the mouse pointer is not a throw. */
 const LOCK_CLICK = 0.2;
 const holdsTv = () => rt.held?.startsWith("tv") ?? false;
+const holdsChalk = () => rt.held?.startsWith("chalk") ?? false;
 
 const fwd = new THREE.Vector3();
 const to = new THREE.Vector3();
@@ -54,11 +58,13 @@ const heldProp = (): PropEntry | null => (rt.held ? (roomProps.get(rt.held) ?? n
 
 function pickUp(id: string): void {
   const p = roomProps.get(id);
-  if (!p || p.respawnIn >= 0) return;
+  if (!p || p.respawnIn >= 0 || p.held || propSync.inOtherHand(id)) return;
+  propSync.claim(p);
   unmountProp(p);
   p.held = true;
   p.body.setEnabled(false);
   rt.held = id;
+  propSync.note(p, "held");
   useRoom.setState({ heldId: id, holding: p.label, target: null, charge: 0 });
   useGame.setState({ selectedItem: null });
 }
@@ -95,16 +101,19 @@ function release(camera: THREE.Camera, speed: number): void {
     // Point first, no tumbling.
     p.body.setRotation(turned.setFromUnitVectors(FORWARD, dir), true);
     p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    propSync.note(p, "move");
     return;
   }
-  const spin = speed * 1.2;
+  const spin = speed * (p.kind === "cue" ? 0.15 : 1.2);
   p.body.setAngvel({ x: -dir.z * spin, y: (Math.random() - 0.5) * spin, z: dir.x * spin }, true);
+  propSync.note(p, "move");
 }
 
 export function Interact() {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const press = useRef<{ at: number; locked: boolean; key: string | null }>({ at: -1, locked: false, key: null });
+  const winding = useRef(false);
 
   useEffect(() => {
     const el = gl.domElement;
@@ -128,11 +137,17 @@ export function Interact() {
         const { id } = target;
         if (target.kind === "prop") {
           const p = roomProps.get(id);
-          if (p) startGesture(rt.me, "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
+          if (!p) return;
+          propSync.arm("grab", id, { at: p.body.translation() });
+          startGesture(rt.me, twoHanded(p.kind) ? "lift" : "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
         } else {
           unlockAudio();
-          startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => useRoom.setState({ musicOn: jukebox.toggle() }) });
+          propSync.arm("grab", "jukebox", { at: JUKEBOX_FRONT });
+          startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => director.toggleJukebox() });
         }
+      } else if (isBound(keys, "chalk", e.code) && holdsChalk()) {
+        e.preventDefault();
+        if (pressState.at < 0) director.chalkCue();
       } else if (isBound(keys, "drop", e.code) && rt.held) {
         e.preventDefault();
         pressState.at = -1;
@@ -159,10 +174,12 @@ export function Interact() {
       }
       // The arm is already back as far as the charge took it; the prop goes when the hand whips past.
       const charge = Math.min(1, time / CHARGE_TIME);
-      const kind = holdsTv() ? "heave" : "throw";
+      const kind = throwOf(rt.me.holding);
       const speed = throwSpeed(charge);
       useRoom.setState({ charge: 0 });
-      startGesture(rt.me, kind, { t: Math.max(charge, QUICK) * GESTURES[kind].cocked, onRelease: () => rt.held && release(camera, speed) });
+      const t = Math.max(charge, QUICK) * GESTURES[kind].cocked;
+      propSync.arm("throw", rt.held, { v: t });
+      startGesture(rt.me, kind, { t, onRelease: () => rt.held && release(camera, speed) });
     };
     const cancel = () => {
       pressState.at = -1;
@@ -184,24 +201,27 @@ export function Interact() {
     };
   }, [camera, gl]);
 
-  // Leaving the room: empty hands, music off.
+  // Leaving the room: empty hands, silence.
   useEffect(
     () => () => {
       rt.held = null;
       rt.me.charge = 0;
       jukebox.stop();
-      useRoom.setState({ heldId: null, holding: null, target: null, charge: 0, musicOn: false });
+      useRoom.setState({ heldId: null, holding: null, target: null, charge: 0 });
     },
     [],
   );
 
-  useFrame((state) => {
+  useFrame(() => {
     const s = useGame.getState();
     const room = useRoom.getState();
     const foot = onFoot();
 
     // Both hands are needed at the table, and one to throw a hotbar item.
-    if (rt.held && !rt.me.gesture && (s.control === "aim" || s.control === "placing" || s.selectedItem)) {
+    const chalking = rt.me.gesture?.kind === "chalk";
+    if (chalking !== room.chalking) useRoom.setState({ chalking });
+    if (rt.held && (chalking || !rt.me.gesture) && (s.control === "aim" || s.control === "placing" || s.selectedItem)) {
+      if (chalking) rt.me.gesture = null;
       press.current.at = -1;
       release(camera, 0);
     }
@@ -217,6 +237,11 @@ export function Interact() {
       }
     }
     const wind = press.current.at >= 0 ? Math.min(1, (performance.now() / 1000 - press.current.at) / CHARGE_TIME) : 0;
+    if (wind > 0 !== winding.current) {
+      winding.current = wind > 0;
+      // A throw says so itself.
+      if (rt.held && !rt.me.gesture) propSync.arm(wind > 0 ? "wind" : "slack", rt.held);
+    }
     // Eased, so letting a charge go slack brings the arm back down.
     rt.me.charge = rt.me.gesture ? 0 : wind > 0 ? wind : Math.max(0, rt.me.charge - 0.08);
 
@@ -236,18 +261,18 @@ export function Interact() {
         return true;
       };
       if (consider(JUKEBOX_FRONT.x, JUKEBOX_FRONT.y, JUKEBOX_FRONT.z, JUKEBOX_REACH))
-        best = { id: "jukebox", kind: "jukebox", label: room.musicOn ? "Stop the music" : "Play music" };
+        best = { id: "jukebox", kind: "jukebox", label: room.song ? "Stop the music" : "Play music" };
       for (const p of roomProps.values()) {
-        if (p.respawnIn >= 0) continue;
+        if (p.respawnIn >= 0 || p.held || propSync.inOtherHand(p.id)) continue;
         const t = p.body.translation();
         if (consider(t.x, t.y, t.z, REACH)) best = { id: p.id, kind: "prop", label: `Pick up ${PROP_LABELS[p.kind]}` };
       }
     }
     if (best?.id !== room.target?.id || best?.label !== room.target?.label) useRoom.setState({ target: best });
 
-    jukebox.update(Math.hypot(rt.me.pos.x - JUKEBOX_FRONT.x, rt.me.pos.z - JUKEBOX_FRONT.z), getSettings().musicVolume);
+    jukebox.update(room.song, Math.hypot(rt.me.pos.x - JUKEBOX_FRONT.x, rt.me.pos.z - JUKEBOX_FRONT.z), getSettings().musicVolume);
     const glow = roomMaterials().jukeGlow as THREE.MeshStandardMaterial;
-    glow.emissiveIntensity = room.musicOn ? 2.2 + Math.sin(state.clock.elapsedTime * Math.PI * 3) * 0.7 : 0.35;
+    glow.emissiveIntensity = room.song ? 2.2 + Math.sin((performance.now() / 1000 - room.song.began) * Math.PI * 3) * 0.7 : 0.35;
   });
 
   return null;

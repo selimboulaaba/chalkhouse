@@ -247,6 +247,12 @@ export class ItemEffects {
   }
 
   /** The big one. Safe to call twice for the same throw (the prop's contact and the bus event). */
+  /** A little cloud and a few crumbs off the chalk. */
+  chalkDust(x: number, y: number, z: number): void {
+    for (let i = 0; i < 3; i++) this.puffs.spawn(x, y, z, rnd(-0.06, 0.06), rnd(-0.05, 0.03), rnd(-0.06, 0.06), rnd(0.012, 0.022), rnd(0.5, 0.9), 0.3, "#8FBDEB");
+    for (let i = 0; i < 4; i++) this.drops.spawn(x, y, z, rnd(-0.12, 0.12), rnd(-0.1, 0.1), rnd(-0.12, 0.12), rnd(0.0012, 0.0022), 0.6, "#6FA5E0");
+  }
+
   smashTv(x: number, z: number): void {
     if (this.time - this.lastSmash < 2) return;
     this.lastSmash = this.time;
@@ -514,8 +520,12 @@ export class ItemEffects {
 }
 
 let active: ItemEffects | null = null;
-export function setActiveEffects(fx: ItemEffects | null): void {
+export function setActiveEffects(fx: ItemEffects): void {
   active = fx;
+}
+/** Only if `fx` is still the active one: a new canvas may have taken over already. */
+export function clearActiveEffects(fx: ItemEffects): void {
+  if (active === fx) active = null;
 }
 
 /** Called by RoomPhysics the moment the thrown TV touches the cloth. */

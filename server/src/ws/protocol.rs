@@ -3,8 +3,10 @@
 use chrono::{DateTime, Utc};
 use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Shot, ShotOutcome};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
+use super::props::PropEvent;
 use crate::db::User;
 use crate::economy::{Profile, RewardGrant};
 
@@ -14,10 +16,20 @@ use crate::economy::{Profile, RewardGrant};
 pub enum ClientMsg {
     JoinRoom { match_id: Uuid },
     LeaveRoom,
-    Avatar { x: f64, z: f64, yaw: f64, anim: String },
+    Avatar {
+        x: f64,
+        z: f64,
+        yaw: f64,
+        anim: String,
+        /// The hotbar item in their hand.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item: Option<Item>,
+    },
     Aim { angle: f64, power: f64, spin_x: f64, spin_y: f64 },
     Shoot { shot: Shot },
     PlaceCue { x: f64, z: f64 },
+    /// Chalks their cue. Only for looks.
+    Chalk,
     /// `x`/`z` only matter for thrown items.
     UseItem {
         item: Item,
@@ -28,8 +40,24 @@ pub enum ClientMsg {
     },
     /// Something thrown hit a ball of shot `seq` while it was rolling. `prop` is what it was.
     Knock { seq: u64, knock: Knock, prop: String },
+    /// What this player did with the things in the room, oldest first.
+    Props { ev: Vec<PropEvent> },
+    /// Switches the music on or off for everyone.
+    Jukebox { on: bool },
     Rematch,
     Chat { text: String },
+    /// Voice chat on or off. `id` names this browser tab's connection. `claim`: the player has just
+    /// switched it on here, which ends it in their other tabs.
+    VoiceState {
+        on: bool,
+        id: String,
+        #[serde(default)]
+        muted: bool,
+        #[serde(default)]
+        claim: bool,
+    },
+    /// WebRTC connection setup from voice `from` to voice `to`. The server doesn't look inside.
+    VoiceSignal { from: String, to: String, data: Value },
     Ping,
 }
 
@@ -67,15 +95,33 @@ pub enum ServerMsg {
         seq: u64,
         /// Which seats have asked for a rematch.
         rematch: [bool; 2],
+        /// This server relays voice messages. Browsers stay quiet towards one that doesn't say so.
+        #[serde(default)]
+        voice: bool,
     },
-    Avatar { user_id: Uuid, x: f64, z: f64, yaw: f64, anim: String },
+    Avatar {
+        user_id: Uuid,
+        x: f64,
+        z: f64,
+        yaw: f64,
+        anim: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        item: Option<Item>,
+    },
     Aim { user_id: Uuid, angle: f64, power: f64, spin_x: f64, spin_y: f64 },
+    Chalk { user_id: Uuid },
     CuePlaced { x: f64, z: f64 },
     Shot { shot: Shot, seq: u64, shooter: u8, state_before: Box<Game> },
     ShotResult { seq: u64, state: Box<Game>, outcome: ShotOutcome },
     /// Shot `seq` goes differently from here on: replay it with all of `knocks`. Replaces its
     /// `shot_result`. `seat` threw the last one.
     Knocked { seq: u64, seat: u8, prop: String, knocks: Vec<Knock>, state: Box<Game>, outcome: ShotOutcome },
+    /// Things in the room that `seat` moved. `sync`: everything there is to know about them, sent
+    /// once per seat to a player who joins.
+    Props { seat: u8, sync: bool, ev: Vec<PropEvent> },
+    /// What the jukebox plays. `seed` decides the notes and `at` is how far in it is (seconds),
+    /// so everyone hears the same thing.
+    Jukebox { on: bool, seed: u32, at: f64 },
     /// Like a shot: replay `use` from `state_before`, then snap to `state`.
     ItemUsed {
         seq: u64,
@@ -91,6 +137,9 @@ pub enum ServerMsg {
     GameOver { winner_seat: u8, winner_user_id: Uuid },
     RematchRequested { seat: u8 },
     Chat { user_id: Uuid, text: String },
+    /// The other player's voice chat. On your own seat, with another `id`: a different tab has it now.
+    VoiceState { seat: u8, on: bool, id: String, muted: bool },
+    VoiceSignal { from: String, to: String, data: Value },
     Error { msg: String },
     Pong,
 }
@@ -116,14 +165,19 @@ mod tests {
         let msgs = vec![
             ClientMsg::JoinRoom { match_id: Uuid::new_v4() },
             ClientMsg::LeaveRoom,
-            ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "walk".into() },
+            ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "walk".into(), item: None },
+            ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "idle".into(), item: Some(Item::Beer) },
             ClientMsg::Aim { angle: 1.0, power: 0.5, spin_x: 0.1, spin_y: -0.2 },
             ClientMsg::Shoot { shot: Shot { angle: 0.0, power: 0.8, spin_x: 0.0, spin_y: 0.0 } },
             ClientMsg::PlaceCue { x: -0.6, z: 0.0 },
+            ClientMsg::Chalk,
+            ClientMsg::Jukebox { on: true },
             ClientMsg::UseItem { item: Item::Tv, x: 0.4, z: -0.1 },
             ClientMsg::Knock { seq: 3, knock: Knock { step: 700, ball: 4, dv: pool_core::V2::new(0.25, -0.5) }, prop: "bottle".into() },
             ClientMsg::Rematch,
             ClientMsg::Chat { text: "nice".into() },
+            ClientMsg::VoiceState { on: true, id: "a1".into(), muted: false, claim: true },
+            ClientMsg::VoiceSignal { from: "a1".into(), to: "b2".into(), data: serde_json::json!({ "restart": true }) },
             ClientMsg::Ping,
         ];
         for m in msgs {
@@ -203,6 +257,7 @@ mod tests {
             status: "playing".into(),
             seq: 0,
             rematch: [false, false],
+            voice: true,
         };
         let json = serde_json::to_string(&m).unwrap();
         assert!(json.starts_with(r#"{"t":"room_state""#));
@@ -215,6 +270,7 @@ mod tests {
         let msgs = [
             ServerMsg::Presence { user_id: Uuid::nil(), online: true },
             ServerMsg::FriendRequest { from: user() },
+            ServerMsg::Chalk { user_id: Uuid::nil() },
             ServerMsg::GameOver { winner_seat: 1, winner_user_id: Uuid::nil() },
             ServerMsg::error("not your turn"),
             ServerMsg::Pong,

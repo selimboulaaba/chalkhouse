@@ -140,7 +140,7 @@ GET  /api/matches/history
 WS   /ws                      (auth by cookie)
 ```
 WebSocket messages (`{"t": "...", ...}`):
-- Client→server: `join_room{match_id}`, `leave_room`, `avatar{x,z,yaw,anim}` (≤15 Hz), `aim{angle,power,spin_x,spin_y}` (≤15 Hz, shown to the opponent), `shoot{shot}`, `place_cue{x,z}`, `chat{text}`, `ping`.
+- Client→server: `join_room{match_id}`, `leave_room`, `avatar{x,z,yaw,anim,item?}` (≤15 Hz; `item` is the hotbar item in their hand), `aim{angle,power,spin_x,spin_y}` (≤15 Hz, shown to the opponent), `shoot{shot}`, `place_cue{x,z}`, `chat{text}`, `ping`.
 - Server→client: `presence{user_id,online}`, `invite{invite}`, `friend_request{..}`, `room_state{players, game, your_seat}`, `avatar{user_id,...}`, `aim{...}`, `shot{shot, seq}` (every client simulates it locally with the same WASM), `shot_result{state, outcome, seq}` (authoritative, clients snap to it), `game_over{winner}`, `chat`, `error{msg}`.
 - The server validates the turn, ball-in-hand position and shot bounds, and runs `pool-core` natively. Clients never send positions of balls.
 
@@ -213,7 +213,33 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
 - Client: `knock{seq, knock:{step,ball,dv:{x,z}}, prop}`: something thrown hit a ball of shot `seq`, `step`/1200 s after
   the strike. Server to the room: `knocked{seq, seat, prop, knocks, state, outcome}`. Everyone runs the shot again from
   its `state_before` with all `knocks`; the frames before the new one are identical, so playback carries on from where it
-  is. Props are simulated only by the player who throws them, so the server can't check the hit itself. It checks who and
+  is. Props are simulated only by the player who touched them last, so the server can't check the hit itself. It checks who and
   when, caps each push at 3 m/s and allows 8 per shot. A rack is closed and paid once its last shot stops rolling.
+- Client: `props{ev:[{t,id,rev,st,p?,q?,on?,v?}]}`, up to 12 times a second: what this player did with the things in the
+  room. Whoever touched a thing last simulates it and streams where it is (`held`, `move`, `rest`, `mount`, `home`,
+  `gone`) and their own arm moves (`grab`, `wind`, `slack`, `throw`). `rev` goes up each time it changes hands; on a tie
+  the lower seat keeps it. Server to the other seat: `props{seat, sync:false, ev}`, played back 0.16 s late so it moves
+  smoothly. On joining you get one `props{sync:true}` per seat with the last known place of everything touched.
+- Client: `jukebox{on}`. Server to the room, and to whoever joins: `jukebox{on, seed, at}`. Every note follows from `seed`
+  and the beat, and `at` is how many seconds in the song is, so everyone hears the same music at the same point.
+- Client: `chalk`, sent on to the other player as `chalk{user_id}`: they are chalking their cue. Only for looks.
 - Server to one player: `profile{profile}` after a consumable is spent, `rewards{grant}` when a rack ends.
 - Shots and items are locked while either is still playing out (thrown items fly 0.55 s, then the shock runs).
+
+---
+
+## 10. Voice chat
+
+Two players per room, so the audio is peer to peer (WebRTC) and only the setup goes through the server. Code:
+`web/src/game/systems/{voice,mic,voiceStore}.ts`, `server/src/voice.rs`.
+
+- `room_state.voice: true`: this server relays voice messages. The browser sends none to a server that doesn't say so.
+- Client: `voice_state{on, id, muted, claim}`. `id` is random per tab and session. A player has voice on in one tab;
+  `claim` (just switched on here) takes it over. Server to the other seat, and after a claim to both:
+  `voice_state{seat, on, id, muted}`. A tab that sees another `id` on its own seat switches off.
+- Client: `voice_signal{from, to, data}`, passed on when `from` and `to` are the current ids of the two seats. `data` is
+  `{sdp}`, `{ice}` or `{restart: true}`. Seat 0 makes every offer; seat 1 asks for a new one with `restart`.
+- An unknown `id` means a new connection, and is answered with one's own `voice_state`.
+- `POST /api/voice/ice {match_id}` -> `{iceServers, relay}`, players of the match only. One-hour Turnix credentials, reused
+  per player and address; STUN only when Turnix refuses or `TURNIX_API_TOKEN` is unset.
+- Volume: full within 2 m, then falling evenly in dB to 10 % at 12.4 m (the length of the hall) and never below.

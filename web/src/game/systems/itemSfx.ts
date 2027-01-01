@@ -151,9 +151,28 @@ function wipe(at: SoundSpot): void {
   for (let i = 0; i < 4; i++) hiss(o, 0.05 + i * 0.2, i % 2 ? 1100 : 1700, 0.2 * at.gain, 0.19, { q: 0.6, to: i % 2 ? 1700 : 1100, attack: 0.07, hold: 0.03 });
 }
 
+/** Chalk squeaking round on leather: dry and high, with a grain of grit. */
+function chalkRub({ x, y, z }: GameEvents["cue:chalk"]): void {
+  const o = open();
+  if (!o) return;
+  const at = heardAt(x, y, z);
+  const up = Math.random() < 0.5;
+  hiss(o, 0, up ? 2600 : 3400, 0.11 * at.gain, 0.2, { q: 1.4, to: up ? 3400 : 2600, attack: 0.05, hold: 0.06 });
+  sound("pebble", 0.07, at, { rate: 1.4 });
+}
+
+/** Two fingers in the mouth: up, and a long fall. */
+function whistle(gain: number): void {
+  const o = open();
+  if (!o) return;
+  tone(o, 0, [1500, 2900, 3000], 0.1 * gain, 0.17, { attack: 0.02, hold: 0.1 });
+  tone(o, 0.2, [1900, 3100, 3000, 1500], 0.12 * gain, 0.36, { attack: 0.02, hold: 0.22 });
+  hiss(o, 0, 3000, 0.03 * gain, 0.55, { q: 2, attack: 0.03, hold: 0.4 });
+}
+
 /** Someone big just took position. */
 function bouncerSteps(): void {
-  for (const delay of [0, 0.42]) {
+  for (const delay of [0.5, 0.92]) {
     sound("step", 0.8, { delay, pan: 0, gain: 1 }, { rate: 0.8 });
     sound("wood", 0.35, { delay, pan: 0, gain: 1 }, { rate: 0.6 });
   }
@@ -167,13 +186,14 @@ function blockedThud(at: SoundSpot): void {
 
 // ---------------------------------------------------------------- wiring
 
-const FLIES = new Set(["tv", "chicken", "gum", "beer", "soap", "magnet", "smoke", "towel"]);
+const FLIES = new Set(["butter", "tv", "chicken", "gum", "beer", "soap", "magnet", "smoke", "towel"]);
 
 function used({ use, outcome, mine }: GameEvents["item:used"]): void {
   if (outcome.blocked && !FLIES.has(use.item) && use.item !== "spit") return;
   const by = (mine ? rt.me : rt.other).pos;
   const at = heardAt(by.x, 1.4, by.z);
   if (use.item === "spit") sound("spit", 0.4, at);
+  else if (use.item === "bouncer") whistle(at.gain);
   else if (FLIES.has(use.item)) sound("whoosh", 0.4, at, { rate: use.item === "tv" ? 0.6 : 0.95 });
 }
 
@@ -220,7 +240,7 @@ let wired = false;
 export function wireItemSfx(): () => void {
   if (wired) return () => {};
   wired = true;
-  const offs = [bus.on("item:used", used), bus.on("item:impact", impact)];
+  const offs = [bus.on("item:used", used), bus.on("item:impact", impact), bus.on("cue:chalk", chalkRub)];
   return () => {
     offs.forEach((f) => f());
     wired = false;

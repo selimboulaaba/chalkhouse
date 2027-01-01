@@ -67,6 +67,8 @@ impl Bucket {
 struct Limits {
     avatar: Bucket,
     aim: Bucket,
+    props: Bucket,
+    voice: Bucket,
     other: Bucket,
 }
 
@@ -116,6 +118,10 @@ pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
         limits: Limits {
             avatar: Bucket::new(20.0, 5.0, now),
             aim: Bucket::new(20.0, 5.0, now),
+            // A lost one leaves a thing in the wrong place, so a bad connection may catch up.
+            props: Bucket::new(20.0, 60.0, now),
+            // Setting up a call takes a burst of messages, then none.
+            voice: Bucket::new(10.0, 80.0, now),
             other: Bucket::new(10.0, 20.0, now),
         },
     };
@@ -175,6 +181,10 @@ fn valid_anim(anim: &str) -> bool {
     !anim.is_empty() && anim.len() <= ANIM_MAX_LEN && anim.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+fn valid_voice_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 /// Trims and cuts chat text to `CHAT_MAX_CHARS` characters (not bytes). Control characters are dropped.
 pub fn clean_chat(text: &str) -> Option<String> {
     let s: String = text.trim().chars().filter(|c| !c.is_control()).take(CHAT_MAX_CHARS).collect();
@@ -201,6 +211,8 @@ impl Session {
         let allowed = match msg {
             ClientMsg::Avatar { .. } => self.limits.avatar.allow(now),
             ClientMsg::Aim { .. } => self.limits.aim.allow(now),
+            ClientMsg::Props { .. } => self.limits.props.allow(now),
+            ClientMsg::VoiceState { .. } | ClientMsg::VoiceSignal { .. } => self.limits.voice.allow(now),
             _ => self.limits.other.allow(now),
         };
         if !allowed {
@@ -226,12 +238,12 @@ impl Session {
                 self.leave_room().await;
                 Ok(())
             }
-            ClientMsg::Avatar { x, z, yaw, anim } => {
+            ClientMsg::Avatar { x, z, yaw, anim, item } => {
                 if !finite(&[x, z, yaw]) || x.abs() > WORLD_LIMIT || z.abs() > WORLD_LIMIT || !valid_anim(&anim) {
                     return Err(WsError::Msg("invalid avatar update"));
                 }
                 let user_id = self.user.id;
-                self.relay(ServerMsg::Avatar { user_id, x, z, yaw, anim }).await
+                self.relay(ServerMsg::Avatar { user_id, x, z, yaw, anim, item }).await
             }
             ClientMsg::Aim { angle, power, spin_x, spin_y } => {
                 if !finite(&[angle, power, spin_x, spin_y]) {
@@ -246,6 +258,7 @@ impl Session {
                 };
                 self.relay(msg).await
             }
+            ClientMsg::Chalk => self.relay(ServerMsg::Chalk { user_id: self.user.id }).await,
             ClientMsg::PlaceCue { x, z } => self.place_cue(x, z).await,
             ClientMsg::Shoot { shot } => self.shoot(shot).await,
             ClientMsg::UseItem { item, x, z } => self.use_item(item, x, z).await,
@@ -254,6 +267,50 @@ impl Session {
                     return Err(WsError::Msg("invalid knock"));
                 }
                 self.knock(seq, knock, prop).await
+            }
+            ClientMsg::Props { ev } => {
+                let handle = self.current_room()?;
+                let mut room = handle.lock().await;
+                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                let ev = room.props.accept(seat, ev);
+                if !ev.is_empty() {
+                    room.send_others(seat, &ServerMsg::Props { seat, sync: false, ev });
+                }
+                Ok(())
+            }
+            ClientMsg::Jukebox { on } => {
+                let handle = self.current_room()?;
+                let mut room = handle.lock().await;
+                room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                let now = Instant::now();
+                room.set_music(on, rand::thread_rng().gen(), now);
+                room.broadcast(&room.music_state(now));
+                Ok(())
+            }
+            ClientMsg::VoiceState { on, id, muted, claim } => {
+                if !valid_voice_id(&id) {
+                    return Err(WsError::Msg("invalid voice id"));
+                }
+                let handle = self.current_room()?;
+                let mut room = handle.lock().await;
+                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                match room.set_voice(seat, on, id, muted, claim) {
+                    // The player's other tabs only hear of a takeover. Anything else would look like one.
+                    Ok(msg) if on && claim => room.broadcast(&msg),
+                    Ok(msg) => room.send_others(seat, &msg),
+                    Err(id) => self.send(&ServerMsg::VoiceState { seat, on: true, id, muted: false }),
+                }
+                Ok(())
+            }
+            ClientMsg::VoiceSignal { from, to, data } => {
+                let handle = self.current_room()?;
+                let room = handle.lock().await;
+                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                // Late ones, for a tab that has switched off or been replaced, go nowhere.
+                if room.has_voice(seat, &from) && room.has_voice(1 - seat, &to) {
+                    room.send_others(seat, &ServerMsg::VoiceSignal { from, to, data });
+                }
+                Ok(())
             }
             ClientMsg::Rematch => self.rematch().await,
             ClientMsg::Chat { text } => {
@@ -267,11 +324,20 @@ impl Session {
         }
     }
 
+    /// The music, and where the things in the room are. Sent even when nothing was touched: it tells the
+    /// browser that this server relays them.
+    fn send_props(&self, room: &Room) {
+        self.send(&room.music_state(Instant::now()));
+        for seat in 0..2 {
+            self.send(&ServerMsg::Props { seat, sync: true, ev: room.props.by_seat(seat) });
+        }
+    }
+
     fn current_room(&self) -> Result<RoomHandle, WsError> {
         self.room.clone().ok_or(WsError::Msg("join a room first"))
     }
 
-    /// Avatar and aim go to the other seat only.
+    /// Avatar, aim and chalk go to the other seat only.
     async fn relay(&self, msg: ServerMsg) -> Result<(), WsError> {
         let handle = self.current_room()?;
         let room = handle.lock().await;
@@ -307,6 +373,7 @@ impl Session {
             let room = h.lock().await;
             if room.match_id == match_id {
                 self.send(&room.state_for(room.seat_of(self.user.id)));
+                self.send_props(&room);
                 return Ok(());
             }
         }
@@ -345,6 +412,7 @@ impl Session {
                 self.persist_state(&room, Some(MatchStatus::Playing)).await;
             }
             room.broadcast_state();
+            self.send_props(&room);
             watch_absence(&self.state, &handle, &mut room);
             drop(room);
             self.room = Some(handle);

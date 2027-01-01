@@ -24,11 +24,13 @@ export type KeyAction =
   | 'spinReset'
   | 'interact'
   | 'drop'
+  | 'chalk'
   | 'item1'
   | 'item2'
   | 'item3'
   | 'item4'
-  | 'item5';
+  | 'item5'
+  | 'talk';
 
 /** Two slots per action, as KeyboardEvent.code values (layout-independent). */
 export type KeyBindings = Record<KeyAction, [string | null, string | null]>;
@@ -48,11 +50,13 @@ export const DEFAULT_KEYS: KeyBindings = {
   spinReset: ['KeyC', null],
   interact: ['KeyF', null],
   drop: ['KeyG', null],
+  chalk: ['KeyR', null],
   item1: ['Digit1', null],
   item2: ['Digit2', null],
   item3: ['Digit3', null],
   item4: ['Digit4', null],
   item5: ['Digit5', null],
+  talk: ['KeyV', null],
 };
 
 /** Actions used while walking and while aiming can share keys (e.g. arrows walk and spin). */
@@ -71,11 +75,13 @@ export const KEY_CONTEXT: Record<KeyAction, 'walk' | 'aim' | 'both'> = {
   spinReset: 'aim',
   interact: 'walk',
   drop: 'walk',
+  chalk: 'walk',
   item1: 'walk',
   item2: 'walk',
   item3: 'walk',
   item4: 'walk',
   item5: 'walk',
+  talk: 'both',
 };
 
 /** Hotbar slots in order. */
@@ -98,6 +104,24 @@ export interface SettingsValues {
   muted: boolean;
   /** Silence the game while its tab is in the background. */
   muteInBackground: boolean;
+
+  // ---- Voice ----
+  /** "ask": not decided yet, so online matches offer it. Nothing listens before it is "on". */
+  voice: 'ask' | 'on' | 'off';
+  /** Microphone always on, or only while the talk key is held. */
+  voiceMode: 'open' | 'ptt';
+  /** Chosen devices, by browser device id. Empty: the system default. */
+  micId: string;
+  outputId: string;
+  /** Your microphone, 0..2 */
+  micVolume: number;
+  /** The other player's voice up close, 0..1 */
+  voiceVolume: number;
+  echoCancellation: boolean;
+  noiseSuppression: boolean;
+  autoGain: boolean;
+  /** Always go through the relay, so the other player can't see this computer's address. */
+  hideIp: boolean;
 
   // ---- Controls ----
   /** Look speed while walking, 0.2..3 (1 = default) */
@@ -123,25 +147,27 @@ export interface SettingsValues {
   fov: number;
   /** The room around the table: bar, rack, stools, wall lights. */
   roomDetail: boolean;
-
-  // ---- Performance ----
   /** Lower the resolution automatically when the frame rate drops. */
   adaptiveResolution: boolean;
-  /** Cap on device pixel ratio for high-DPI screens, 1..2 */
-  maxPixelRatio: number;
   showFps: boolean;
 }
 
-type GraphicsPreset = Pick<SettingsValues, 'resolutionScale' | 'shadows' | 'antialias' | 'roomDetail' | 'maxPixelRatio'>;
+type GraphicsPreset = Pick<SettingsValues, 'resolutionScale' | 'shadows' | 'antialias' | 'roomDetail'>;
 
 export const GRAPHICS_PRESETS: Record<Exclude<Quality, 'custom'>, GraphicsPreset> = {
-  low: { resolutionScale: 0.6, shadows: 'off', antialias: false, roomDetail: false, maxPixelRatio: 1 },
-  medium: { resolutionScale: 0.8, shadows: 'low', antialias: true, roomDetail: true, maxPixelRatio: 1.25 },
-  high: { resolutionScale: 1, shadows: 'medium', antialias: true, roomDetail: true, maxPixelRatio: 1.5 },
-  ultra: { resolutionScale: 1, shadows: 'high', antialias: true, roomDetail: true, maxPixelRatio: 2 },
+  low: { resolutionScale: 0.6, shadows: 'off', antialias: false, roomDetail: false },
+  medium: { resolutionScale: 0.8, shadows: 'low', antialias: true, roomDetail: true },
+  high: { resolutionScale: 1, shadows: 'medium', antialias: true, roomDetail: true },
+  ultra: { resolutionScale: 1, shadows: 'high', antialias: true, roomDetail: true },
 };
 
 const GRAPHICS_KEYS = Object.keys(GRAPHICS_PRESETS.high) as (keyof GraphicsPreset)[];
+
+/** The preset these values add up to, or "custom". */
+function presetOf(v: GraphicsPreset): Quality {
+  const names = Object.keys(GRAPHICS_PRESETS) as Exclude<Quality, 'custom'>[];
+  return names.find((q) => GRAPHICS_KEYS.every((k) => GRAPHICS_PRESETS[q][k] === v[k])) ?? 'custom';
+}
 
 export const DEFAULT_SETTINGS: SettingsValues = {
   theme: 'system',
@@ -151,6 +177,16 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   musicVolume: 0.5,
   muted: false,
   muteInBackground: true,
+  voice: 'ask',
+  voiceMode: 'open',
+  micId: '',
+  outputId: '',
+  micVolume: 1,
+  voiceVolume: 1,
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGain: true,
+  hideIp: false,
   cameraSensitivity: 1,
   aimSensitivity: 1,
   fineAimFactor: 0.2,
@@ -166,17 +202,18 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   showFps: false,
 };
 
-export type SettingsSection = 'sound' | 'controls' | 'graphics' | 'performance';
+export type SettingsSection = 'sound' | 'voice' | 'controls' | 'graphics';
 
 const SECTION_KEYS: Record<SettingsSection, (keyof SettingsValues)[]> = {
   sound: ['volume', 'ballVolume', 'tableVolume', 'musicVolume', 'muted', 'muteInBackground'],
-  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints', 'keys'],
-  graphics: ['quality', 'resolutionScale', 'shadows', 'antialias', 'fov', 'roomDetail'],
-  performance: ['adaptiveResolution', 'maxPixelRatio', 'showFps'],
+  // Not `voice`: a reset doesn't switch a microphone on or off.
+  voice: ['voiceMode', 'micId', 'outputId', 'micVolume', 'voiceVolume', 'echoCancellation', 'noiseSuppression', 'autoGain', 'hideIp'],
+  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints'],
+  graphics: ['quality', 'resolutionScale', 'shadows', 'antialias', 'fov', 'roomDetail', 'adaptiveResolution', 'showFps'],
 };
 
 export interface SettingsState extends SettingsValues {
-  /** Change any settings. Touching a graphics value switches the preset to "custom". */
+  /** Change any settings. The graphics preset follows: the one that matches, or "custom". */
   update: (patch: Partial<SettingsValues>) => void;
   applyPreset: (q: Exclude<Quality, 'custom'>) => void;
   /**
@@ -186,12 +223,6 @@ export interface SettingsState extends SettingsValues {
   bindKey: (action: KeyAction, slot: 0 | 1, code: string | null) => KeyAction[];
   resetKeys: () => void;
   resetSection: (section: SettingsSection) => void;
-  reset: () => void;
-  // Kept for existing callers.
-  setVolume: (v: number) => void;
-  setCameraSensitivity: (v: number) => void;
-  setInvertY: (v: boolean) => void;
-  setQuality: (q: Quality) => void;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -205,13 +236,14 @@ function sanitize(p: Partial<SettingsValues>): Partial<SettingsValues> {
   num('ballVolume', 0, 1);
   num('tableVolume', 0, 1);
   num('musicVolume', 0, 1);
+  num('micVolume', 0, 2);
+  num('voiceVolume', 0, 1);
   num('cameraSensitivity', 0.2, 3);
   num('aimSensitivity', 0.2, 3);
   num('fineAimFactor', 0.05, 0.5);
   num('strokeLength', 120, 500);
   num('resolutionScale', 0.5, 1);
   num('fov', 40, 80);
-  num('maxPixelRatio', 1, 2);
   return out;
 }
 
@@ -225,8 +257,7 @@ export const useSettings = create<SettingsState>()(
       update: (patch) =>
         set((s) => {
           const clean = sanitize(patch);
-          const touchesGraphics = GRAPHICS_KEYS.some((k) => k in clean && clean[k] !== s[k]);
-          return touchesGraphics && !('quality' in clean) ? { ...clean, quality: 'custom' } : clean;
+          return GRAPHICS_KEYS.some((k) => k in clean) ? { ...clean, quality: presetOf({ ...s, ...clean }) } : clean;
         }),
       applyPreset: (q) => set({ quality: q, ...GRAPHICS_PRESETS[q] }),
       bindKey: (action, slot, code) => {
@@ -250,22 +281,19 @@ export const useSettings = create<SettingsState>()(
       resetKeys: () => set({ keys: DEFAULT_KEYS }),
       resetSection: (section) =>
         set(Object.fromEntries(SECTION_KEYS[section].map((k) => [k, DEFAULT_SETTINGS[k]])) as Partial<SettingsValues>),
-      reset: () => set({ ...DEFAULT_SETTINGS }),
-      setVolume: (v) => set({ volume: clamp(v, 0, 1) }),
-      setCameraSensitivity: (v) => set({ cameraSensitivity: clamp(v, 0.2, 3) }),
-      setInvertY: (invertY) => set({ invertY }),
-      setQuality: (quality) => set(quality === 'custom' ? { quality } : { quality, ...GRAPHICS_PRESETS[quality] }),
     }),
     {
       name: 'ch-settings',
-      version: 7,
+      version: 10,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated on the client by <Providers> (avoids SSR/hydration mismatches).
       skipHydration: true,
       // Version 1 stored only four values; anything missing falls back to the defaults.
       migrate: (persisted) => {
         const p = persisted as Partial<SettingsValues>;
-        return { ...DEFAULT_SETTINGS, ...p, keys: mergeKeys(p.keys) };
+        const merged = { ...DEFAULT_SETTINGS, ...p, keys: mergeKeys(p.keys) };
+        // Only current settings: the pixel density limit (up to version 8) is gone.
+        return pickValues({ ...merged, quality: presetOf(merged) });
       },
       partialize: pickValues,
     },

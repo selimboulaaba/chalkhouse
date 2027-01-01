@@ -37,6 +37,8 @@ pub struct Config {
     /// With no `mail_script` either, login codes are logged instead of emailed (dev mode).
     pub smtp: Option<SmtpConfig>,
     pub cookie_secure: bool,
+    /// Relay for voice chat. Without it, only direct connections work.
+    pub turnix_token: Option<String>,
     /// `FORFEIT_AFTER`, unless a test run shortens it with `FORFEIT_SECONDS`.
     pub forfeit_after: Duration,
 }
@@ -92,7 +94,7 @@ impl Config {
             Some(s) => Duration::from_secs(s.parse().with_context(|| format!("FORFEIT_SECONDS is not a number: {s}"))?),
             None => FORFEIT_AFTER,
         };
-        Ok(Self { database_url, db_schema, port, web_origin, web_origins, mail_script, smtp, cookie_secure, forfeit_after })
+        Ok(Self { database_url, db_schema, port, web_origin, web_origins, mail_script, smtp, cookie_secure, turnix_token: var("TURNIX_API_TOKEN"), forfeit_after })
     }
 
     pub fn origin_allowed(&self, origin: &str) -> bool {

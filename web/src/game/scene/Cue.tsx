@@ -4,10 +4,11 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
+import { GESTURES } from "../core/gestures";
 import { AIM, BALL_R, BALL_Y, CUSHION_DEPTH, HX, HZ, SHOT, TABLE_H } from "../core/constants";
-import { rt, type AvatarRuntime } from "../core/runtime";
+import { bus } from "../core/events";
+import { CARRY_GRIP, rt, type AvatarRuntime } from "../core/runtime";
 import { useGame } from "../core/store";
-import { CARRY_GRIP } from "./characters/pose";
 import { eyeFrame, makeFrame, toDir, toPoint } from "./characters/frame";
 import { cueLook } from "./cueLooks";
 import { cursed, type Side } from "./items/mood";
@@ -30,25 +31,53 @@ function elevation(x: number, z: number, a: number): number {
 const CARRY = { grip: [-0.29, -0.34, 0.38], up: [-0.02, 0.95, 0.3] } as const;
 /** Other players keep it closer: nobody films them from the inside. */
 const CARRY_OTHER = { grip: [-0.3, -0.42, 0.2], up: [-0.04, 0.97, 0.16] } as const;
+/** Chalking: the hand slides up the shaft and the tip comes down in front of the chest, where both arms still bend. */
+const CHALKING = { grip: [-0.1, -0.483, 0.152], up: [0.38, 0.87, 0.33], hold: 0.42 } as const;
+/** Seconds to bring tip and chalk together, to put a full coat on, and for one turn of the chalk. */
+const CHALK_TIME = { reach: 0.35, coat: 1, turn: 0.28 };
+/** Seconds to put the cue on the back, and to take it in hand again. "lift" in gestures.ts waits for it. */
+const SLING_TIME = { up: 0.5, down: 0.55 };
+const CHALK_TWIST = 0.35;
+const TIP_WORN = new THREE.Color("#34465E");
+const TIP_CHALKED = new THREE.Color("#7DB8F2");
 /** Seconds to bring the cue down to the ball, or back up. */
 const SWING_TIME = 0.55;
 /** After the camera, before the bodies: the hands go where the cue is. */
 const ORDER = -25;
+/** After the characters (Avatar.tsx), which seat the carried cue in the hand, and before HandItems. */
+const DRAW_ORDER = -8;
 
 const frame = makeFrame();
 const tip = new THREE.Vector3();
 const dir = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0);
+const near = new THREE.Vector3();
 
 /** Upright in the left hand. Hangs lower with a longer stride. */
 function carried(body: AvatarRuntime, time: number): void {
   eyeFrame(body, frame, true);
   const c = body === rt.me ? CARRY : CARRY_OTHER;
-  toDir(frame, c.up, dir).normalize();
-  toPoint(frame, c.grip, tip);
+  const k = THREE.MathUtils.smootherstep(body.cue.reach, 0, 1);
+  body.cue.grip = THREE.MathUtils.lerp(CARRY_GRIP, CHALKING.hold, k);
+  toDir(frame, c.up, dir).normalize().lerp(toDir(frame, CHALKING.up, near).normalize(), k).normalize();
+  toPoint(frame, c.grip, tip).lerp(toPoint(frame, CHALKING.grip, near), k);
   if (body.speed > 0.2) tip.y += Math.sin(time * 7.5) * 0.008 * Math.min(1, body.speed / 2);
-  tip.addScaledVector(dir, CARRY_GRIP);
+  tip.addScaledVector(dir, body.cue.grip);
   dir.negate();
+}
+
+/** Brings the tip to the chalk and back, and puts the chalk on. */
+function chalkUp(body: AvatarRuntime, delta: number): void {
+  const c = body.cue;
+  const g = body.gesture?.kind === "chalk" ? body.gesture : null;
+  const on = g !== null && g.t < GESTURES.chalk.release;
+  c.reach = THREE.MathUtils.clamp(c.reach + ((on ? 1 : -1) * delta) / CHALK_TIME.reach, 0, 1);
+  const rubbing = on && c.reach === 1;
+  c.twist = rubbing ? Math.sin(((g.t - CHALK_TIME.reach) / CHALK_TIME.turn) * Math.PI) * CHALK_TWIST : c.twist * Math.exp(-12 * delta);
+  if (!rubbing) return;
+  c.chalk = Math.min(1, c.chalk + delta / CHALK_TIME.coat);
+  const turn = (t: number) => Math.floor((t - CHALK_TIME.reach) / CHALK_TIME.turn);
+  if (turn(g.t) !== turn(g.t - delta)) bus.emit("cue:chalk", { x: c.tip.x, y: c.tip.y, z: c.tip.z });
 }
 
 /** Builds a cue along +x from the tip (x = 0) to the butt. */
@@ -133,10 +162,16 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
     const { control, game } = useGame.getState();
     const ball = game?.balls[0];
 
-    // The TV takes both hands: the cue leans on something for a moment.
     const c = body.cue;
-    c.shown = body.visible && !body.both && body.gesture?.kind !== "heave";
+    c.shown = body.visible;
+    // Both hands needed: the cue goes on the back until they're free again.
+    const needed = body.both || body.gesture?.kind === "lift" || body.gesture?.kind === "heave";
+    c.sling = THREE.MathUtils.clamp(c.sling + (needed ? delta / SLING_TIME.up : -delta / SLING_TIME.down), 0, 1);
     const shooting = rt.cue.visible && rt.cue.owner === side && !!ball?.on_table && (side === "other" || control === "aim" || control === "shooting");
+    // Seen from here they are on their shot already.
+    if (shooting && body.gesture?.kind === "chalk") body.gesture = null;
+    chalkUp(body, delta);
+    mats.tip.color.lerpColors(TIP_WORN, TIP_CHALKED, c.chalk);
     const step = delta / SWING_TIME;
     swing.current = THREE.MathUtils.clamp(swing.current + (shooting ? step : -step), 0, 1);
     c.aim = THREE.MathUtils.smootherstep(swing.current, 0, 1);
@@ -185,10 +220,15 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
     const greasy = cursed("butter", side);
     mats.butter.opacity += ((greasy ? 0.9 : 0) - mats.butter.opacity) * (1 - Math.exp(-6 * delta));
     if (coat.current) coat.current.visible = mats.butter.opacity > 0.02;
-    // Local +x points from tip to butt.
-    g.position.copy(c.tip);
-    g.quaternion.setFromUnitVectors(X, c.dir);
   }, ORDER);
+
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    // Local +x points from tip to butt.
+    g.position.copy(body.cue.tip);
+    g.quaternion.setFromUnitVectors(X, body.cue.dir);
+  }, DRAW_ORDER);
 
   const look = cueLook(cueId);
   return (

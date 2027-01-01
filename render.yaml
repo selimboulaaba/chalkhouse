@@ -35,5 +35,8 @@ services:
         sync: false
       - key: MAIL_SCRIPT_SECRET
         sync: false
+      # Voice chat relay (https://turnix.io, free plan), for networks that block direct connections.
+      - key: TURNIX_API_TOKEN
+        sync: false
       - key: RUST_LOG
         value: info

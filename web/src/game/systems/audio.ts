@@ -2,6 +2,7 @@
 // have loaded.
 // Driven by bus events, so gameplay code never touches audio directly.
 
+import type { SettingsValues } from "@/lib/settings";
 import { SHOT } from "../core/constants";
 import { bus, type SoundSpot } from "../core/events";
 import { loadSounds, playTake } from "./sampler";
@@ -13,24 +14,59 @@ let master: GainNode | null = null;
 let balls: GainNode | null = null;
 /** Channel for the cue strike, cushions and pockets. */
 let table: GainNode | null = null;
+/** Other players' voices. Past the master bus: they stay on while the tab is in the background. */
+let voices: GainNode | null = null;
 let sounds: Sounds | null = null;
 let roll: { gain: GainNode; filter: BiquadFilterNode } | null = null;
 
-export type AudioSettings = { volume: number; ballVolume: number; tableVolume: number; muted: boolean; muteInBackground: boolean };
-let mix: AudioSettings = { volume: 0.7, ballVolume: 1, tableVolume: 1, muted: false, muteInBackground: true };
-let hidden = false;
+export type AudioSettings = { volume: number; ballVolume: number; tableVolume: number; muted: boolean; muteInBackground: boolean; voiceVolume: number; outputId: string };
+
+/** The part of the settings that is about sound. */
+export const mixOf = (s: SettingsValues): AudioSettings => ({
+  volume: s.volume,
+  ballVolume: s.ballVolume,
+  tableVolume: s.tableVolume,
+  muted: s.muted,
+  muteInBackground: s.muteInBackground,
+  voiceVolume: s.voiceVolume,
+  outputId: s.outputId,
+});
+
+let mix: AudioSettings = { volume: 0.7, ballVolume: 1, tableVolume: 1, muted: false, muteInBackground: true, voiceVolume: 1, outputId: "" };
+
+/** Another tab is in front, or another window has the focus. */
+function inBackground(): boolean {
+  return document.visibilityState === "hidden" || !document.hasFocus();
+}
 
 function masterLevel(): number {
-  return mix.muted || (mix.muteInBackground && hidden) ? 0 : mix.volume;
+  return mix.muted || (mix.muteInBackground && inBackground()) ? 0 : mix.volume;
+}
+
+const voiceLevel = (): number => (mix.muted ? 0 : mix.volume * mix.voiceVolume);
+
+type WithSink = AudioContext & { setSinkId?: (id: string) => Promise<void> };
+
+/** Chrome and Edge can send the game's sound to a chosen device. */
+export const canPickOutput = (): boolean => typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
+
+let sink = "";
+/** Falls back to the system default when the device is gone. */
+function applyOutput(): void {
+  const c = ctx as WithSink | null;
+  if (!c?.setSinkId || sink === mix.outputId) return;
+  sink = mix.outputId;
+  void c.setSinkId(sink).catch(() => c.setSinkId?.("").catch(() => {}));
 }
 
 function applyMix(): void {
-  if (!ctx || !master || !balls || !table) return;
+  if (!ctx || !master || !balls || !table || !voices) return;
   const t = ctx.currentTime;
   // Short ramps avoid clicks when sliders move.
   master.gain.setTargetAtTime(masterLevel(), t, 0.02);
   balls.gain.setTargetAtTime(mix.ballVolume, t, 0.02);
   table.gain.setTargetAtTime(mix.tableVolume, t, 0.02);
+  voices.gain.setTargetAtTime(voiceLevel(), t, 0.02);
 }
 
 /**
@@ -38,22 +74,22 @@ function applyMix(): void {
  * (honours mute/volume/background), and the table-sound bus for prop impacts.
  * Returns null until the first user gesture has created the context.
  */
-export function getAudioOut(): { ctx: AudioContext; master: GainNode; sfx: GainNode } | null {
+export function getAudioOut(): { ctx: AudioContext; master: GainNode; sfx: GainNode; voice: GainNode } | null {
   const c = ensure();
-  if (!c || !master || !table) return null;
-  return { ctx: c, master, sfx: table };
+  if (!c || !master || !table || !voices) return null;
+  return { ctx: c, master, sfx: table, voice: voices };
 }
 
 export function setAudioSettings(next: AudioSettings): void {
   mix = next;
   applyMix();
+  applyOutput();
 }
 
 if (typeof document !== "undefined") {
-  document.addEventListener("visibilitychange", () => {
-    hidden = document.visibilityState === "hidden";
-    applyMix();
-  });
+  document.addEventListener("visibilitychange", applyMix);
+  window.addEventListener("focus", applyMix);
+  window.addEventListener("blur", applyMix);
 }
 
 function ensure(): AudioContext | null {
@@ -67,6 +103,10 @@ function ensure(): AudioContext | null {
     balls.gain.value = mix.ballVolume;
     table = ctx.createGain();
     table.gain.value = mix.tableVolume;
+    voices = ctx.createGain();
+    voices.gain.value = voiceLevel();
+    voices.connect(ctx.destination);
+    applyOutput();
     buildOutput(ctx, master, balls, table);
     sounds = renderSounds(ctx);
     roll = startRoll(ctx, table);
