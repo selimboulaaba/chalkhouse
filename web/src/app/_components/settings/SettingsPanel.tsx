@@ -345,9 +345,9 @@ const SECTIONS: { value: Section; label: string; icon: ReactNode; render: () => 
  * Settings with a section list on the side (a row of tabs on narrow screens).
  * Only the content column scrolls, so headers, frames and the nav stay put.
  */
-export function SettingsPanel({ className, fill }: { className?: string; fill?: boolean }) {
+export function SettingsPanel({ className, fill, initial = 'sound' }: { className?: string; fill?: boolean; initial?: Section }) {
   const id = useId();
-  const [section, setSection] = useState<Section>('sound');
+  const [section, setSection] = useState<Section>(initial);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
   const index = SECTIONS.findIndex((s) => s.value === section);
@@ -355,7 +355,10 @@ export function SettingsPanel({ className, fill }: { className?: string; fill?: 
   const go = (i: number) => {
     const next = SECTIONS[(i + SECTIONS.length) % SECTIONS.length];
     setSection(next.value);
-    refs.current[(i + SECTIONS.length) % SECTIONS.length]?.focus();
+    const tab = refs.current[(i + SECTIONS.length) % SECTIONS.length];
+    tab?.focus({ preventScroll: true });
+    // On a phone the sections are a row that scrolls sideways.
+    tab?.scrollIntoView({ block: 'nearest', inline: 'center' });
     scroller.current?.scrollTo({ top: 0 });
   };
   const onKey = (e: KeyboardEvent) => {

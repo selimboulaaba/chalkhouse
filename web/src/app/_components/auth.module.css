@@ -20,7 +20,7 @@
   align-items: center;
   gap: 40px;
   overflow: hidden;
-  padding: 104px clamp(16px, 7vw, 120px) 48px;
+  padding: 104px max(clamp(16px, 7vw, 120px), env(safe-area-inset-right)) 48px max(clamp(16px, 7vw, 120px), env(safe-area-inset-left));
   min-height: 100dvh;
 }
 
@@ -165,6 +165,13 @@
   gap: 12px;
 }
 
+.groupHint {
+  margin-top: -6px;
+  font-size: var(--fs-00);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
 .groupLabel {
   font-size: var(--fs-0);
   font-weight: 700;
@@ -200,7 +207,7 @@
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (max-height: 520px) {
   .wrap,
   .split {
     margin-top: -72px;

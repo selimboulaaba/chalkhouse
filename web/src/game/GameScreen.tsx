@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useSettings } from "@/lib/settings";
 import { Spinner } from "@/ui";
 import { useGame } from "./core/store";
+import { useTouchDetection } from "./core/touch";
 import { Hud } from "./hud/Hud";
 import styles from "./hud/hud.module.css";
 import { mixOf, setAudioSettings } from "./systems/audio";
@@ -16,6 +17,7 @@ const GameCanvas = dynamic(() => import("./GameCanvas").then((m) => m.GameCanvas
 export function GameScreen() {
   const control = useGame((s) => s.control);
   const error = useGame((s) => s.error);
+  useTouchDetection();
   // Push the sound mix to the audio engine now and whenever it changes.
   useEffect(() => {
     const apply = (s: ReturnType<typeof useSettings.getState>) =>

@@ -13,7 +13,7 @@
   transition: background-color var(--dur-1) var(--ease-out);
 }
 
-.wallet:hover,
+a.wallet:hover,
 .active {
   background: var(--hover);
 }
@@ -54,7 +54,7 @@
   display: none;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (max-height: 520px) {
   :global([data-rail]) .wallet {
     flex-direction: row;
     gap: 7px;
@@ -71,6 +71,11 @@
 
   .wallet {
     padding-right: 12px;
+  }
+
+  /* Only shows the count there, so it needs no room around it. */
+  :global([data-rail]) .wallet {
+    padding: 0 4px;
   }
 }
 

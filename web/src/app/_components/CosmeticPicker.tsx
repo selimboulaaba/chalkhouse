@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { ClothArt, CueArt, HatGlyph, IconLock } from '@/ui';
 import { COSMETICS, ownsCosmetic, type CosmeticKind } from '@/lib/economy';
 import { characterPortrait, wardrobePicture } from '@/lib/characters';
@@ -50,6 +50,7 @@ export function CosmeticPicker({
   onChange,
   freeOnly,
   hideLabel,
+  compact,
 }: {
   kind: CosmeticKind;
   label: string;
@@ -58,6 +59,8 @@ export function CosmeticPicker({
   freeOnly?: boolean;
   /** Inside a tab that already shows the name. */
   hideLabel?: boolean;
+  /** Takes little room: one row to swipe through on a phone, and only a link to what the shop has. */
+  compact?: boolean;
 }) {
   const labelId = useId();
   const profile = useProfile((s) => s.profile);
@@ -67,6 +70,16 @@ export function CosmeticPicker({
   const mine = all.filter((c) => c.price === 0 || (!freeOnly && (c.id === value || ownsCosmetic(profile, kind, c.id))));
   const locked = freeOnly || !profile ? [] : all.filter((c) => !mine.includes(c));
   const index = mine.findIndex((c) => c.id === value);
+
+  // In the row that scrolls sideways, start at what is worn.
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    const tile = refs.current[index];
+    if (!compact || !el || !tile) return;
+    const [view, box] = [el.getBoundingClientRect(), tile.getBoundingClientRect()];
+    if (box.left < view.left || box.right > view.right) el.scrollLeft += box.left - view.left - (view.width - box.width) / 2;
+  }, [compact, index]);
 
   const onKey = (e: KeyboardEvent, i: number) => {
     const n = mine.length;
@@ -93,7 +106,10 @@ export function CosmeticPicker({
           {label}
         </span>
       )}
-      <div role="radiogroup" aria-label={hideLabel ? label : undefined} aria-labelledby={hideLabel ? undefined : labelId} className={styles.tiles}>
+      <div
+        ref={row}
+        role="radiogroup" aria-label={hideLabel ? label : undefined} aria-labelledby={hideLabel ? undefined : labelId} className={compact ? `${styles.tiles} ${styles.strip}` : styles.tiles}
+      >
         {mine.map((c, i) => (
           <button
             key={c.id}
@@ -113,7 +129,12 @@ export function CosmeticPicker({
           </button>
         ))}
       </div>
-      {locked.length ? (
+      {locked.length && compact ? (
+        <Link href={`/shop?tab=${SHELF[kind]}`} className={styles.shopLink}>
+          <IconLock size={14} />
+          {locked.length} more in the shop
+        </Link>
+      ) : locked.length ? (
         <>
           <span className={styles.more} id={`${labelId}-shop`}>
             In the shop

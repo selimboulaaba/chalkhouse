@@ -171,6 +171,8 @@ export const rt = keep("rt", () => ({
   /** Cue-ball preview position while placing ball in hand. */
   placing: { x: 0, z: 0, valid: false, active: false },
   keys: new Set<string>(),
+  /** The thumb stick on touch screens, -1..1: x to the right, y forward. */
+  stick: { x: 0, y: 0 },
   mouse: { dx: 0, dy: 0, down: false, pullStartY: 0, pullPx: 0 },
   ballDrop: new Float32Array(BALL_COUNT).fill(-1),
   /** Live ball positions (x, z) written by the renderer, so your eyes can follow them. */
@@ -197,6 +199,7 @@ export function resetRuntime(): void {
   rt.projectiles.length = 0;
   rt.throwAim.active = false;
   rt.keys.clear();
+  rt.stick.x = rt.stick.y = 0;
   rt.ballDrop.fill(-1);
   rt.ballUp.fill(0);
   rt.ballVel.fill(0);

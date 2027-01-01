@@ -11,6 +11,8 @@ export interface Swatch {
   value: string;
   /** Spoken name, e.g. "Brass". */
   label: string;
+  /** What to paint it with, when the value is not a color itself. Shown apart from the others. */
+  fill?: string;
 }
 
 export interface ColorSwatchPickerProps {
@@ -67,8 +69,8 @@ export function ColorSwatchPicker({
             aria-label={s.label}
             title={s.label}
             tabIndex={checked || (index === -1 && i === 0) ? 0 : -1}
-            className={cx(styles.swatch, size === 'sm' && styles.swatchSm)}
-            style={{ background: s.value, color: readableOn(s.value) }}
+            className={cx(styles.swatch, size === 'sm' && styles.swatchSm, s.fill !== undefined && styles.swatchOwn)}
+            style={{ background: s.fill ?? s.value, color: readableOn(s.fill ?? s.value) }}
             onClick={() => setValue(s.value)}
             onKeyDown={(e) => onKey(e, i)}
           >

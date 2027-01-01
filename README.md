@@ -94,7 +94,8 @@ is used up, direct connections still work. Browsers only allow the microphone on
 ## Storage
 
 Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avatars are built from presets
-(a color, a hat, a cue and a cloth) and stored as JSON on the user row.
+(a character, clothes and their colors, a cue and a cloth) and stored as JSON on the user row. What each color changes is in
+`web/src/lib/dyes.ts`.
 
 ## Controls
 
@@ -120,6 +121,17 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 | Shift + mouse, arrow keys, or the cue ball widget | Spin (follow, draw, english) |
 | Power slider + Shoot button | Shoot without the mouse stroke |
 | Esc | Stand back up |
+
+On a phone or tablet the game shows its own controls as soon as you touch it. Sideways gives the widest view, upright works too.
+
+| Touch | |
+|---|---|
+| Left stick | Walk (all the way to jog) |
+| Drag on the view | Look around, or aim at the table: slowly for fine aim, a quick swipe to turn far. Up and down changes how low you are |
+| Tap the cloth | Place the cue ball, or throw the item you picked from the bar |
+| Pull bar | Drag down and let go to shoot. Back to the top cancels |
+| Spin | Opens the cue ball: drag the dot |
+| Buttons on the right | Pick up, throw (hold for more power), drop, drink, chalk, gestures |
 
 Where you walk to matters: stepping up aims the cue from where you're standing.
 

@@ -1,20 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
-import { Avatar, IconButton, IconHome, IconLogOut, IconMoon, IconSettings, IconShop, IconSun, IconUsers, LinkButton, Logo, Menu, cx } from '@/ui';
-import { displayName, useSession } from '@/lib/session';
-import { useProfile } from '@/lib/profile';
+import { Avatar, IconButton, IconHome, IconMoon, IconSettings, IconShop, IconSun, IconUsers, LinkButton, Logo, cx } from '@/ui';
+import { useSession } from '@/lib/session';
 import { useSettings } from '@/lib/settings';
 import { resolveTheme } from '@/lib/theme';
 import { Wallet } from './Wallet';
 import styles from './site.module.css';
 
+/** Every page has one button, here and nowhere else in the header. Profile shows the player's own ball. Signing out is in Settings. */
 const NAV = [
   { href: '/home', label: 'Play', icon: <IconHome size={22} /> },
   { href: '/shop', label: 'Shop', icon: <IconShop size={22} /> },
   { href: '/friends', label: 'Friends', icon: <IconUsers size={22} /> },
+  { href: '/profile', label: 'Profile', icon: null },
   { href: '/settings', label: 'Settings', icon: <IconSettings size={22} /> },
 ];
 
@@ -58,16 +59,13 @@ function ThemeButton() {
 
 function HeaderNav() {
   const pathname = usePathname();
-  const router = useRouter();
   const user = useSession((s) => s.user);
   const loading = useSession((s) => s.loading);
-  const logout = useSession((s) => s.logout);
-  const level = useProfile((s) => s.profile?.level);
   const signedIn = !!user?.username;
 
   return (
     <>
-      {signedIn ? (
+      {signedIn && user ? (
         <nav className={styles.nav} aria-label="Main">
           {NAV.map((n) => {
             const active = pathname === n.href || pathname.startsWith(`${n.href}/`);
@@ -78,7 +76,9 @@ function HeaderNav() {
                 className={cx(styles.navLink, active && styles.navActive)}
                 aria-current={active ? 'page' : undefined}
               >
-                <span className={styles.navBall}>{n.icon}</span>
+                <span className={styles.navBall}>
+                  {n.icon ?? <Avatar avatar={user.avatar} name={user.username} size={40} decorative className={styles.navAvatar} />}
+                </span>
                 {n.label}
               </Link>
             );
@@ -89,33 +89,8 @@ function HeaderNav() {
       <div className={styles.headerEnd}>
         <ThemeButton />
         {/* Not before the name is picked: one thing at a time. */}
-        {user && !user.username ? null : <Wallet active={pathname === '/shop'} />}
-        {signedIn && user ? (
-          <Menu
-            aria-label="Account"
-            items={[
-              { type: 'label', label: level ? `${user.email}, level ${level}` : user.email },
-              { label: 'Settings', icon: <IconSettings size={18} />, href: '/settings' },
-              { type: 'separator' },
-              {
-                label: 'Sign out',
-                icon: <IconLogOut size={18} />,
-                tone: 'danger',
-                onSelect: async () => {
-                  await logout();
-                  router.replace('/');
-                },
-              },
-            ]}
-            trigger={(p) => (
-              <button type="button" className={styles.account} {...p} aria-label={`Account: ${displayName(user)}`}>
-                <Avatar avatar={user.avatar} name={user.username} size={48} decorative />
-              </button>
-            )}
-          />
-        ) : !loading && !user && pathname !== '/login' ? (
-          <LinkButton href="/login">Sign in</LinkButton>
-        ) : null}
+        {user && !user.username ? null : <Wallet link={!signedIn} active={pathname === '/shop'} />}
+        {!loading && !user && pathname !== '/login' ? <LinkButton href="/login">Sign in</LinkButton> : null}
       </div>
     </>
   );

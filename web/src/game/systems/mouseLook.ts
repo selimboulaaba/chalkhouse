@@ -3,9 +3,9 @@
 
 /** Grabs the pointer, with raw input where the browser has it: that avoids most false movements. */
 export function grabPointer(el: HTMLElement): void {
-  const plain = () => void el.requestPointerLock()?.catch?.(() => {});
+  const plain = () => void el.requestPointerLock?.()?.catch?.(() => {});
   try {
-    el.requestPointerLock({ unadjustedMovement: true })?.catch?.((e: unknown) => {
+    el.requestPointerLock?.({ unadjustedMovement: true })?.catch?.((e: unknown) => {
       if (e instanceof DOMException && e.name === "NotSupportedError") plain();
     });
   } catch {

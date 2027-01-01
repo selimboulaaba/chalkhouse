@@ -102,7 +102,7 @@
   background: var(--hover);
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (max-height: 520px) {
   /* Clear of the tab bar. */
   :global(body:has([data-rail]:not([style*="none"]))) .region {
     bottom: calc(var(--tabbar) + 12px + env(safe-area-inset-bottom));

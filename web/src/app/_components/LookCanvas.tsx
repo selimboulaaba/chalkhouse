@@ -6,7 +6,7 @@ import { Component, Suspense, useEffect, useMemo, useRef, useState, type Pointer
 import * as THREE from 'three';
 import { Glasses } from '@/game/scene/Glasses';
 import { Hat } from '@/game/scene/Hats';
-import { SCALE, buildModel, paintModel } from '@/game/scene/characters/model';
+import { SCALE, buildModel } from '@/game/scene/characters/model';
 import { animationsUrl, characterUrl, resolveClothes, type CharacterInfo } from '@/lib/characters';
 import type { Avatar } from '@/lib/types';
 
@@ -14,30 +14,27 @@ const STILL = { anim: 'idle', speed: 0 } as const;
 const START_TURN = -0.35;
 
 function Player({ avatar, info, turn, still }: { avatar: Avatar; info: CharacterInfo; turn: { current: number }; still: boolean }) {
-  const clothes = resolveClothes(avatar, info);
+  const { top: topId, bottom: bottomId, shoes: shoesId } = resolveClothes(avatar, info);
   const model = useGLTF(characterUrl(info.id), false, true).scene;
-  const top = useGLTF(characterUrl(clothes.top), false, true).scene;
-  const bottom = useGLTF(characterUrl(clothes.bottom), false, true).scene;
-  const shoes = useGLTF(characterUrl(clothes.shoes), false, true).scene;
+  const top = useGLTF(characterUrl(topId), false, true).scene;
+  const bottom = useGLTF(characterUrl(bottomId), false, true).scene;
+  const shoes = useGLTF(characterUrl(shoesId), false, true).scene;
   const clips = useGLTF(animationsUrl(info.set), false, true).animations;
   const group = useRef<THREE.Group>(null);
 
   const rig = useMemo(() => {
     const other = (from: THREE.Group) => (from === model ? undefined : from);
-    const built = buildModel(model, { top: other(top), bottom: other(bottom), shoes: other(shoes) });
+    const built = buildModel(model, { top: other(top), bottom: other(bottom), shoes: other(shoes) }, { top: topId, bottom: bottomId, shoes: shoesId });
     return { ...built, mixer: new THREE.AnimationMixer(built.scene), head: built.scene.getObjectByName('HatAt')! };
-  }, [model, top, bottom, shoes]);
+  }, [model, top, bottom, shoes, topId, bottomId, shoesId]);
 
   useEffect(() => {
     const idle = clips.find((c) => c.name === 'idle');
     if (idle) rig.mixer.clipAction(idle).play();
-    return () => {
-      rig.mixer.stopAllAction();
-      rig.tint.dispose();
-    };
+    return () => void rig.mixer.stopAllAction();
   }, [rig, clips]);
 
-  useEffect(() => paintModel(rig, avatar), [rig, avatar]);
+  useEffect(() => rig.paint(avatar), [rig, avatar]);
 
   useFrame((_, dt) => {
     // With reduced motion they stand still, but can be turned.
@@ -48,8 +45,8 @@ function Player({ avatar, info, turn, still }: { avatar: Avatar; info: Character
   return (
     <group ref={group} rotation-y={START_TURN}>
       <primitive object={rig.scene} scale={SCALE[info.set]} />
-      {avatar.hat !== 'none' && createPortal(<Hat id={avatar.hat} color={avatar.color} body={STILL} />, rig.head)}
-      {createPortal(<Glasses id={avatar.glasses} />, rig.head)}
+      {avatar.hat !== 'none' && createPortal(<Hat id={avatar.hat} color={avatar.hat_color} fit={rig.fit} body={STILL} />, rig.head)}
+      {createPortal(<Glasses id={avatar.glasses} fit={rig.fit} />, rig.head)}
     </group>
   );
 }

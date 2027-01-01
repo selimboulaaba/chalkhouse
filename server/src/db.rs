@@ -73,6 +73,15 @@ pub struct Avatar {
     pub shoes: String,
     #[serde(default = "no_glasses")]
     pub glasses: String,
+    /// What each piece is dyed, as #RRGGBB. Empty means the color it comes in.
+    #[serde(default)]
+    pub top_color: String,
+    #[serde(default)]
+    pub bottom_color: String,
+    #[serde(default)]
+    pub shoes_color: String,
+    #[serde(default)]
+    pub hat_color: String,
 }
 
 fn default_cloth() -> String {
@@ -95,6 +104,10 @@ impl Default for Avatar {
             bottom: String::new(),
             shoes: String::new(),
             glasses: no_glasses(),
+            top_color: String::new(),
+            bottom_color: String::new(),
+            shoes_color: String::new(),
+            hat_color: String::new(),
         }
     }
 }

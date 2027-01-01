@@ -2,6 +2,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { hasTouchScreen } from './device';
 import type { Theme } from './theme';
 
 export type Quality = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
@@ -237,6 +238,8 @@ export interface SettingsState extends SettingsValues {
   resetSection: (section: SettingsSection) => void;
 }
 
+const STORAGE_KEY = 'ch-settings';
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function sanitize(p: Partial<SettingsValues>): Partial<SettingsValues> {
@@ -295,7 +298,7 @@ export const useSettings = create<SettingsState>()(
         set(Object.fromEntries(SECTION_KEYS[section].map((k) => [k, DEFAULT_SETTINGS[k]])) as Partial<SettingsValues>),
     }),
     {
-      name: 'ch-settings',
+      name: STORAGE_KEY,
       version: 12,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated on the client by <Providers> (avoids SSR/hydration mismatches).
@@ -318,7 +321,11 @@ export const getSettings = (): SettingsValues => useSettings.getState();
 /** Load saved settings from localStorage. Safe to call more than once. */
 export function hydrateSettings(): void {
   if (typeof window === 'undefined') return;
-  if (!useSettings.persist.hasHydrated()) void useSettings.persist.rehydrate();
+  if (useSettings.persist.hasHydrated()) return;
+  const firstTime = localStorage.getItem(STORAGE_KEY) === null;
+  void useSettings.persist.rehydrate();
+  // Phones and tablets start lighter: cooler, and easier on the battery.
+  if (firstTime && hasTouchScreen()) useSettings.getState().applyPreset('medium');
 }
 
 function contextsOverlap(a: KeyAction, b: KeyAction): boolean {

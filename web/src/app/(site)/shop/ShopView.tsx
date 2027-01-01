@@ -38,10 +38,12 @@ import {
   type Profile,
   type SabotageId,
 } from '@/lib/economy';
+import { isDyeable, putOn } from '@/lib/dyes';
 import { useProfile } from '@/lib/profile';
 import { characterPortrait, resolveCharacter, resolveClothes, wardrobePicture } from '@/lib/characters';
 import type { Avatar as AvatarData, Cue } from '@/lib/types';
 import { LevelMeter, formatChips } from '../../_components/Wallet';
+import { DyePicker } from '../../_components/DyePicker';
 import { LookPreview } from '../../_components/LookPreview';
 import { useWardrobe } from '../../_components/wardrobe';
 import site from '../../_components/site.module.css';
@@ -368,18 +370,28 @@ const COSMETIC_COPY: Record<CosmeticKind, { note: string; use: string; used: str
 function FittingRoom({ clothes, profile }: { clothes?: ClothesKind; profile: Profile }) {
   const { avatar, wear, name } = useWardrobe();
   const colorLabel = useId();
-  const [trying, setTrying] = useState<{ kind: CosmeticKind; id: string } | null>(null);
+  const [trying, setTrying] = useState<{ kind: CosmeticKind; id: string; dye: string } | null>(null);
   const { busy, feedback, run } = useAction();
   const mirror = useRef<HTMLDivElement>(null);
   const onTry = (kind: CosmeticKind, id: string | null) => {
-    setTrying(id ? { kind, id } : null);
+    setTrying(id ? { kind, id, dye: '' } : null);
     // On a phone the player is above the shelves; on a wide screen they are already in view.
     if (id) mirror.current?.scrollIntoView({ block: 'nearest' });
   };
   const tried = trying && COSMETICS[trying.kind].find((c) => c.id === trying.id);
-  const shown: AvatarData = trying ? { ...avatar, [trying.kind]: trying.id } : avatar;
+  const shown: AvatarData = trying
+    ? { ...avatar, ...putOn(avatar, trying.kind, trying.id), ...(isDyeable(trying.kind) ? { [`${trying.kind}_color`]: trying.dye } : {}) }
+    : avatar;
+  const worn = resolveClothes(shown, resolveCharacter(shown.character, name ?? 'You'));
+  const save = (change: Partial<AvatarData>) => {
+    if (!busy)
+      void run(async () => {
+        await wear(change);
+        return '';
+      });
+  };
   const shelf = (kind: CosmeticKind) => (
-    <Cosmetics kind={kind} profile={profile} trying={trying?.kind === kind ? trying.id : null} onTry={(id) => onTry(kind, id)} />
+    <Cosmetics kind={kind} profile={profile} trying={trying?.kind === kind ? trying.id : null} dye={trying?.dye} onTry={(id) => onTry(kind, id)} />
   );
 
   return (
@@ -399,21 +411,23 @@ function FittingRoom({ clothes, profile }: { clothes?: ClothesKind; profile: Pro
           )}
         </div>
         <div>
-          <span className={styles.colorLabel} id={colorLabel}>
-            Outfit color
-          </span>
-          <ColorSwatchPicker
-            aria-labelledby={colorLabel}
-            swatches={AVATAR_COLORS}
-            value={avatar.color}
-            onChange={(color) => {
-              if (!busy)
-                void run(async () => {
-                  await wear({ color });
-                  return '';
-                });
-            }}
-          />
+          {clothes && isDyeable(clothes) ? (
+            <DyePicker
+              kind={clothes}
+              id={clothes === 'hat' ? shown.hat : worn[clothes]}
+              value={shown[`${clothes}_color`]}
+              playerColor={avatar.color}
+              // What isn't yours yet only changes in the mirror.
+              onChange={(dye) => (trying?.kind === clothes ? setTrying({ ...trying, dye }) : save({ [`${clothes}_color`]: dye }))}
+            />
+          ) : clothes ? null : (
+            <>
+              <span className={styles.colorLabel} id={colorLabel}>
+                Your color
+              </span>
+              <ColorSwatchPicker aria-labelledby={colorLabel} swatches={AVATAR_COLORS} value={avatar.color} onChange={(color) => save({ color })} />
+            </>
+          )}
           {feedback?.bad ? <p className={cx(styles.status, styles.bad)}>{feedback.text}</p> : null}
         </div>
       </div>
@@ -438,11 +452,14 @@ function Cosmetics({
   kind,
   profile,
   trying,
+  dye,
   onTry,
 }: {
   kind: CosmeticKind;
   profile: Profile;
   trying?: string | null;
+  /** The color picked for what is tried on. */
+  dye?: string;
   onTry?: (id: string | null) => void;
 }) {
   const { avatar, wear, name } = useWardrobe();
@@ -460,6 +477,7 @@ function Cosmetics({
           playerName={name}
           worn={worn === c.id}
           trying={trying === c.id}
+          dye={trying === c.id ? dye : undefined}
           onTry={onTry}
           wear={wear}
         />
@@ -471,7 +489,7 @@ function Cosmetics({
 function cosmeticArt(kind: CosmeticKind, c: Cosmetic, avatar: AvatarData, name: string): ReactNode {
   switch (kind) {
     case 'hat':
-      return <Avatar avatar={{ ...avatar, hat: c.id as AvatarData['hat'] }} name={name} size={104} decorative />;
+      return <Avatar avatar={{ ...avatar, ...putOn(avatar, 'hat', c.id) }} name={name} size={104} decorative />;
     case 'cue':
       return <CueArt cue={c.id as Cue} className={styles.cueArt} />;
     case 'cloth':
@@ -495,6 +513,7 @@ function CosmeticCell({
   playerName,
   worn,
   trying,
+  dye,
   onTry,
   wear,
 }: {
@@ -505,6 +524,8 @@ function CosmeticCell({
   playerName: string | null;
   worn: boolean;
   trying?: boolean;
+  /** The color picked while trying it on. */
+  dye?: string;
   /** Shows it on the player next to the shelves. null takes it off again. */
   onTry?: (id: string | null) => void;
   wear: (change: Partial<AvatarData>) => Promise<void>;
@@ -522,7 +543,7 @@ function CosmeticCell({
     if (wearing) return;
     if (owned) {
       void run(async () => {
-        await wear({ [kind]: c.id });
+        await wear({ ...putOn(avatar, kind, c.id), ...(dye && isDyeable(kind) ? { [`${kind}_color`]: dye } : {}) });
         onTry?.(null);
         return '';
       });

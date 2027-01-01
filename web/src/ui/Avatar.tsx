@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react';
 import styles from './Avatar.module.css';
 import { cx } from './cx';
+import { hatColor } from '@/lib/dyes';
+import { shade } from './color';
 import type { Avatar as AvatarData, Hat } from '@/lib/types';
 
 export interface AvatarProps {
@@ -55,7 +57,7 @@ export function Avatar({ avatar, name, size = 40, online, decorative, className,
         </text>
         {hasHat ? (
           <g transform="translate(0 -2.5)">
-            <HatGlyph hat={a.hat} />
+            <HatGlyph hat={a.hat} color={a.hat_color} />
           </g>
         ) : null}
       </svg>
@@ -68,14 +70,16 @@ export function Avatar({ avatar, name, size = 40, online, decorative, className,
 
 const stroke = { stroke: INK, strokeWidth: 1.6, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const };
 
-/** Hats sit on the ball's top edge (ball top at y=11 in the 64 grid). Exported for pickers. */
-export function HatGlyph({ hat }: { hat: Hat }) {
+/** Hats sit on the ball's top edge (ball top at y=11 in the 64 grid). Exported for pickers. `color`: what it is dyed, if it is. */
+export function HatGlyph({ hat, color }: { hat: Hat; color?: string }) {
+  const main = hatColor(hat, color);
+  const dark = shade(main, 0.8);
   switch (hat) {
     case 'cap':
       return (
         <g {...stroke}>
-          <path d="M40 21.5h17.5a3 3 0 010 6H40z" fill="#7FA9D9" />
-          <path d="M13 25C13 11 21 5.5 32 5.5S51 11 51 25z" fill="#9CC3EE" />
+          <path d="M40 21.5h17.5a3 3 0 010 6H40z" fill={dark} />
+          <path d="M13 25C13 11 21 5.5 32 5.5S51 11 51 25z" fill={main} />
           <path d="M32 5.5V25" fill="none" opacity="0.5" />
           <circle cx="32" cy="5.5" r="2" fill="#F3EEE2" />
         </g>
@@ -83,17 +87,17 @@ export function HatGlyph({ hat }: { hat: Hat }) {
     case 'fedora':
       return (
         <g {...stroke}>
-          <path d="M4.5 22.5C14 28 50 28 59.5 22.5c1-1.6-.4-3-2.2-2.6C46 23 18 23 6.7 19.9c-1.8-.4-3.2 1-2.2 2.6z" fill="#8A6A4A" />
-          <path d="M16 21.5c0-11 5-15 10-15 2.6 0 4 1.6 6 1.6s3.4-1.6 6-1.6c5 0 10 4 10 15-10 2.2-22 2.2-32 0z" fill="#9C7A55" />
+          <path d="M4.5 22.5C14 28 50 28 59.5 22.5c1-1.6-.4-3-2.2-2.6C46 23 18 23 6.7 19.9c-1.8-.4-3.2 1-2.2 2.6z" fill={dark} />
+          <path d="M16 21.5c0-11 5-15 10-15 2.6 0 4 1.6 6 1.6s3.4-1.6 6-1.6c5 0 10 4 10 15-10 2.2-22 2.2-32 0z" fill={main} />
           <path d="M16.3 17.5c10 2.2 21.4 2.2 31.4 0l.3 4c-10 2.2-22 2.2-32 0z" fill="#2A190E" />
         </g>
       );
     case 'beanie':
       return (
         <g {...stroke}>
-          <path d="M12 23C12 10 21 4.5 32 4.5S52 10 52 23z" fill="#B8322B" />
+          <path d="M12 23C12 10 21 4.5 32 4.5S52 10 52 23z" fill={main} />
           <path d="M22 7.5c-1.5 4-2 9.5-2 15.5M32 4.5V23M42 7.5c1.5 4 2 9.5 2 15.5" fill="none" opacity="0.45" />
-          <rect x="9.5" y="20" width="45" height="8" rx="3" fill="#8E241F" />
+          <rect x="9.5" y="20" width="45" height="8" rx="3" fill={dark} />
           <circle cx="32" cy="4" r="4" fill="#F3EEE2" />
         </g>
       );
@@ -120,8 +124,8 @@ export function HatGlyph({ hat }: { hat: Hat }) {
     case 'cowboy':
       return (
         <g {...stroke}>
-          <path d="M2 14.5c3 9 14 13 30 13s27-4 30-13c-6 5-13 6.5-17 6.5H19C15 21 8 19.5 2 14.5z" fill="#A8713F" />
-          <path d="M17.5 22c0-10 2-18.5 7-18.5 3 0 5 2.5 7.5 2.5s4.5-2.5 7.5-2.5c5 0 7 8.5 7 18.5-9 2.5-20 2.5-29 0z" fill="#B98350" />
+          <path d="M2 14.5c3 9 14 13 30 13s27-4 30-13c-6 5-13 6.5-17 6.5H19C15 21 8 19.5 2 14.5z" fill={dark} />
+          <path d="M17.5 22c0-10 2-18.5 7-18.5 3 0 5 2.5 7.5 2.5s4.5-2.5 7.5-2.5c5 0 7 8.5 7 18.5-9 2.5-20 2.5-29 0z" fill={main} />
           <path d="M17.6 18c9 2.5 20 2.5 28.8 0l.1 4c-9 2.5-20 2.5-29 0z" fill="#4A2E1C" />
           <circle cx="32" cy="21.7" r="1.5" fill="#E2B33C" strokeWidth="1" />
         </g>
@@ -140,9 +144,9 @@ export function HatGlyph({ hat }: { hat: Hat }) {
     case 'tophat':
       return (
         <g {...stroke}>
-          <path d="M18 23L15.5-1c10-2.4 23-2.4 33 0L46 23z" fill="#2B2F3A" />
+          <path d="M18 23L15.5-1c10-2.4 23-2.4 33 0L46 23z" fill={main} />
           <path d="M17.4 15.5c9 2 20 2 29.2 0L46 23H18z" fill="#B8322B" />
-          <path d="M6.5 22.5c0-2 2-2.5 4.5-2.2 13 2.5 29 2.5 42 0 2.5-.3 4.5.2 4.5 2.2 0 3-12 5.5-25.5 5.5S6.5 25.5 6.5 22.5z" fill="#3A3F4D" />
+          <path d="M6.5 22.5c0-2 2-2.5 4.5-2.2 13 2.5 29 2.5 42 0 2.5-.3 4.5.2 4.5 2.2 0 3-12 5.5-25.5 5.5S6.5 25.5 6.5 22.5z" fill={dark} />
           <path d="M20.5 3.5l1 9" fill="none" stroke="#7C859A" strokeWidth="2" />
         </g>
       );

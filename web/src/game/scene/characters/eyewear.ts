@@ -3,14 +3,15 @@
 
 import * as THREE from "three";
 import { Kit } from "../room/kit";
+import type { HeadFit } from "./headFit";
 
 type Role = "frame" | "lens" | "clear" | "gold" | "amber" | "pink" | "strap" | "glow" | "shell";
 type Parts = { key: Role; geometry: THREE.BufferGeometry }[];
 
 const PI = Math.PI;
 const EYE = { x: 0.041, y: -0.048, z: 0.126 };
-/** The glasses reach back to the ears here. */
-const EAR = { x: 0.107, z: 0.012 };
+/** The glasses reach back to the ears here, `out` from the side of the head. */
+const EAR = { out: 0.003, z: 0.012 };
 
 const cache = new Map<string, Parts>();
 let materials: Record<Role, THREE.Material> | null = null;
@@ -56,15 +57,16 @@ function rim(points: THREE.Vector2[], tube: number): THREE.BufferGeometry {
   return new THREE.TubeGeometry(path, points.length * 2, tube, 6, true);
 }
 
-function arms(k: Kit<Role>, key: Role, from: number, thick: number): void {
+function arms(k: Kit<Role>, key: Role, from: number, thick: number, fit: HeadFit): void {
+  const ear = fit.a + EAR.out;
   for (const s of [-1, 1]) {
-    const dx = EAR.x - from;
+    const dx = ear - from;
     const dz = EAR.z - (EYE.z - 0.014);
-    k.box(key, [thick, thick * 1.8, Math.hypot(dx, dz)], [(s * (from + EAR.x)) / 2, EYE.y + 0.006, (EYE.z - 0.014 + EAR.z) / 2], [0, Math.atan2(s * dx, dz), 0]);
+    k.box(key, [thick, thick * 1.8, Math.hypot(dx, dz)], [(s * (from + ear)) / 2, EYE.y + 0.006, (EYE.z - 0.014 + EAR.z) / 2], [0, Math.atan2(s * dx, dz), 0]);
   }
 }
 
-function pair(k: Kit<Role>, shape: (side: number) => THREE.Vector2[], frame: Role, lens: Role, tube: number): void {
+function pair(k: Kit<Role>, shape: (side: number) => THREE.Vector2[], frame: Role, lens: Role, tube: number, fit: HeadFit): void {
   for (const s of [-1, 1]) {
     k.at([s * EYE.x, EYE.y, EYE.z], [0, s * 0.2, 0], () => {
       k.add(lens, plate(shape(s), 0.003));
@@ -72,23 +74,23 @@ function pair(k: Kit<Role>, shape: (side: number) => THREE.Vector2[], frame: Rol
     });
   }
   k.cyl(frame, tube, tube, 0.022, [0, EYE.y + 0.007, EYE.z + 0.006], [0, 0, PI / 2], 8);
-  arms(k, frame, 0.074, tube * 1.5);
+  arms(k, frame, 0.074, tube * 1.5, fit);
 }
 
-function build(id: string): Parts {
+function build(id: string, fit: HeadFit): Parts {
   const k = new Kit<Role>();
   switch (id) {
     case "round":
-      pair(k, () => circle(0.03), "frame", "clear", 0.0026);
+      pair(k, () => circle(0.03), "frame", "clear", 0.0026, fit);
       break;
     case "shades":
-      pair(k, () => boxy(0.033), "frame", "lens", 0.004);
+      pair(k, () => boxy(0.033), "frame", "lens", 0.004, fit);
       break;
     case "hearts":
-      pair(k, () => heart(0.035), "pink", "lens", 0.0042);
+      pair(k, () => heart(0.035), "pink", "lens", 0.0042, fit);
       break;
     case "aviators":
-      pair(k, (s) => teardrop(0.034, s), "gold", "amber", 0.0022);
+      pair(k, (s) => teardrop(0.034, s), "gold", "amber", 0.0022, fit);
       k.cyl("gold", 0.0018, 0.0018, 0.05, [0, EYE.y + 0.02, EYE.z + 0.004], [0, 0, PI / 2], 8);
       break;
     case "monocle":
@@ -105,7 +107,7 @@ function build(id: string): Parts {
     case "eyepatch":
       k.at([EYE.x, EYE.y, EYE.z], [0, 0.25, 0], () => k.add("strap", plate(circle(0.031, 1, 1.05), 0.006)));
       // Around the head, over the patched eye and under the other ear.
-      k.add("strap", new THREE.TorusGeometry(0.1215, 0.0028, 6, 48).scale(0.91, 1.03, 1), [0, -0.026, 0], [PI / 2, -0.17, 0]);
+      k.add("strap", new THREE.TorusGeometry(0.1, 0.0026, 6, 48).scale((fit.a + 0.003) / 0.1, (fit.b + 0.006) / 0.1, 1), [0, -0.026, fit.z], [PI / 2, -0.17, 0]);
       break;
     case "visor":
       k.add("shell", new THREE.CylinderGeometry(0.129, 0.127, 0.052, 40, 1, true, -1.45, 2.9), [0, EYE.y, 0.002]);
@@ -116,9 +118,10 @@ function build(id: string): Parts {
   return k.build();
 }
 
-/** "none" and unknown ids give no parts. Shared by everyone who wears them. */
-export function eyewear(id: string): Parts {
-  let p = cache.get(id);
-  if (!p) cache.set(id, (p = build(id)));
+/** "none" and unknown ids give no parts. Shared by everyone with the same head who wears them. */
+export function eyewear(id: string, fit: HeadFit): Parts {
+  const key = `${id},${fit.a},${fit.b},${fit.z}`;
+  let p = cache.get(key);
+  if (!p) cache.set(key, (p = build(id, fit)));
   return p;
 }

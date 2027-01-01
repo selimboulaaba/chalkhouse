@@ -6,7 +6,9 @@ import { randomStarter, resolveCharacter, resolveClothes } from '@/lib/character
 import { CLOTHES, CLOTHES_LABEL, cosmeticById, isGarment } from '@/lib/economy';
 import { useSession } from '@/lib/session';
 import type { Avatar as AvatarData, Cloth, Cue } from '@/lib/types';
+import { isDyeable, putOn } from '@/lib/dyes';
 import { CosmeticPicker } from './CosmeticPicker';
+import { DyePicker } from './DyePicker';
 import { LookPreview } from './LookPreview';
 import styles from './auth.module.css';
 
@@ -36,10 +38,12 @@ interface AvatarFieldsProps {
   onChange: (a: AvatarData) => void;
   /** First sign-in: only what everyone has, and nothing about the shop yet. */
   freeOnly?: boolean;
+  /** One part at a time, in tabs, instead of everything below each other. */
+  tabbed?: boolean;
 }
 
 /** Character, color, clothes, cue and cloth pickers. */
-export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
+export function AvatarFields({ value, onChange, freeOnly, tabbed }: AvatarFieldsProps) {
   const colorLabel = useId();
   const username = useSession((s) => s.user?.username);
   // New players start with a character of their own, which they can change here.
@@ -50,19 +54,22 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
   }, [missing]);
   const character = resolveCharacter(value.character, username ?? 'You');
   const clothes = resolveClothes(value, character);
-  return (
+  const person = (
     <>
       <CosmeticPicker
         kind="character"
         label="Character"
+        hideLabel={tabbed}
+        compact={tabbed}
         value={missing ? '' : character.id}
-        onChange={(id) => onChange({ ...value, character: id })}
+        onChange={(id) => onChange({ ...value, ...putOn(value, 'character', id) })}
         freeOnly={freeOnly}
       />
       <div className={styles.group}>
         <span className={styles.groupLabel} id={colorLabel}>
-          Ball and outfit color
+          Your color
         </span>
+        <span className={styles.groupHint}>For your ball, and for clothes that come in your color. Dye each piece on its own under Clothes.</span>
         <ColorSwatchPicker
           aria-labelledby={colorLabel}
           swatches={AVATAR_COLORS}
@@ -70,29 +77,46 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
           onChange={(color) => onChange({ ...value, color })}
         />
       </div>
-      <div className={styles.group}>
-        <span className={styles.groupLabel}>Clothes</span>
-        <Tabs
-          size="sm"
-          aria-label="Clothes"
-          items={CLOTHES.map((kind) => ({
-            value: kind,
-            label: CLOTHES_LABEL[kind],
-            content: (
-              <CosmeticPicker
+    </>
+  );
+  const wardrobe = (
+    <Tabs
+      size="sm"
+      aria-label="Clothes"
+      items={CLOTHES.map((kind) => ({
+        value: kind,
+        label: CLOTHES_LABEL[kind],
+        content: (
+          <>
+            <CosmeticPicker
+              kind={kind}
+              label={CLOTHES_LABEL[kind]}
+              hideLabel
+              compact={tabbed}
+              value={isGarment(kind) ? clothes[kind] : (value[kind] ?? 'none')}
+              // Picking what you already wear keeps its color.
+              onChange={(id) => onChange({ ...value, ...(isGarment(kind) && clothes[kind] === id ? { [kind]: id } : putOn(value, kind, id)) })}
+              freeOnly={freeOnly}
+            />
+            {isDyeable(kind) ? (
+              <DyePicker
                 kind={kind}
-                label={CLOTHES_LABEL[kind]}
-                hideLabel
-                value={isGarment(kind) ? clothes[kind] : (value[kind] ?? 'none')}
-                onChange={(id) => onChange({ ...value, [kind]: id })}
-                freeOnly={freeOnly}
+                id={isGarment(kind) ? clothes[kind] : value.hat}
+                value={value[`${kind}_color`]}
+                playerColor={value.color}
+                onChange={(color) => onChange({ ...value, [`${kind}_color`]: color })}
               />
-            ),
-          }))}
-        />
-      </div>
+            ) : null}
+          </>
+        ),
+      }))}
+    />
+  );
+  const table = (
+    <>
       <CosmeticPicker
         kind="cue"
+        compact={tabbed}
         label="Cue"
         value={value.cue}
         onChange={(cue) => onChange({ ...value, cue: cue as Cue })}
@@ -102,11 +126,35 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
       {freeOnly ? null : (
         <CosmeticPicker
           kind="cloth"
+          compact={tabbed}
           label="Table cloth"
           value={value.cloth ?? 'blue'}
           onChange={(cloth) => onChange({ ...value, cloth: cloth as Cloth })}
         />
       )}
+    </>
+  );
+
+  if (tabbed) {
+    return (
+      <Tabs
+        aria-label="Your look"
+        items={[
+          { value: 'character', label: 'Character', content: <div className={styles.fields}>{person}</div> },
+          { value: 'clothes', label: 'Clothes', content: wardrobe },
+          { value: 'table', label: 'Table', content: <div className={styles.fields}>{table}</div> },
+        ]}
+      />
+    );
+  }
+  return (
+    <>
+      {person}
+      <div className={styles.group}>
+        <span className={styles.groupLabel}>Clothes</span>
+        {wardrobe}
+      </div>
+      {table}
     </>
   );
 }

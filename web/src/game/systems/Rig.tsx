@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useProfile } from "@/lib/profile";
 import { getSettings, isBound, ITEM_ACTIONS, type KeyAction } from "@/lib/settings";
-import { AIM, CAMERA, ITEM, ROOM, SHOT, WALK } from "../core/constants";
+import { AIM, CAMERA, ITEM, ROOM, SHOT, TOUCH, WALK } from "../core/constants";
 import { BALL_R, BALL_Y, HX, HZ, TABLE_H } from "../core/tables";
 import { director } from "../core/director";
 import { resolveBotCollision, walkBot } from "../core/botWalk";
@@ -20,6 +20,7 @@ import { isCursed } from "../core/pool";
 import { makeWay } from "../core/makeWay";
 import { rt } from "../core/runtime";
 import { isMyTurn, useGame } from "../core/store";
+import { byTouch, isTouch } from "../core/touch";
 import { mood, reducedMotion, STARTLE_TIME } from "../scene/items/mood";
 import { resolveRoomCollision } from "../scene/room/layout";
 import { unlockAudio } from "./audio";
@@ -194,8 +195,68 @@ export function Rig() {
     };
     const onKeyUp = (e: KeyboardEvent) => rt.keys.delete(e.code);
 
+    /** Turns your head by this many radians. */
+    const look = (right: number, down: number) => {
+      if (right || down) cam.looked = true;
+      rt.cam.yaw = wrapAngle(rt.cam.yaw - right);
+      rt.cam.pitch = THREE.MathUtils.clamp(rt.cam.pitch + down, CAMERA.minPitch, CAMERA.maxPitch);
+    };
+    /** Turns the cue, and stands taller (`down` > 0) or gets down on the shot. */
+    const aim = (right: number, down: number) => {
+      rt.cue.angle = wrapAngle(rt.cue.angle + right);
+      rt.cam.aimPitch = THREE.MathUtils.clamp(rt.cam.aimPitch + down, CAMERA.aimMinPitch, CAMERA.aimMaxPitch);
+    };
+
+    // One finger on the view: drag to look or aim, tap to place the cue ball or throw an item.
+    let finger: { id: number; x: number; y: number; time: number; far: number } | null = null;
+    const tapsCount = () => {
+      const s = useGame.getState();
+      return s.control === "placing" || !!s.selectedItem;
+    };
+    const onFingerDown = (e: PointerEvent) => {
+      // No made-up mouse events after this one.
+      e.preventDefault();
+      if (finger || useGame.getState().paused) return;
+      finger = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, far: 0 };
+    };
+    const onFingerMove = (e: PointerEvent) => {
+      if (finger?.id !== e.pointerId) return;
+      const dx = e.clientX - finger.x;
+      const dy = e.clientY - finger.y;
+      if (tapsCount() && finger.far < TOUCH.tapMove) {
+        // Could still be a tap: wait, without losing track of where it started.
+        finger.far = Math.hypot(dx, dy);
+        return;
+      }
+      const speed = Math.hypot(dx, dy) / Math.max(1, e.timeStamp - finger.time);
+      finger.far += Math.hypot(dx, dy);
+      Object.assign(finger, { x: e.clientX, y: e.clientY, time: e.timeStamp });
+      cam.mouse.set(0, 0);
+      const cfg = getSettings();
+      const down = dy * (cfg.invertY ? -1 : 1) * cfg.cameraSensitivity;
+      if (useGame.getState().control === "aim") {
+        const turn = THREE.MathUtils.lerp(TOUCH.aimSlow, TOUCH.aimFast, Math.min(1, speed / TOUCH.fast));
+        aim(dx * turn * cfg.aimSensitivity, down * TOUCH.aimPitch);
+      } else if (onFeet()) look(dx * TOUCH.look * cfg.cameraSensitivity, down * TOUCH.look);
+    };
+    const onFingerUp = (e: PointerEvent) => {
+      if (finger?.id !== e.pointerId) return;
+      const tap = e.type === "pointerup" && finger.far < TOUCH.tapMove;
+      finger = null;
+      if (!tap || !tapsCount() || useGame.getState().paused) return;
+      trackMouse(e);
+      if (useGame.getState().control === "placing") {
+        aimPlacing();
+        director.placeCue(rt.placing.x, rt.placing.z);
+      } else {
+        aimThrow();
+        director.throwSelected();
+      }
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       unlockAudio();
+      if (byTouch(e)) return onFingerDown(e);
       cam.fine = (e.buttons & 2) !== 0;
       const s = useGame.getState();
       if (s.paused) return;
@@ -220,6 +281,9 @@ export function Rig() {
       }
     };
     const onPointerUp = (e: PointerEvent) => {
+      // Phones only allow sound once a finger comes up again.
+      unlockAudio();
+      if (byTouch(e)) return onFingerUp(e);
       cam.fine = (e.buttons & 2) !== 0;
       if (e.button !== 0 || !rt.mouse.down) return;
       rt.mouse.down = false;
@@ -232,6 +296,7 @@ export function Rig() {
       }
     };
     const onMouseMove = (e: MouseEvent) => {
+      if (isTouch()) return;
       const s = useGame.getState();
       const locked = document.pointerLockElement === el;
       if (!locked) trackMouse(e);
@@ -253,15 +318,12 @@ export function Rig() {
           rt.cue.pull = Math.min(1, rt.mouse.pullPx / cfg.strokeLength);
         } else {
           const fine = (e.buttons & 2) !== 0;
-          rt.cue.angle = wrapAngle(rt.cue.angle + move.x * AIM.sensitivity * cfg.aimSensitivity * (fine ? cfg.fineAimFactor : 1));
-          rt.cam.aimPitch = THREE.MathUtils.clamp(rt.cam.aimPitch + dy * 0.002 * cfg.cameraSensitivity, CAMERA.aimMinPitch, CAMERA.aimMaxPitch);
+          aim(move.x * AIM.sensitivity * cfg.aimSensitivity * (fine ? cfg.fineAimFactor : 1), dy * 0.002 * cfg.cameraSensitivity);
         }
         return;
       }
       if (!onFeet()) return;
-      if (move.x || move.y) cam.looked = true;
-      rt.cam.yaw = wrapAngle(rt.cam.yaw - move.x * CAMERA.lookSensitivity * cfg.cameraSensitivity);
-      rt.cam.pitch = THREE.MathUtils.clamp(rt.cam.pitch + dy * CAMERA.lookSensitivity * cfg.cameraSensitivity, CAMERA.minPitch, CAMERA.maxPitch);
+      look(move.x * CAMERA.lookSensitivity * cfg.cameraSensitivity, dy * CAMERA.lookSensitivity * cfg.cameraSensitivity);
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -284,7 +346,9 @@ export function Rig() {
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointermove", onFingerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onFingerUp);
     window.addEventListener("mousemove", onMouseMove);
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("contextmenu", onContext);
@@ -294,7 +358,9 @@ export function Rig() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("pointermove", onFingerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onFingerUp);
       window.removeEventListener("mousemove", onMouseMove);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("contextmenu", onContext);
@@ -311,8 +377,10 @@ export function Rig() {
         const needCursor = cursor(s);
         const hadCursor = cursor(prev);
         if (needCursor && !hadCursor && document.pointerLockElement) document.exitPointerLock();
+        // Fingers: something new to place or throw starts in the middle of the view, not at the last tap.
+        if (isTouch() && (s.control !== prev.control || s.selectedItem !== prev.selectedItem)) cam.mouse.set(0, 0);
       }),
-    [],
+    [cam],
   );
 
   // Heavy things landing on the table shake the view.
@@ -372,10 +440,14 @@ export function Rig() {
         if (pressed("back")) fz -= 1;
         if (pressed("left")) fx -= 1;
         if (pressed("right")) fx += 1;
+        fx += rt.stick.x;
+        fz += rt.stick.y;
       }
       const len = Math.hypot(fx, fz);
       // Nobody jogs backwards.
-      const top = len > 0 ? (pressed("jog") && fz >= 0 ? WALK.jogSpeed : fz < 0 ? WALK.speed * 0.8 : WALK.speed) : 0;
+      const jog = pressed("jog") || Math.hypot(rt.stick.x, rt.stick.y) > 0.95;
+      // The stick can be pushed a little way, for a slow step.
+      const top = Math.min(1, len) * (jog && fz >= 0 ? WALK.jogSpeed : fz < 0 ? WALK.speed * 0.8 : WALK.speed);
       const sin = Math.sin(rt.cam.yaw);
       const cos = Math.cos(rt.cam.yaw);
       const vx = len > 0 ? ((-sin * fz + cos * fx) / len) * top : 0;
@@ -527,7 +599,8 @@ export function Rig() {
     const fovTarget = calm ? 0 : striking ? 3 : s.control === "aim" ? -rt.cue.pull * 4 : 0;
     cam.fovOffset = smoothDamp(cam.fovOffset, fovTarget, cam.fovVel, striking ? 0.04 : 0.22, delta);
     if (camera instanceof THREE.PerspectiveCamera) {
-      const fov = getSettings().fov + cam.fovOffset;
+      const narrow = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(CAMERA.minWidthFov / 2)) / camera.aspect));
+      const fov = Math.max(getSettings().fov, narrow) + cam.fovOffset;
       if (Math.abs(camera.fov - fov) > 0.01) {
         camera.fov = fov;
         camera.updateProjectionMatrix();

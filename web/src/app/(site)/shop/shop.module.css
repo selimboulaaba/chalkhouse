@@ -4,6 +4,7 @@
 }
 
 .purse {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -224,6 +225,7 @@
 }
 
 .info {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -233,7 +235,8 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
 }
 
 .name {
