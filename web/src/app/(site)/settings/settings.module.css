@@ -3,67 +3,46 @@
   gap: 16px;
 }
 
-.profile {
-  display: grid;
-  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
-  gap: clamp(28px, 5vw, 72px);
-  align-items: start;
-}
-
-.fields {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  min-width: 0;
-}
-
-/* With unsaved changes, saving stays in reach while you scroll through the looks. */
-.actions[data-dirty] {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 16px 0;
-  margin-bottom: -16px;
-  background: var(--bg);
-}
-
-.accountPanel {
-  background: var(--t-strip);
+/* Sections differ a lot in length; the card keeps its size between the short ones. */
+.game {
+  min-height: 420px;
 }
 
 .account {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  gap: 14px 16px;
 }
 
-.accountLabel {
-  font-size: var(--fs-00);
-  color: var(--text-2);
+.accountText {
+  flex: 1;
+  min-width: 0;
+}
+
+.accountName {
+  font-weight: 700;
 }
 
 .accountEmail {
-  font-weight: 700;
-  word-break: break-all;
+  font-size: var(--fs-0);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 860px) {
-  .actions[data-dirty] {
-    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom));
+.accountActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .game {
+    min-height: 0;
   }
-}
 
-@media (max-width: 760px) {
-  .profile {
-    grid-template-columns: minmax(0, 1fr);
+  .accountText {
+    /* Leaves the buttons a row of their own. */
+    flex-basis: calc(100% - 72px);
   }
 }

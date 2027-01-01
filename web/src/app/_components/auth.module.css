@@ -233,3 +233,31 @@
     justify-content: center;
   }
 }
+
+@media (max-width: 760px) {
+  .compact {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    flex-direction: row;
+    align-items: center;
+    /* Wide enough to cover the tabs that pass under it, focus rings included. */
+    padding: 12px 8px;
+    margin: -12px -8px 0;
+    background: var(--bg);
+  }
+
+  .compact .stage {
+    flex: none;
+    width: 132px;
+    margin: 0;
+  }
+
+  .compact .previewId {
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}

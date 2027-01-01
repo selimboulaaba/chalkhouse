@@ -50,6 +50,13 @@ export const IconSearch = (p: IconProps) => (
   </Icon>
 );
 
+export const IconUser = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="8.5" r="3.5" />
+    <path d="M5.5 19.5c1.1-3.2 3.6-4.8 6.5-4.8s5.4 1.6 6.5 4.8" />
+  </Icon>
+);
+
 export const IconUsers = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="9" cy="9" r="3.25" />

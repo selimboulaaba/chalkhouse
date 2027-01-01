@@ -1,0 +1,53 @@
+.profile {
+  display: grid;
+  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  gap: clamp(28px, 5vw, 72px);
+  align-items: start;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+
+.name {
+  max-width: 420px;
+}
+
+/* Saving stays in reach while you scroll through the looks. */
+.actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 0;
+  margin-bottom: -16px;
+  background: var(--bg);
+  border-top: 2px solid var(--line);
+}
+
+.unsaved {
+  margin-right: auto;
+  font-size: var(--fs-0);
+  color: var(--text-2);
+}
+
+@media (max-width: 860px) {
+  .actions {
+    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom));
+  }
+}
+
+/* Not a grid: the player has to stay in view past its own row. */
+@media (max-width: 760px) {
+  .profile {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+  }
+}

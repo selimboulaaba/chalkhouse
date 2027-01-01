@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
-import { Avatar, IconButton, IconHome, IconLogOut, IconMoon, IconSettings, IconShop, IconSun, IconUsers, LinkButton, Logo, Menu, cx } from '@/ui';
+import { Avatar, IconButton, IconHome, IconLogOut, IconMoon, IconSettings, IconShop, IconSun, IconUser, IconUsers, LinkButton, Logo, Menu, cx } from '@/ui';
 import { displayName, useSession } from '@/lib/session';
 import { useProfile } from '@/lib/profile';
 import { useSettings } from '@/lib/settings';
@@ -95,6 +95,7 @@ function HeaderNav() {
             aria-label="Account"
             items={[
               { type: 'label', label: level ? `${user.email}, level ${level}` : user.email },
+              { label: 'Profile', icon: <IconUser size={18} />, href: '/profile' },
               { label: 'Settings', icon: <IconSettings size={18} />, href: '/settings' },
               { type: 'separator' },
               {
@@ -108,7 +109,7 @@ function HeaderNav() {
               },
             ]}
             trigger={(p) => (
-              <button type="button" className={styles.account} {...p} aria-label={`Account: ${displayName(user)}`}>
+              <button type="button" className={cx(styles.account, pathname === '/profile' && styles.accountActive)} {...p} aria-label={`Account: ${displayName(user)}`}>
                 <Avatar avatar={user.avatar} name={user.username} size={48} decorative />
               </button>
             )}

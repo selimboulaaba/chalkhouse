@@ -149,6 +149,7 @@
 }
 
 .content > .tab {
+  max-width: 640px;
   padding-top: 0;
 }
 

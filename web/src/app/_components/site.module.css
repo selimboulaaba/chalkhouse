@@ -48,6 +48,12 @@
   background: var(--hover);
 }
 
+/* On the profile page. */
+.accountActive,
+.accountActive:hover {
+  background: var(--solid);
+}
+
 /* Shows where the button takes you: a sun in the dark, a moon in the light. */
 .moon,
 :global([data-theme="light"]) .sun {
