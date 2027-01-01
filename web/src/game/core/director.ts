@@ -11,6 +11,7 @@ import { handModel } from "../scene/items/ItemModel";
 import { roomProps, roomToast, useRoom } from "../scene/room/store";
 import { BALL_COUNT, BOT_REWARD, FRAME_STRIDE, ITEM, KNOCK, SHOT } from "./constants";
 import { HEAD_SPOT_X, setTable, TABLE_H } from "./tables";
+import { botArrived } from "./botWalk";
 import { bus } from "./events";
 import { advanceGesture, ITEM_GESTURE, startGesture } from "./gestures";
 import { updateHands } from "./hands";
@@ -940,6 +941,7 @@ class Director {
     rt.other.target = rt.other.pos.clone().set(stand.x, 0, stand.z);
     rt.other.targetYaw = stand.yaw;
     if (!(await this.botWait(pace.walkTime, token, plan))) return false;
+    while (!botArrived()) if (!(await this.botWait(0.05, token, plan))) return false;
 
     // Line up: sweep the cue toward the chosen angle, then pull back.
     rt.cue.owner = "other";

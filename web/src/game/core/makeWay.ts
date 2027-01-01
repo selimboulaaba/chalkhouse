@@ -1,12 +1,10 @@
 // The bot gets out of the way when it stands where you want to shoot from.
 
-import { PLAYER_BOUNDS, resolveRoomCollision } from "../scene/room/layout";
-import { WALK } from "./constants";
-import { resolveTableCollision, wrapAngle, yawFacing } from "./geometry";
+import { PLAYER_BOUNDS } from "../scene/room/layout";
+import { isFree, type Spot } from "./botWalk";
+import { wrapAngle, yawFacing } from "./geometry";
 import { rt } from "./runtime";
 import { isMyTurn, useGame } from "./store";
-
-type Spot = { x: number; z: number };
 
 /** Closer to you than this (m) is in the way. */
 const TOO_CLOSE = 1.05;
@@ -15,15 +13,6 @@ const RINGS = [1.45, 1.9, 2.4];
 const DIRECTIONS = 24;
 /** Never in front of you: smallest angle from where you look (radians). */
 const VIEW = 0.95;
-/** Brushing past furniture by this much is fine: shooting spots touch the table's edge. */
-const SLACK = 0.06;
-
-function isFree(x: number, z: number): boolean {
-  const p = { x, z };
-  resolveTableCollision(p);
-  resolveRoomCollision(p, WALK.bodyRadius);
-  return Math.hypot(p.x - x, p.z - z) < SLACK;
-}
 
 /** Length of the straight walk, plus a detour's worth if it goes through you. Infinity if something is in between. */
 function walkCost(from: Spot, to: Spot, me: Spot): number {

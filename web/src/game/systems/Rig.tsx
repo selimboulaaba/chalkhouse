@@ -9,6 +9,7 @@ import { getSettings, isBound, ITEM_ACTIONS, type KeyAction } from "@/lib/settin
 import { AIM, CAMERA, ITEM, ROOM, SHOT, WALK } from "../core/constants";
 import { BALL_R, BALL_Y, HX, HZ, TABLE_H } from "../core/tables";
 import { director } from "../core/director";
+import { resolveBotCollision, walkBot } from "../core/botWalk";
 import { bus } from "../core/events";
 import { bodyMotion } from "../core/gestures";
 import { distanceToTable, resolveTableCollision, wrapAngle } from "../core/geometry";
@@ -326,6 +327,7 @@ export function Rig() {
     const me = rt.me;
     director.update(delta);
     makeWay();
+    walkBot(delta);
 
     // Air horn: the hands shake, and the shot goes where the cue really points.
     if (s.control === "aim" && isCursed(s.game, s.mySeat, "airhorn")) {
@@ -362,6 +364,7 @@ export function Rig() {
       resolveRoomCollision(p, WALK.bodyRadius);
       p.x = THREE.MathUtils.clamp(p.x, -ROOM.halfX + 0.45, ROOM.halfX - 1.0);
       p.z = THREE.MathUtils.clamp(p.z, -ROOM.halfZ + 0.4, ROOM.halfZ - 0.4);
+      resolveBotCollision(p, me.pos, delta);
       // Walking into a wall is standing still.
       if (delta > 0) cam.vel.set((p.x - me.pos.x) / delta, (p.z - me.pos.z) / delta).clampLength(0, WALK.jogSpeed);
       me.pos.x = p.x;

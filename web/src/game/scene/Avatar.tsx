@@ -9,7 +9,7 @@ import { animationsUrl, characterUrl, resolveCharacter, resolveClothes, type Cha
 import { GESTURES } from "../core/gestures";
 import type { AvatarRuntime } from "../core/runtime";
 import { rt } from "../core/runtime";
-import type { AvatarLook } from "../core/store";
+import { useGame, type AvatarLook } from "../core/store";
 import { buildModel, paintModel, SCALE } from "./characters/model";
 import { applyPose, eyeHeight, handOnCue, findBones, type PoseWeights } from "./characters/pose";
 import { Glasses } from "./Glasses";
@@ -36,7 +36,7 @@ export function Avatar({ body, look, name, showTag = true }: Props) {
     if (!r) return;
     r.visible = body.visible && !body.blocking;
     if (!body.visible) return;
-    follow(body, delta);
+    if (useGame.getState().mode !== "bot") follow(body, delta); // the bot walks by itself: botWalk.ts
     r.position.copy(body.pos);
     r.rotation.y = body.yaw;
   }, ORDER.body);
@@ -68,7 +68,7 @@ class ModelBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
-/** Scripted moves (bot walking, remote smoothing). */
+/** Online: smooths the moves the other player sends. */
 function follow(body: AvatarRuntime, delta: number): void {
   if (!body.target) {
     if (body.targetYaw !== null) body.yaw = lerpAngle(body.yaw, body.targetYaw, 1 - Math.exp(-8 * delta));

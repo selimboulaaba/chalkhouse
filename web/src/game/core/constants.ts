@@ -46,6 +46,7 @@ export const SHOT = {
   strikeTime: 0.11,
   /** Staying down on the shot after contact, before standing up (seconds). */
   followThrough: 0.55,
+  /** `walkTime` is the least it takes to get in place: a longer way takes longer. */
   bot: { walkTime: 1.4, aimTime: 1.1, thinkMin: 0.6 },
   /** Slower with sabotage on (about 5 s in all), so there is time to pull something. */
   botSabotage: { walkTime: 1.6, aimTime: 1.5, thinkMin: 1.9 },

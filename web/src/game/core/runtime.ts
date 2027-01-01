@@ -24,7 +24,7 @@ export type AvatarRuntime = {
   yaw: number;
   speed: number;
   anim: AvatarAnim;
-  /** Target for scripted moves (bot walking to its shot, remote player smoothing). */
+  /** Where the bot walks to (botWalk.ts), or where the remote player was last seen. */
   target: THREE.Vector3 | null;
   targetYaw: number | null;
   visible: boolean;
