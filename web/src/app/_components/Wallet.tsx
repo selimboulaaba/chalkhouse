@@ -11,10 +11,24 @@ const full = new Intl.NumberFormat('en');
 
 export const formatChips = (n: number) => full.format(n);
 
-/** Chips and level in the header. Opens the shop. */
-export function Wallet({ active }: { active?: boolean }) {
+/** Chips and level in the header. `link`: opens the shop, for guests, who have no Shop button next to it. */
+export function Wallet({ link, active }: { link?: boolean; active?: boolean }) {
   const profile = useProfile((s) => s.profile);
   const error = useProfile((s) => s.error);
+  const content = (
+    <>
+      <ChipIcon size={24} />
+      <span className={styles.chips}>{profile ? (profile.chips < 10000 ? full.format(profile.chips) : compact.format(profile.chips)) : error && link ? 'Shop' : ''}</span>
+      {profile ? <LevelBadge level={profile.level} /> : null}
+    </>
+  );
+  if (!link) {
+    return (
+      <div className={styles.wallet} role="img" aria-label={profile ? `${full.format(profile.chips)} chips, level ${profile.level}` : 'Chips'}>
+        {content}
+      </div>
+    );
+  }
   return (
     <Link
       href="/shop"
@@ -22,9 +36,7 @@ export function Wallet({ active }: { active?: boolean }) {
       aria-current={active ? 'page' : undefined}
       aria-label={profile ? `Shop. ${full.format(profile.chips)} chips, level ${profile.level}` : 'Shop'}
     >
-      <ChipIcon size={24} />
-      <span className={styles.chips}>{profile ? (profile.chips < 10000 ? full.format(profile.chips) : compact.format(profile.chips)) : error ? 'Shop' : ''}</span>
-      {profile ? <LevelBadge level={profile.level} /> : null}
+      {content}
     </Link>
   );
 }

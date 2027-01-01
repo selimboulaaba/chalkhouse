@@ -30,30 +30,6 @@
   gap: 10px;
 }
 
-.account {
-  display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out);
-}
-
-.account:hover,
-.account[aria-expanded="true"] {
-  background: var(--hover);
-}
-
-/* On the profile page. */
-.accountActive,
-.accountActive:hover {
-  background: var(--solid);
-}
-
 /* Shows where the button takes you: a sun in the dark, a moon in the light. */
 .moon,
 :global([data-theme="light"]) .sun {
@@ -126,6 +102,11 @@
   background: var(--hover);
 }
 
+/* The player's ball fills the button; on the tab bar it has to fit a lower one. */
+.navAvatar {
+  --avatar-ring: transparent;
+}
+
 .navActive {
   color: var(--text);
 }
@@ -139,6 +120,12 @@
 .rail .headerEnd {
   flex-direction: column;
   margin-top: auto;
+}
+
+/* The ball can be as red as the button: keep the two apart. */
+.navActive .navAvatar {
+  border-radius: 50%;
+  background: var(--bg);
 }
 
 @media (max-width: 860px) {
@@ -174,12 +161,6 @@
     gap: 4px;
   }
 
-  .rail .account {
-    width: 52px;
-    height: 52px;
-    margin-right: -6px;
-  }
-
   .nav {
     position: fixed;
     z-index: 50;
@@ -188,13 +169,16 @@
     justify-content: space-around;
     gap: 0;
     height: calc(var(--tabbar) + env(safe-area-inset-bottom));
-    padding: 0 8px env(safe-area-inset-bottom);
+    padding: 0 4px env(safe-area-inset-bottom);
     background: var(--t-rail);
   }
 
   .navLink {
     gap: 2px;
-    width: 72px;
+    /* Five across, down to the narrowest phones. */
+    flex: 1;
+    width: auto;
+    max-width: 84px;
     padding: 0;
   }
 
@@ -202,6 +186,31 @@
     width: 52px;
     height: 34px;
     border-radius: 17px;
+  }
+
+  .navAvatar {
+    scale: 0.75;
+  }
+}
+
+/* A short window: smaller buttons instead of ones that fall off the rail. */
+@media (min-width: 861px) and (max-height: 760px) {
+  .rail {
+    gap: 10px;
+    padding: 14px 0 8px;
+  }
+
+  .nav {
+    gap: 2px;
+  }
+
+  .navBall {
+    width: 44px;
+    height: 44px;
+  }
+
+  .navLink {
+    gap: 2px;
   }
 }
 

@@ -15,8 +15,9 @@
   gap: 14px 16px;
 }
 
+/* The button goes below when the email needs the room. */
 .accountText {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
 }
 
@@ -30,19 +31,8 @@
   overflow-wrap: anywhere;
 }
 
-.accountActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 @media (max-width: 700px) {
   .game {
     min-height: 0;
-  }
-
-  .accountText {
-    /* Leaves the buttons a row of their own. */
-    flex-basis: calc(100% - 72px);
   }
 }

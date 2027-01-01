@@ -13,7 +13,7 @@
   transition: background-color var(--dur-1) var(--ease-out);
 }
 
-.wallet:hover,
+a.wallet:hover,
 .active {
   background: var(--hover);
 }
@@ -71,6 +71,11 @@
 
   .wallet {
     padding-right: 12px;
+  }
+
+  /* Only shows the count there, so it needs no room around it. */
+  :global([data-rail]) .wallet {
+    padding: 0 4px;
   }
 }
 

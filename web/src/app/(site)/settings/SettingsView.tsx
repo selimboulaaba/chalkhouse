@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Avatar, Button, IconLogOut, LinkButton, Panel } from '@/ui';
+import { Avatar, Button, IconLogOut, Panel } from '@/ui';
 import { displayName, useSession } from '@/lib/session';
 import type { User } from '@/lib/types';
 import { RequireAuth } from '../../_components/RequireAuth';
@@ -48,23 +48,18 @@ function AccountSection({ user }: { user: User }) {
           <p className={styles.accountName}>{displayName(user)}</p>
           <p className={styles.accountEmail}>{user.email}</p>
         </div>
-        <div className={styles.accountActions}>
-          <LinkButton href="/profile" variant="secondary">
-            Edit profile
-          </LinkButton>
-          <Button
-            variant="ghost"
-            icon={<IconLogOut size={18} />}
-            loading={busy}
-            onClick={async () => {
-              setBusy(true);
-              await logout();
-              router.replace('/');
-            }}
-          >
-            Sign out
-          </Button>
-        </div>
+        <Button
+          variant="secondary"
+          icon={<IconLogOut size={18} />}
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            await logout();
+            router.replace('/');
+          }}
+        >
+          Sign out
+        </Button>
       </div>
     </Panel>
   );
