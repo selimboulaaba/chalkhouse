@@ -34,6 +34,7 @@ const SURFACES = {
 } satisfies Record<string, Surface>;
 
 export type SurfaceName = keyof typeof SURFACES;
+export const isSurface = (name: string): name is SurfaceName => Object.hasOwn(SURFACES, name);
 
 type Thing = {
   layers: Layer[];

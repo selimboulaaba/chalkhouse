@@ -16,6 +16,10 @@ type RoomStore = {
   target: InteractTarget | null;
   /** Id of the held prop, or null (mirrors rt.held for React). */
   heldId: string | null;
+  /** Id of the prop the other player holds (online), or null. */
+  otherHeldId: string | null;
+  /** Props somebody has touched online: shown even when room detail is off. */
+  touched: Record<string, true>;
   /** Label of the held prop, or null. */
   holding: string | null;
   /** Your cue is being chalked. */
@@ -29,7 +33,7 @@ type RoomStore = {
 };
 
 export const useRoom = keep("room-store", () =>
-  create<RoomStore>(() => ({ target: null, heldId: null, holding: null, chalking: false, charge: 0, binShots: 0, toast: null, song: null })),
+  create<RoomStore>(() => ({ target: null, heldId: null, otherHeldId: null, touched: {}, holding: null, chalking: false, charge: 0, binShots: 0, toast: null, song: null })),
 );
 
 let toastId = 0;
@@ -44,6 +48,7 @@ export type PropEntry = {
   body: RapierRigidBody;
   spawnPos: THREE.Vector3;
   spawnRot: THREE.Quaternion;
+  /** In somebody's hand. */
   held: boolean;
   /** Speed at the end of the previous step, for impact sounds. */
   lastSpeed: number;
@@ -79,6 +84,8 @@ export type PropEntry = {
   mounts: boolean;
   /** Its colliders are on. */
   solid: boolean;
+  /** Put somewhere asleep: the physics engine won't move the model there by itself. */
+  placed: boolean;
 };
 
 /** Live props by id. Filled by Props.tsx, read by Interact.tsx. */
@@ -133,6 +140,22 @@ export function respawnProp(p: PropEntry): void {
     b.setEnabled(true);
   }
   if (p.mounts) mountProp(p, p.spawnPos, p.spawnRot);
+}
+
+/** Lays a prop down somewhere, asleep until something touches it. */
+export function layProp(p: PropEntry, pos: THREE.Vector3, rot: THREE.Quaternion): void {
+  const b = p.body;
+  unmountProp(p);
+  b.setTranslation(pos, false);
+  b.setRotation(rot, false);
+  b.setLinvel({ x: 0, y: 0, z: 0 }, false);
+  b.setAngvel({ x: 0, y: 0, z: 0 }, false);
+  for (const v of p.recent) v.set(0, 0, 0);
+  p.spin.set(0, 0, 0);
+  p.on = null;
+  p.flying = false;
+  p.placed = true;
+  b.sleep();
 }
 
 /** Takes a prop out of the room for `seconds`, then puts it back where it started. */

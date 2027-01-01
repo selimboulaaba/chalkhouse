@@ -67,6 +67,7 @@ impl Bucket {
 struct Limits {
     avatar: Bucket,
     aim: Bucket,
+    props: Bucket,
     other: Bucket,
 }
 
@@ -116,6 +117,8 @@ pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
         limits: Limits {
             avatar: Bucket::new(20.0, 5.0, now),
             aim: Bucket::new(20.0, 5.0, now),
+            // A lost one leaves a thing in the wrong place, so a bad connection may catch up.
+            props: Bucket::new(20.0, 60.0, now),
             other: Bucket::new(10.0, 20.0, now),
         },
     };
@@ -201,6 +204,7 @@ impl Session {
         let allowed = match msg {
             ClientMsg::Avatar { .. } => self.limits.avatar.allow(now),
             ClientMsg::Aim { .. } => self.limits.aim.allow(now),
+            ClientMsg::Props { .. } => self.limits.props.allow(now),
             _ => self.limits.other.allow(now),
         };
         if !allowed {
@@ -256,6 +260,16 @@ impl Session {
                 }
                 self.knock(seq, knock, prop).await
             }
+            ClientMsg::Props { ev } => {
+                let handle = self.current_room()?;
+                let mut room = handle.lock().await;
+                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                let ev = room.props.accept(seat, ev);
+                if !ev.is_empty() {
+                    room.send_others(seat, &ServerMsg::Props { seat, sync: false, ev });
+                }
+                Ok(())
+            }
             ClientMsg::Jukebox { on } => {
                 let handle = self.current_room()?;
                 let mut room = handle.lock().await;
@@ -277,8 +291,13 @@ impl Session {
         }
     }
 
-    fn send_music(&self, room: &Room) {
+    /// The music, and where the things in the room are. Sent even when nothing was touched: it tells the
+    /// browser that this server relays them.
+    fn send_props(&self, room: &Room) {
         self.send(&room.music_state(Instant::now()));
+        for seat in 0..2 {
+            self.send(&ServerMsg::Props { seat, sync: true, ev: room.props.by_seat(seat) });
+        }
     }
 
     fn current_room(&self) -> Result<RoomHandle, WsError> {
@@ -321,7 +340,7 @@ impl Session {
             let room = h.lock().await;
             if room.match_id == match_id {
                 self.send(&room.state_for(room.seat_of(self.user.id)));
-                self.send_music(&room);
+                self.send_props(&room);
                 return Ok(());
             }
         }
@@ -360,7 +379,7 @@ impl Session {
                 self.persist_state(&room, Some(MatchStatus::Playing)).await;
             }
             room.broadcast_state();
-            self.send_music(&room);
+            self.send_props(&room);
             watch_absence(&self.state, &handle, &mut room);
             drop(room);
             self.room = Some(handle);

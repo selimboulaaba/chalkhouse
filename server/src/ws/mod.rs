@@ -2,6 +2,7 @@
 
 pub mod hub;
 pub mod protocol;
+pub mod props;
 pub mod room;
 mod session;
 pub mod ticket;

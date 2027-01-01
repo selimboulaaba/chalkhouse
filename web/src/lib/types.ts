@@ -118,12 +118,29 @@ export type ShotOutcomeJson = Record<string, unknown>;
 export interface RoomPlayer {
   user: PublicUser;
   seat: 0 | 1;
-  online?: boolean;
+  connected?: boolean;
 }
 
 export type AvatarAnim = 'idle' | 'walk' | 'jog' | 'aim' | 'shoot' | (string & {});
 
 // ---------- WebSocket messages ----------
+
+/** Something happened to a thing in the room. Mirrors server/src/ws/props.rs. */
+export type PropEvent = {
+  /** The sender's clock (seconds). */
+  t: number;
+  id: string;
+  /** Counts how often it changed hands. */
+  rev: number;
+  /** The first four are arm moves of whoever touches it; the rest say where it is. */
+  st: 'grab' | 'wind' | 'slack' | 'throw' | 'held' | 'move' | 'rest' | 'mount' | 'home' | 'gone';
+  p?: [number, number, number];
+  q?: [number, number, number, number];
+  /** What it just hit. */
+  on?: string;
+  /** How fast it hit (m/s), how far the arm already is, or how long it's gone (seconds). */
+  v?: number;
+};
 
 export type ClientMessage =
   | { t: 'join_room'; match_id: string }
@@ -134,6 +151,7 @@ export type ClientMessage =
   | { t: 'place_cue'; x: number; z: number }
   | { t: 'use_item'; item: SabotageId; x: number; z: number }
   | { t: 'knock'; seq: number; knock: Knock; prop: string }
+  | { t: 'props'; ev: PropEvent[] }
   | { t: 'jukebox'; on: boolean }
   | { t: 'chalk' }
   | { t: 'chat'; text: string }
@@ -163,6 +181,7 @@ export type ServerMessage =
   | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
   | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }
   | { t: 'knocked'; seq: number; seat: number; prop: string; knocks: Knock[]; state: GameStateJson; outcome: ShotOutcomeJson }
+  | { t: 'props'; seat: number; sync: boolean; ev: PropEvent[] }
   | { t: 'jukebox'; on: boolean; seed: number; at: number }
   | {
       t: 'item_used';

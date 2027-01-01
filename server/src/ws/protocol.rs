@@ -5,6 +5,7 @@ use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Shot, ShotOutcome};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::props::PropEvent;
 use crate::db::User;
 use crate::economy::{Profile, RewardGrant};
 
@@ -38,6 +39,8 @@ pub enum ClientMsg {
     },
     /// Something thrown hit a ball of shot `seq` while it was rolling. `prop` is what it was.
     Knock { seq: u64, knock: Knock, prop: String },
+    /// What this player did with the things in the room, oldest first.
+    Props { ev: Vec<PropEvent> },
     /// Switches the music on or off for everyone.
     Jukebox { on: bool },
     Rematch,
@@ -97,6 +100,9 @@ pub enum ServerMsg {
     /// Shot `seq` goes differently from here on: replay it with all of `knocks`. Replaces its
     /// `shot_result`. `seat` threw the last one.
     Knocked { seq: u64, seat: u8, prop: String, knocks: Vec<Knock>, state: Box<Game>, outcome: ShotOutcome },
+    /// Things in the room that `seat` moved. `sync`: everything there is to know about them, sent
+    /// once per seat to a player who joins.
+    Props { seat: u8, sync: bool, ev: Vec<PropEvent> },
     /// What the jukebox plays. `seed` decides the notes and `at` is how far in it is (seconds),
     /// so everyone hears the same thing.
     Jukebox { on: bool, seed: u32, at: f64 },

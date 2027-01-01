@@ -5,6 +5,7 @@ import * as THREE from "three";
 import type { Knock } from "@/lib/types";
 import { itemById, type RewardGrant, type SabotageId } from "@/lib/economy";
 import { useProfile } from "@/lib/profile";
+import { propSync } from "../scene/room/propSync";
 import { handModel } from "../scene/items/ItemModel";
 import { roomProps, roomToast, useRoom } from "../scene/room/store";
 import { BOT_REWARD, HEAD_SPOT_X, FRAME_STRIDE, ITEM, KNOCK, SHOT, TABLE_H } from "./constants";
@@ -125,6 +126,7 @@ class Director {
     rt.engine = engine;
     this.net = net;
     this.matchId = matchId;
+    propSync.start(net);
     void useProfile.getState().refresh().catch(() => {});
     this.unsubs.push(
       net.on("room_state", (m) => this.onRoomState(m)),
@@ -158,6 +160,7 @@ class Director {
         // Its shot already played (or was never seen): only the state is news.
         else this.enqueue(() => this.settle(m.state));
       }),
+      net.on("props", (m) => propSync.receive(m)),
       net.on("jukebox", (m: { on: boolean; seed: number; at: number }) =>
         useRoom.setState({ song: m.on ? { seed: m.seed, began: performance.now() / 1000 - m.at } : null }),
       ),
@@ -188,6 +191,7 @@ class Director {
     this.unsubs = [];
     if (this.net && this.matchId) this.net.send({ t: "leave_room" });
     this.net = null;
+    propSync.stop();
     useRoom.setState({ song: null });
     this.matchId = null;
     this.sabotage = false;
@@ -273,9 +277,9 @@ class Director {
     // Sent, but the server hasn't answered yet: it stays in your hand until you throw it.
     const item = selectedItem ?? (this.itemSent && !this.itemSent.landed && itemById(this.itemSent.item).use === "throw" ? this.itemSent.item : null);
     rt.me.wants = item && item !== "spit" ? item : null;
-    const { heldId } = useRoom.getState();
+    const { heldId, otherHeldId } = useRoom.getState();
     updateHands(rt.me, kindOf(heldId));
-    updateHands(rt.other, null);
+    updateHands(rt.other, kindOf(otherHeldId));
     if (this.flights.length === 0) return;
     for (const f of this.flights) f.p.t = Math.min(1, f.p.t + delta / ITEM.flightTime);
     const landed = this.flights.filter((f) => f.p.t >= 1);
@@ -589,9 +593,16 @@ class Director {
     const sent = this.itemSent;
     const mine = m.use.seat === useGame.getState().mySeat;
     if (mine) this.itemSent = null;
-    this.enqueue(() => {
+    this.enqueue(async () => {
+      // You see the TV from the room fly: wait for it to come down instead of showing a second one.
+      const token = this.alive;
+      const seen = !mine && m.use.item === "tv" && propSync.tvThrown();
+      if (seen) {
+        useGame.setState({ itemPhase: "flight" });
+        await propSync.tvDown();
+      }
       const engine = this.engine;
-      if (!engine) return;
+      if (!engine || token !== this.alive) return;
       let sim: Sim = { frames: new Float32Array(0), events: [], duration: 0 };
       try {
         engine.loadState(m.state_before);
@@ -601,7 +612,7 @@ class Director {
       }
       engine.loadState(m.state_before);
       useGame.setState({ game: engine.state() });
-      return this.playItem(m.use, m.outcome, sim, m.state, mine && sent?.item === m.use.item && sent.landed);
+      return this.playItem(m.use, m.outcome, sim, m.state, seen || (mine && sent?.item === m.use.item && sent.landed));
     });
   }
 
@@ -981,6 +992,7 @@ class Director {
     const mySeat = m.your_seat;
     const other = seats[1 - mySeat];
     rt.other.visible = !!other?.connected;
+    if (!rt.other.visible) propSync.adopt();
     const before = useGame.getState().seats[1 - mySeat];
     if (before?.connected && other && !other.connected && m.game?.phase === "play") {
       roomToast(`${other.name} left. You win the rack if they're not back in 2 minutes.`);

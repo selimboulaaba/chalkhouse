@@ -213,8 +213,13 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
 - Client: `knock{seq, knock:{step,ball,dv:{x,z}}, prop}`: something thrown hit a ball of shot `seq`, `step`/1200 s after
   the strike. Server to the room: `knocked{seq, seat, prop, knocks, state, outcome}`. Everyone runs the shot again from
   its `state_before` with all `knocks`; the frames before the new one are identical, so playback carries on from where it
-  is. Props are simulated only by the player who throws them, so the server can't check the hit itself. It checks who and
+  is. Props are simulated only by the player who touched them last, so the server can't check the hit itself. It checks who and
   when, caps each push at 3 m/s and allows 8 per shot. A rack is closed and paid once its last shot stops rolling.
+- Client: `props{ev:[{t,id,rev,st,p?,q?,on?,v?}]}`, up to 12 times a second: what this player did with the things in the
+  room. Whoever touched a thing last simulates it and streams where it is (`held`, `move`, `rest`, `mount`, `home`,
+  `gone`) and their own arm moves (`grab`, `wind`, `slack`, `throw`). `rev` goes up each time it changes hands; on a tie
+  the lower seat keeps it. Server to the other seat: `props{seat, sync:false, ev}`, played back 0.16 s late so it moves
+  smoothly. On joining you get one `props{sync:true}` per seat with the last known place of everything touched.
 - Client: `jukebox{on}`. Server to the room, and to whoever joins: `jukebox{on, seed, at}`. Every note follows from `seed`
   and the beat, and `at` is how many seconds in the song is, so everyone hears the same music at the same point.
 - Client: `chalk`, sent on to the other player as `chalk{user_id}`: they are chalking their cue. Only for looks.

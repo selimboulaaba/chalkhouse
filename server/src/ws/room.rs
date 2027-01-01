@@ -8,6 +8,7 @@ use pool_core::{Game, Item, Knock, Phase, RuleError, Shot};
 use uuid::Uuid;
 
 use super::hub::{encode, push, Tx};
+use super::props::PropLog;
 use super::protocol::{PlayerView, ServerMsg};
 use crate::db::User;
 
@@ -115,6 +116,7 @@ pub struct Room {
     /// Shot number `seq`, unless something else has happened since.
     pub rolling: Option<Rolling>,
     pub rematch: [bool; 2],
+    pub props: PropLog,
     /// The song the jukebox is playing: what its notes are made from, and when it began.
     pub music: Option<(u32, Instant)>,
     /// The seat whose player is missing from a running rack, and since when.
@@ -180,7 +182,7 @@ impl Room {
         game: Option<Game>,
         sabotage: bool,
     ) -> Self {
-        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], music: None, absent: None, empty_since: None, closed: false }
+        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], props: PropLog::default(), music: None, absent: None, empty_since: None, closed: false }
     }
 
     pub fn seat_of(&self, user_id: Uuid) -> Option<u8> {

@@ -15,6 +15,7 @@ import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import { heldPose } from "../scene/items/HandItems";
 import { JUKEBOX_FRONT, PROP_LABELS } from "../scene/room/layout";
+import { propSync } from "../scene/room/propSync";
 import { roomMaterials } from "../scene/room/materials";
 import { roomProps, unmountProp, useRoom, type InteractTarget, type PropEntry } from "../scene/room/store";
 import { unlockAudio } from "./audio";
@@ -57,11 +58,13 @@ const heldProp = (): PropEntry | null => (rt.held ? (roomProps.get(rt.held) ?? n
 
 function pickUp(id: string): void {
   const p = roomProps.get(id);
-  if (!p || p.respawnIn >= 0) return;
+  if (!p || p.respawnIn >= 0 || p.held || propSync.inOtherHand(id)) return;
+  propSync.claim(p);
   unmountProp(p);
   p.held = true;
   p.body.setEnabled(false);
   rt.held = id;
+  propSync.note(p, "held");
   useRoom.setState({ heldId: id, holding: p.label, target: null, charge: 0 });
   useGame.setState({ selectedItem: null });
 }
@@ -98,16 +101,19 @@ function release(camera: THREE.Camera, speed: number): void {
     // Point first, no tumbling.
     p.body.setRotation(turned.setFromUnitVectors(FORWARD, dir), true);
     p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    propSync.note(p, "move");
     return;
   }
   const spin = speed * (p.kind === "cue" ? 0.15 : 1.2);
   p.body.setAngvel({ x: -dir.z * spin, y: (Math.random() - 0.5) * spin, z: dir.x * spin }, true);
+  propSync.note(p, "move");
 }
 
 export function Interact() {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const press = useRef<{ at: number; locked: boolean; key: string | null }>({ at: -1, locked: false, key: null });
+  const winding = useRef(false);
 
   useEffect(() => {
     const el = gl.domElement;
@@ -131,9 +137,12 @@ export function Interact() {
         const { id } = target;
         if (target.kind === "prop") {
           const p = roomProps.get(id);
-          if (p) startGesture(rt.me, twoHanded(p.kind) ? "lift" : "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
+          if (!p) return;
+          propSync.arm("grab", id, { at: p.body.translation() });
+          startGesture(rt.me, twoHanded(p.kind) ? "lift" : "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
         } else {
           unlockAudio();
+          propSync.arm("grab", "jukebox", { at: JUKEBOX_FRONT });
           startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => director.toggleJukebox() });
         }
       } else if (isBound(keys, "chalk", e.code) && holdsChalk()) {
@@ -169,6 +178,7 @@ export function Interact() {
       const speed = throwSpeed(charge);
       useRoom.setState({ charge: 0 });
       const t = Math.max(charge, QUICK) * GESTURES[kind].cocked;
+      propSync.arm("throw", rt.held, { v: t });
       startGesture(rt.me, kind, { t, onRelease: () => rt.held && release(camera, speed) });
     };
     const cancel = () => {
@@ -227,6 +237,11 @@ export function Interact() {
       }
     }
     const wind = press.current.at >= 0 ? Math.min(1, (performance.now() / 1000 - press.current.at) / CHARGE_TIME) : 0;
+    if (wind > 0 !== winding.current) {
+      winding.current = wind > 0;
+      // A throw says so itself.
+      if (rt.held && !rt.me.gesture) propSync.arm(wind > 0 ? "wind" : "slack", rt.held);
+    }
     // Eased, so letting a charge go slack brings the arm back down.
     rt.me.charge = rt.me.gesture ? 0 : wind > 0 ? wind : Math.max(0, rt.me.charge - 0.08);
 
@@ -248,7 +263,7 @@ export function Interact() {
       if (consider(JUKEBOX_FRONT.x, JUKEBOX_FRONT.y, JUKEBOX_FRONT.z, JUKEBOX_REACH))
         best = { id: "jukebox", kind: "jukebox", label: room.song ? "Stop the music" : "Play music" };
       for (const p of roomProps.values()) {
-        if (p.respawnIn >= 0) continue;
+        if (p.respawnIn >= 0 || p.held || propSync.inOtherHand(p.id)) continue;
         const t = p.body.translation();
         if (consider(t.x, t.y, t.z, REACH)) best = { id: p.id, kind: "prop", label: `Pick up ${PROP_LABELS[p.kind]}` };
       }

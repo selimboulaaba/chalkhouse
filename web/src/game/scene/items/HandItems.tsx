@@ -128,9 +128,9 @@ const onTip = new THREE.Vector3();
 const turn = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** Moves `obj` to where the prop you hold is drawn. Used for letting go of it, too. */
-export function heldPose(kind: string, pos: THREE.Vector3, quat: THREE.Quaternion): void {
-  const { hand, cue } = rt.me;
+/** Where the prop someone holds is drawn. Used for letting go of yours, too. */
+export function heldPose(kind: string, pos: THREE.Vector3, quat: THREE.Quaternion, body: AvatarRuntime = rt.me): void {
+  const { hand, cue } = body;
   quat.copy(hand.quat);
   pos.copy(hand.pos).add(offset.set(...(PROP_SEAT[kind] ?? [0, 0, 0])).applyQuaternion(turned.copy(hand.quat)));
   if (kind === "dart") quat.multiply(DART_TURN);
@@ -141,21 +141,35 @@ export function heldPose(kind: string, pos: THREE.Vector3, quat: THREE.Quaternio
   quat.slerp(turn, cue.reach);
 }
 
+/** The thing from the room someone holds. */
+function HeldProp({ id, body, shadows }: { id: string | null; body: AvatarRuntime; shadows: boolean }) {
+  const prop = useRef<THREE.Group>(null);
+  const spawn = id ? PROP_SPAWNS.find((p) => p.id === id) : undefined;
+  // After the characters (Avatar.tsx) have moved their hands.
+  useFrame(() => {
+    if (!prop.current || !spawn) return;
+    prop.current.visible = body.rigged && (body === rt.me ? rt.held !== null : body.visible && !body.blocking);
+    heldPose(spawn.kind, prop.current.position, prop.current.quaternion, body);
+  }, -5);
+  return (
+    spawn && (
+      <group ref={prop} visible={false}>
+        <PropModel kind={spawn.kind} skin={spawn.skin} shadows={shadows} />
+      </group>
+    )
+  );
+}
+
 export function HandItems() {
   const shadows = useSettings((s) => s.shadows !== "off");
   const heldId = useRoom((s) => s.heldId);
-  const prop = useRef<THREE.Group>(null);
+  const otherHeldId = useRoom((s) => s.otherHeldId);
   const slots = useMemo(() => [new HandSlot(rt.me, shadows), new HandSlot(rt.other, shadows)], [shadows]);
   useEffect(() => () => slots.forEach((s) => s.clear()), [slots]);
-  const spawn = heldId ? PROP_SPAWNS.find((p) => p.id === heldId) : undefined;
 
   // After the characters (Avatar.tsx) have moved their hands.
   useFrame((_, delta) => {
     for (const s of slots) s.update(Math.min(delta, 0.05));
-    if (prop.current && spawn) {
-      prop.current.visible = rt.held !== null && rt.me.rigged;
-      heldPose(spawn.kind, prop.current.position, prop.current.quaternion);
-    }
   }, -5);
 
   return (
@@ -163,11 +177,8 @@ export function HandItems() {
       {slots.map((s, i) => (
         <primitive key={i} object={s.group} />
       ))}
-      {spawn && (
-        <group ref={prop} visible={false}>
-          <PropModel kind={spawn.kind} skin={spawn.skin} shadows={shadows} />
-        </group>
-      )}
+      <HeldProp id={heldId} body={rt.me} shadows={shadows} />
+      <HeldProp id={otherHeldId} body={rt.other} shadows={shadows} />
     </>
   );
 }
