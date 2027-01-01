@@ -61,6 +61,12 @@ export type AvatarRuntime = {
     grip: number;
     /** 0..1: in the left hand, or slung across the back because both hands are needed. */
     sling: number;
+    /** 0..1: the tip and the chalk are brought together. */
+    reach: number;
+    /** How far the chalk is turned on the tip (radians). */
+    twist: number;
+    /** 0..1 chalk on the tip. Only for looks. */
+    chalk: number;
   };
 };
 
@@ -130,7 +136,7 @@ function avatar(x: number, z: number, yaw: number): AvatarRuntime {
     hand: { pos: new THREE.Vector3(), quat: new THREE.Quaternion() },
     mouth: new THREE.Vector3(),
     joints: { at: Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<Joint, THREE.Vector3>, fresh: false },
-    cue: { tip: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), aim: 0, shown: false, grip: CARRY_GRIP, sling: 0 },
+    cue: { tip: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), aim: 0, shown: false, grip: CARRY_GRIP, sling: 0, reach: 0, twist: 0, chalk: 0 },
   };
 }
 
@@ -184,6 +190,8 @@ export function resetRuntime(): void {
     body.targetYaw = null;
     body.cue.aim = 0;
     body.cue.sling = 0;
+    body.cue.reach = 0;
+    body.cue.chalk = 0;
   }
   rt.me.pos.set(-2.3, 0, 0.9);
   rt.cam.yaw = -Math.PI * 0.55;

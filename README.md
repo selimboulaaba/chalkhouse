@@ -93,6 +93,7 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 | Mouse | Look around (click the game to capture the mouse) |
 | 1 to 5 | Take out a sabotage item on your opponent's turn. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
+| R | Chalk your cue, with a chalk in your hand (there's one on the drink rail and one at the cue rack) |
 | E | Step up to the shot when it's your turn and you're at the table |
 | Esc | Menu |
 
@@ -127,6 +128,9 @@ Things in the room can be picked up and thrown too: bottles, darts (from the boa
 cues, tapes, magazines, coasters and more. They bounce off the other player, and one that hits a **rolling** ball sends
 it another way. That works on your opponent's shot after the break, or any time in practice; in a clean game the balls
 stay on course. It costs nothing and earns nothing.
+
+Chalk is for your cue: pick one up and press R. The tip turns bright blue and wears off over a few shots. Your
+opponent sees it, and it doesn't change how the cue ball behaves.
 
 Finished racks pay chips and XP: more for a win, for potted balls and for sabotage that worked, less against an easier
 bot. Racks against the bot pay at most 10 times a day. Levels unlock more items, hats, cues and cloths. Cosmetics never

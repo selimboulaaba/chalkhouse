@@ -17,6 +17,8 @@ type RoomStore = {
   heldId: string | null;
   /** Label of the held prop, or null. */
   holding: string | null;
+  /** Your cue is being chalked. */
+  chalking: boolean;
   /** 0 when not charging a throw, else 0..1 of the full charge. */
   charge: number;
   binShots: number;
@@ -25,7 +27,7 @@ type RoomStore = {
 };
 
 export const useRoom = keep("room-store", () =>
-  create<RoomStore>(() => ({ target: null, heldId: null, holding: null, charge: 0, binShots: 0, toast: null, musicOn: false })),
+  create<RoomStore>(() => ({ target: null, heldId: null, holding: null, chalking: false, charge: 0, binShots: 0, toast: null, musicOn: false })),
 );
 
 let toastId = 0;

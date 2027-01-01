@@ -24,6 +24,7 @@ export type KeyAction =
   | 'spinReset'
   | 'interact'
   | 'drop'
+  | 'chalk'
   | 'item1'
   | 'item2'
   | 'item3'
@@ -48,6 +49,7 @@ export const DEFAULT_KEYS: KeyBindings = {
   spinReset: ['KeyC', null],
   interact: ['KeyF', null],
   drop: ['KeyG', null],
+  chalk: ['KeyR', null],
   item1: ['Digit1', null],
   item2: ['Digit2', null],
   item3: ['Digit3', null],
@@ -71,6 +73,7 @@ export const KEY_CONTEXT: Record<KeyAction, 'walk' | 'aim' | 'both'> = {
   spinReset: 'aim',
   interact: 'walk',
   drop: 'walk',
+  chalk: 'walk',
   item1: 'walk',
   item2: 'walk',
   item3: 'walk',
@@ -258,7 +261,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'ch-settings',
-      version: 7,
+      version: 8,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated on the client by <Providers> (avoids SSR/hydration mismatches).
       skipHydration: true,

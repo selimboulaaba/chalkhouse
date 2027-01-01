@@ -18,6 +18,7 @@ const GROUPS: { title: string; actions: [KeyAction, string][] }[] = [
       ['stepUp', 'Step up to the shot'],
       ['interact', 'Pick up, use, throw'],
       ['drop', 'Drop what you hold'],
+      ['chalk', 'Chalk your cue'],
     ],
   },
   {

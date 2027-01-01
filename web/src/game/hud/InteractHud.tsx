@@ -24,6 +24,8 @@ function Toast({ text }: { text: string }) {
 export function InteractHud() {
   const target = useRoom((s) => s.target);
   const holding = useRoom((s) => s.holding);
+  const chalk = useRoom((s) => s.heldId?.startsWith("chalk") ?? false);
+  const chalking = useRoom((s) => s.chalking);
   const charge = useRoom((s) => s.charge);
   const binShots = useRoom((s) => s.binShots);
   const toast = useRoom((s) => s.toast);
@@ -39,7 +41,7 @@ export function InteractHud() {
       <div role="status" aria-live="polite">
         {toast && <Toast key={toast.id} text={toast.text} />}
       </div>
-      {aiming ? null : holding ? (
+      {aiming || chalking ? null : holding ? (
         <div className={styles.prompt}>
           {charge > 0 ? (
             <>
@@ -50,6 +52,13 @@ export function InteractHud() {
             </>
           ) : (
             <>
+              {chalk && (
+                <>
+                  <Kbd>{k("chalk")}</Kbd>
+                  <span>Chalk your cue</span>
+                  <span className={styles.divider} />
+                </>
+              )}
               <Kbd>Click</Kbd>
               <span>or</span>
               <Kbd>{k("interact")}</Kbd>

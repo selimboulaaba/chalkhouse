@@ -46,6 +46,8 @@ type Step = () => void | Promise<void>;
 
 /** Seconds without an answer from the server before a shot or item counts as lost. */
 const REPLY_TIMEOUT = 5;
+/** Chalk a shot takes off the tip (0..1). */
+const CHALK_WEAR = 0.3;
 /** More steps than this waiting (tab was in the background): skip their animations. */
 const MAX_BACKLOG = 2;
 
@@ -140,6 +142,10 @@ class Director {
         rt.cue.visible = true;
         rt.cue.angle = m.angle;
         rt.cue.pull = m.power;
+      }),
+      net.on("chalk", () => {
+        // Picking the chalk up may still be playing here; an item being used goes first.
+        if (!rt.other.gesture?.item) startGesture(rt.other, "chalk");
       }),
       net.on("cue_placed", (m) => this.enqueue(() => this.onCuePlaced(m))),
       net.on("shot", (m: ShotMsg) => {
@@ -387,6 +393,12 @@ class Director {
     rt.cue.visible = false;
     rt.placing.active = false;
     useGame.setState({ control: "walk", power: 0 });
+  }
+
+  /** Chalks your cue, for the other player to see too. The chalk has to be in your hand. */
+  chalkCue(): void {
+    startGesture(rt.me, "chalk");
+    this.net?.send({ t: "chalk" });
   }
 
   placeCue(x: number, z: number): void {
@@ -781,6 +793,8 @@ class Director {
   /** Cue stroke, then the balls. False if the game was left in the meantime. */
   private async strike(shot: Shot, sim: Sim): Promise<boolean> {
     const token = this.alive;
+    const { cue } = rt.cue.owner === "me" ? rt.me : rt.other;
+    cue.chalk = Math.max(0, cue.chalk - CHALK_WEAR);
     if (!this.behind) {
       rt.cue.angle = shot.angle;
       rt.cue.visible = true;

@@ -10,7 +10,7 @@ import type { SabotageId } from "@/lib/economy";
 import type { PropKind } from "../scene/room/layout";
 import type { AvatarRuntime } from "./runtime";
 
-export type GestureKind = "throw" | "toss" | "sling" | "squeeze" | "spit" | "heave" | "raise" | "click" | "whistle" | "grab" | "lift" | "draw" | "stow" | "dart" | "spear" | "flick";
+export type GestureKind = "throw" | "toss" | "sling" | "squeeze" | "spit" | "heave" | "raise" | "click" | "whistle" | "grab" | "lift" | "draw" | "stow" | "dart" | "spear" | "flick" | "chalk";
 export type V3 = readonly [number, number, number];
 
 export type HandKey = { t: number; p: V3; along: V3; side: V3; /** 0 open hand, 1 fist */ curl: number };
@@ -234,6 +234,18 @@ export const GESTURES: Record<GestureKind, GestureDef> = {
     release: 0.26, end: 0.5, cocked: 0.26, from: 0, keeps: true,
     hand: [at(0, HOLD), key(0.13, [0.28, -0.5, 0.2], [-0.1, -0.1, 0.95], [0.1, 0.8, 0.4], 0.8), at(0.26, { ...POCKET, curl: 0.8 }), at(0.5, { ...POCKET, p: [0.28, -0.62, 0.05], curl: 0.3 })],
     body: [body(0, 0, 0, 0, 0), body(0.24, -0.12, 0, 0, 0), body(0.5, 0, 0, 0, 0)],
+  },
+  // Chalk on the cue tip, palm down, turning it back and forth. While `CueRuntime.reach` is up the
+  // hand goes where the tip is, so only the directions of the middle keys count.
+  chalk: {
+    release: 1.5, end: 1.9, cocked: 0.3, from: 0, keeps: true,
+    hand: [
+      at(0, HOLD),
+      key(0.3, [0.14, -0.06, 0.42], [-0.72, -0.2, 0.66], [-0.66, 0, -0.72], 0.6),
+      key(1.5, [0.14, -0.06, 0.42], [-0.72, -0.2, 0.66], [-0.66, 0, -0.72], 0.6),
+      at(1.9, HOLD),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.35, 0.05, 0.03, 0.12, 0), body(1.5, 0.05, 0.03, 0.12, 0), body(1.9, 0, 0, 0, 0)],
   },
 };
 

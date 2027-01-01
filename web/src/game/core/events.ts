@@ -17,6 +17,8 @@ export type GameEvents = {
   "game:over": { winnerSeat: number };
   /** Something thrown sent a rolling ball another way. `mine`: this player threw it. */
   "ball:knocked": { ball: number; prop: string; mine: boolean };
+  /** A turn of the chalk on a cue tip at this point of the room. */
+  "cue:chalk": { x: number; y: number; z: number };
   /** An item left someone's hand or mouth (or was triggered), after the wind-up. `mine`: this player did it. */
   "item:used": { use: ItemUse; outcome: ItemOutcome; mine: boolean };
   /** It landed or took effect, ITEM.flightTime after item:used for thrown ones. */

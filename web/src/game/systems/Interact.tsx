@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { getSettings, isBound } from "@/lib/settings";
 import { ROOM } from "../core/constants";
+import { director } from "../core/director";
 import { GESTURES, startGesture, throwOf } from "../core/gestures";
 import { twoHanded } from "../core/hands";
 import { rt } from "../core/runtime";
@@ -32,6 +33,7 @@ const THROW = { min: 5.5, max: 11, tvMin: 3, tvMax: 9, lift: 0.1 };
 /** A click that only grabs the mouse pointer is not a throw. */
 const LOCK_CLICK = 0.2;
 const holdsTv = () => rt.held?.startsWith("tv") ?? false;
+const holdsChalk = () => rt.held?.startsWith("chalk") ?? false;
 
 const fwd = new THREE.Vector3();
 const to = new THREE.Vector3();
@@ -134,6 +136,9 @@ export function Interact() {
           unlockAudio();
           startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => useRoom.setState({ musicOn: jukebox.toggle() }) });
         }
+      } else if (isBound(keys, "chalk", e.code) && holdsChalk()) {
+        e.preventDefault();
+        if (pressState.at < 0) director.chalkCue();
       } else if (isBound(keys, "drop", e.code) && rt.held) {
         e.preventDefault();
         pressState.at = -1;
@@ -203,7 +208,10 @@ export function Interact() {
     const foot = onFoot();
 
     // Both hands are needed at the table, and one to throw a hotbar item.
-    if (rt.held && !rt.me.gesture && (s.control === "aim" || s.control === "placing" || s.selectedItem)) {
+    const chalking = rt.me.gesture?.kind === "chalk";
+    if (chalking !== room.chalking) useRoom.setState({ chalking });
+    if (rt.held && (chalking || !rt.me.gesture) && (s.control === "aim" || s.control === "placing" || s.selectedItem)) {
+      if (chalking) rt.me.gesture = null;
       press.current.at = -1;
       release(camera, 0);
     }

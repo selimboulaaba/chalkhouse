@@ -26,6 +26,8 @@ pub enum ClientMsg {
     Aim { angle: f64, power: f64, spin_x: f64, spin_y: f64 },
     Shoot { shot: Shot },
     PlaceCue { x: f64, z: f64 },
+    /// Chalks their cue. Only for looks.
+    Chalk,
     /// `x`/`z` only matter for thrown items.
     UseItem {
         item: Item,
@@ -86,6 +88,7 @@ pub enum ServerMsg {
         item: Option<Item>,
     },
     Aim { user_id: Uuid, angle: f64, power: f64, spin_x: f64, spin_y: f64 },
+    Chalk { user_id: Uuid },
     CuePlaced { x: f64, z: f64 },
     Shot { shot: Shot, seq: u64, shooter: u8, state_before: Box<Game> },
     ShotResult { seq: u64, state: Box<Game>, outcome: ShotOutcome },
@@ -137,6 +140,7 @@ mod tests {
             ClientMsg::Aim { angle: 1.0, power: 0.5, spin_x: 0.1, spin_y: -0.2 },
             ClientMsg::Shoot { shot: Shot { angle: 0.0, power: 0.8, spin_x: 0.0, spin_y: 0.0 } },
             ClientMsg::PlaceCue { x: -0.6, z: 0.0 },
+            ClientMsg::Chalk,
             ClientMsg::UseItem { item: Item::Tv, x: 0.4, z: -0.1 },
             ClientMsg::Knock { seq: 3, knock: Knock { step: 700, ball: 4, dv: pool_core::V2::new(0.25, -0.5) }, prop: "bottle".into() },
             ClientMsg::Rematch,
@@ -232,6 +236,7 @@ mod tests {
         let msgs = [
             ServerMsg::Presence { user_id: Uuid::nil(), online: true },
             ServerMsg::FriendRequest { from: user() },
+            ServerMsg::Chalk { user_id: Uuid::nil() },
             ServerMsg::GameOver { winner_seat: 1, winner_user_id: Uuid::nil() },
             ServerMsg::error("not your turn"),
             ServerMsg::Pong,

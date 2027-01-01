@@ -151,6 +151,16 @@ function wipe(at: SoundSpot): void {
   for (let i = 0; i < 4; i++) hiss(o, 0.05 + i * 0.2, i % 2 ? 1100 : 1700, 0.2 * at.gain, 0.19, { q: 0.6, to: i % 2 ? 1700 : 1100, attack: 0.07, hold: 0.03 });
 }
 
+/** Chalk squeaking round on leather: dry and high, with a grain of grit. */
+function chalkRub({ x, y, z }: GameEvents["cue:chalk"]): void {
+  const o = open();
+  if (!o) return;
+  const at = heardAt(x, y, z);
+  const up = Math.random() < 0.5;
+  hiss(o, 0, up ? 2600 : 3400, 0.11 * at.gain, 0.2, { q: 1.4, to: up ? 3400 : 2600, attack: 0.05, hold: 0.06 });
+  sound("pebble", 0.07, at, { rate: 1.4 });
+}
+
 /** Two fingers in the mouth: up, and a long fall. */
 function whistle(gain: number): void {
   const o = open();
@@ -230,7 +240,7 @@ let wired = false;
 export function wireItemSfx(): () => void {
   if (wired) return () => {};
   wired = true;
-  const offs = [bus.on("item:used", used), bus.on("item:impact", impact)];
+  const offs = [bus.on("item:used", used), bus.on("item:impact", impact), bus.on("cue:chalk", chalkRub)];
   return () => {
     offs.forEach((f) => f());
     wired = false;

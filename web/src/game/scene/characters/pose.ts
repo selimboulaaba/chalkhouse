@@ -62,6 +62,12 @@ const EYES = { up: -0.085, forward: 0.075 };
 const MOUTH = { up: -0.17, forward: 0.1 };
 /** Bent over a shot your body sits this far ahead of the eyes, or these short arms would be out of view. */
 const LEAN_FORWARD = 0.13;
+/** Chalking: how far the palm sits above the tip, and behind it along the fingers. */
+const CHALK_HAND = { up: 0.08, back: 0.02 };
+
+/** Middle of the shoulders (right, up, forward of the eyes) in the pose the chalking was made for. */
+const SHOULDERS = [0, -0.21, -0.05] as const;
+
 /**
  * The cue on the back, like a sword: butt by the right hip, tip over the left shoulder. Offsets
  * from the shoulder line and the hips, in the torso's own axes (right, up, back).
@@ -254,6 +260,11 @@ function cueHands(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
   if (w.cue < 0.001) return;
   shot.copy(dir).negate();
   eyeFrame(body, frame, true);
+  if (body.cue.reach > 0) {
+    // Cue, chalk and both hands go with the shoulders as one: walking swings them further than the arms can make up for.
+    posOf(b.UpperArmL, n1).lerp(posOf(b.UpperArmR, n2), 0.5).sub(toPoint(frame, SHOULDERS, n2));
+    tip.addScaledVector(n1, THREE.MathUtils.smootherstep(body.cue.reach, 0, 1) * (1 - aim));
+  }
 
   // Bridge as close to the ball as the arm allows, on the cloth under the cue.
   const ball = useGame.getState().game?.balls[0];
@@ -323,6 +334,16 @@ function elbowR(mirror: boolean): THREE.Vector3 {
   return pole.copy(frame.r).multiplyScalar(mirror ? -0.8 : 0.8).addScaledVector(UP, -1).addScaledVector(frame.f, -0.35);
 }
 
+/** Brings the loaded pose over the cue tip, turning with the chalk. */
+function chalkHand(body: AvatarRuntime): void {
+  const { tip, dir, reach: k, twist } = body.cue;
+  q.setFromAxisAngle(dir, twist);
+  along.applyQuaternion(q);
+  side.applyQuaternion(q);
+  point.copy(tip).addScaledVector(dir, -CHALK_HAND.up).addScaledVector(along, -CHALK_HAND.back);
+  palm.lerp(point, k);
+}
+
 const needsBoth = (g: Gesture | null) => g?.kind === "heave" || g?.kind === "lift";
 /** Moves start from, and end in, the way this very thing is held. */
 const own = (k: HandKey, ready: HandKey): HandKey => (k.p === HOLD.p || k.p === HOLD_BOTH.p ? ready : k);
@@ -355,6 +376,8 @@ function freeHand(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
     if (g && w.move > 0.001) {
       const [a0, c0, k] = between(GESTURES[g.kind].hand, g.t);
       const [a, c] = [own(a0, ready), own(c0, ready)];
+      // The cue stays upright wherever you look, so the hand on it does too.
+      if (g.kind === "chalk") eyeFrame(body, frame, true);
       load(a, c, k, mirror);
       if (g.at) {
         // Reaching for something: blend towards it, as far as the arm goes.
@@ -364,6 +387,7 @@ function freeHand(b: Bones, body: AvatarRuntime, w: PoseWeights): void {
         if (two) point.addScaledVector(frame.r, mirror ? -ready.p[0] : ready.p[0]); // a hand on each side
         palm.lerp(point, pull * pull * (3 - 2 * pull));
       }
+      if (g.kind === "chalk") chalkHand(body);
       hand(b, s, elbowR(mirror), w.move * free, a.curl + (c.curl - a.curl) * k);
     }
   }

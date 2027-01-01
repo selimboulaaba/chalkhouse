@@ -11,7 +11,7 @@ import { useSettings } from "@/lib/settings";
 import { GESTURES, type GestureKind } from "../../core/gestures";
 import { rt, type AvatarRuntime } from "../../core/runtime";
 import { PROP_SPAWNS } from "../room/layout";
-import { PropModel } from "../room/PropModel";
+import { CHALK, PropModel } from "../room/PropModel";
 import { useRoom } from "../room/store";
 import { handModel, type ItemModelKind } from "./ItemModel";
 import { returnItem, takeItem } from "./itemPool";
@@ -124,12 +124,21 @@ const PROP_SEAT: Record<string, [number, number, number]> = {
 /** The dart points across the fingers, not along them. */
 const DART_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.1);
 
+const onTip = new THREE.Vector3();
+const turn = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
+
 /** Moves `obj` to where the prop you hold is drawn. Used for letting go of it, too. */
 export function heldPose(kind: string, pos: THREE.Vector3, quat: THREE.Quaternion): void {
-  const { hand } = rt.me;
+  const { hand, cue } = rt.me;
   quat.copy(hand.quat);
   pos.copy(hand.pos).add(offset.set(...(PROP_SEAT[kind] ?? [0, 0, 0])).applyQuaternion(turned.copy(hand.quat)));
   if (kind === "dart") quat.multiply(DART_TURN);
+  if (kind !== "chalk" || cue.reach === 0) return;
+  // On the cue tip, hollow side down.
+  turn.setFromAxisAngle(cue.dir, cue.twist).multiply(turned.setFromUnitVectors(UP, cue.dir));
+  pos.lerp(onTip.copy(cue.tip).addScaledVector(cue.dir, 0.003 - CHALK / 2), cue.reach);
+  quat.slerp(turn, cue.reach);
 }
 
 export function HandItems() {

@@ -12,9 +12,9 @@ export function ItemFx() {
   const fx = useMemo(() => new ItemEffects(fancy), [fancy]);
   useEffect(() => {
     setActiveEffects(fx);
-    const off = bus.on("item:impact", (e) => fx.impact(e));
+    const offs = [bus.on("item:impact", (e) => fx.impact(e)), bus.on("cue:chalk", ({ x, y, z }) => fx.chalkDust(x, y, z))];
     return () => {
-      off();
+      offs.forEach((off) => off());
       setActiveEffects(null);
       fx.dispose();
     };

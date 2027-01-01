@@ -246,6 +246,7 @@ impl Session {
                 };
                 self.relay(msg).await
             }
+            ClientMsg::Chalk => self.relay(ServerMsg::Chalk { user_id: self.user.id }).await,
             ClientMsg::PlaceCue { x, z } => self.place_cue(x, z).await,
             ClientMsg::Shoot { shot } => self.shoot(shot).await,
             ClientMsg::UseItem { item, x, z } => self.use_item(item, x, z).await,
@@ -271,7 +272,7 @@ impl Session {
         self.room.clone().ok_or(WsError::Msg("join a room first"))
     }
 
-    /// Avatar and aim go to the other seat only.
+    /// Avatar, aim and chalk go to the other seat only.
     async fn relay(&self, msg: ServerMsg) -> Result<(), WsError> {
         let handle = self.current_room()?;
         let room = handle.lock().await;
