@@ -5,9 +5,11 @@ import { getSettings, isBound } from "@/lib/settings";
 import { GESTURE_ICONS } from "@/ui/gestureIcons";
 import { director } from "../core/director";
 import { onFoot, WHEEL, type EmoteId } from "../core/emotes";
+import { bus } from "../core/events";
 import { closeWheel, openWheel, useWheel } from "../core/emoteWheel";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
+import { useTouch } from "../core/touch";
 import { useRoom } from "../scene/room/store";
 import styles from "./emote.module.css";
 
@@ -40,10 +42,11 @@ function slice(i: number): string {
 }
 const SLICES = WHEEL.map((_, i) => slice(i));
 
-/** Hold the key, move the mouse towards a gesture, let go. */
+/** Hold the key, move the mouse towards a gesture, let go. With a finger: tap the button, then a gesture. */
 export function EmoteWheel() {
   const open = useWheel((s) => s.open);
   const pick = useWheel((s) => s.pick);
+  const touch = useTouch((s) => s.on);
 
   useEffect(() => {
     let timer = 0;
@@ -73,10 +76,16 @@ export function EmoteWheel() {
       last = chosen;
       director.emote(chosen);
     };
+    const offPress = bus.on("press", (p) => {
+      if (p.action !== "emote" || !p.down) return;
+      if (useWheel.getState().open) stop();
+      else if (onFoot()) openWheel();
+    });
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", stop);
     return () => {
+      offPress();
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", stop);
@@ -88,15 +97,27 @@ export function EmoteWheel() {
   const putOut = (id: EmoteId) => id === "cigarette" && rt.me.cigarette !== null;
   const name = (id: EmoteId) => (putOut(id) ? "Put it out" : LABELS[id]);
   return (
-    <div className={styles.wheel} role="status" aria-label={pick >= 0 ? name(WHEEL[pick]) : "Pick a gesture"}>
-      <svg viewBox="-200 -200 400 400" aria-hidden>
+    <div
+      className={styles.wheel}
+      role={touch ? "group" : "status"}
+      aria-label={pick >= 0 ? name(WHEEL[pick]) : "Pick a gesture"}
+      data-touch={touch || undefined}
+      onClick={closeWheel}
+    >
+      <svg viewBox="-200 -200 400 400" aria-hidden={!touch}>
         {WHEEL.map((id, i) => {
           const [x, y] = at(i / WHEEL.length, R.text);
           const words = name(id).split(" ");
           const lines = words.length > 2 ? [words.slice(0, 2).join(" "), words.slice(2).join(" ")] : words;
           const top = y - (ICON + GAP + lines.length * LINE) / 2;
           return (
-            <g key={id} className={i === pick ? styles.on : undefined}>
+            <g
+              key={id}
+              className={i === pick ? styles.on : undefined}
+              role={touch ? "button" : undefined}
+              aria-label={touch ? name(id) : undefined}
+              onClick={() => onFoot() && director.emote(id)}
+            >
               <path d={SLICES[i]} />
               <svg x={x - ICON / 2} y={top} width={ICON} height={ICON} viewBox="0 0 24 24">
                 <path d={GESTURE_ICONS[putOut(id) ? "cigarette_out" : id]} />

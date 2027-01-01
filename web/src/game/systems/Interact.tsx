@@ -6,14 +6,16 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { getSettings, isBound } from "@/lib/settings";
+import { getSettings, isBound, type KeyAction } from "@/lib/settings";
 import { ROOM } from "../core/constants";
 import { director } from "../core/director";
 import { drinksLeft, onFoot } from "../core/emotes";
+import { bus } from "../core/events";
 import { GESTURES, startGesture, throwOf } from "../core/gestures";
 import { twoHanded } from "../core/hands";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
+import { byTouch } from "../core/touch";
 import { heldPose } from "../scene/items/HandItems";
 import { JUKEBOX_FRONT, PROP_LABELS } from "../scene/room/layout";
 import { propSync } from "../scene/room/propSync";
@@ -34,6 +36,9 @@ const QUICK = 0.55;
 const THROW = { min: 5.5, max: 11, tvMin: 3, tvMax: 9, lift: 0.1 };
 /** A click that only grabs the mouse pointer is not a throw. */
 const LOCK_CLICK = 0.2;
+/** Keys handled here, and the "key" of a finger on a touch button. */
+const ACTIONS = ["interact", "chalk", "smoke", "drop"] as const satisfies readonly KeyAction[];
+const FINGER = "touch";
 const holdsTv = () => rt.held?.startsWith("tv") ?? false;
 const holdsChalk = () => rt.held?.startsWith("chalk") ?? false;
 
@@ -114,24 +119,22 @@ export function Interact() {
     const now = () => performance.now() / 1000;
     const pressState = press.current;
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || !onFoot() || rt.me.gesture || (e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
-      const keys = getSettings().keys;
-      if (isBound(keys, "interact", e.code)) {
+    /** `key`: what has to come up again to let a throw go. Returns whether there was anything to do. */
+    const act = (action: KeyAction, key: string): boolean => {
+      if (!onFoot() || rt.me.gesture) return false;
+      if (action === "interact") {
         if (rt.held) {
           // Same key again: hold to wind up, let go to throw.
-          e.preventDefault();
-          if (pressState.at < 0) Object.assign(pressState, { at: now(), locked: true, key: e.code });
-          return;
+          if (pressState.at < 0) Object.assign(pressState, { at: now(), locked: true, key });
+          return true;
         }
         const { target } = useRoom.getState();
-        if (!target) return;
-        e.preventDefault();
+        if (!target) return false;
         // Reach out first: it happens when the hand gets there.
         const { id } = target;
         if (target.kind === "prop") {
           const p = roomProps.get(id);
-          if (!p) return;
+          if (!p) return true;
           propSync.arm("grab", id, { at: p.body.translation() });
           startGesture(rt.me, twoHanded(p.kind) ? "lift" : "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
         } else {
@@ -139,23 +142,31 @@ export function Interact() {
           propSync.arm("grab", "jukebox", { at: JUKEBOX_FRONT });
           startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => director.toggleJukebox() });
         }
-      } else if (isBound(keys, "chalk", e.code) && holdsChalk()) {
-        e.preventDefault();
+      } else if (action === "chalk" && holdsChalk()) {
         if (pressState.at < 0) director.chalkCue();
-      } else if (isBound(keys, "chalk", e.code) && drinksLeft(rt.held) > 0) {
-        e.preventDefault();
+      } else if (action === "chalk" && drinksLeft(rt.held) > 0) {
         if (pressState.at < 0) director.drink();
-      } else if (isBound(keys, "smoke", e.code) && rt.me.cigarette) {
-        e.preventDefault();
+      } else if (action === "smoke" && rt.me.cigarette) {
         if (pressState.at < 0) director.puff();
-      } else if (isBound(keys, "drop", e.code) && rt.held) {
-        e.preventDefault();
+      } else if (action === "drop" && rt.held) {
         pressState.at = -1;
         release(camera, 0);
-      }
+      } else return false;
+      return true;
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || (e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
+      const keys = getSettings().keys;
+      const action = ACTIONS.find((a) => isBound(keys, a, e.code));
+      if (action && act(action, e.code)) e.preventDefault();
+    };
+    const offPress = bus.on("press", ({ action, down }) => {
+      if (down) act(action, FINGER);
+      else if (action === "interact" && pressState.at >= 0 && pressState.key === FINGER) letFly();
+    });
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0 || e.target !== el || !rt.held || !onFoot() || rt.me.gesture || pressState.at >= 0) return;
+      // A finger on the view looks around; throwing has its own button.
+      if (byTouch(e) || e.button !== 0 || e.target !== el || !rt.held || !onFoot() || rt.me.gesture || pressState.at >= 0) return;
       Object.assign(pressState, { at: now(), locked: document.pointerLockElement === el, key: null });
     };
     const onUp = (e: PointerEvent) => {
@@ -192,6 +203,7 @@ export function Interact() {
     window.addEventListener("pointerup", onUp);
     window.addEventListener("blur", cancel);
     return () => {
+      offPress();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("pointerdown", onDown, true);

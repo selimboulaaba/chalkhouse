@@ -6,6 +6,7 @@ import { useSettings, type KeyAction } from "@/lib/settings";
 import { Kbd } from "@/ui";
 import { SIPS } from "../core/emotes";
 import { useGame } from "../core/store";
+import { useTouch } from "../core/touch";
 import { useRoom } from "../scene/room/store";
 import styles from "./interact.module.css";
 
@@ -36,6 +37,7 @@ export function InteractHud() {
   const aiming = useGame((s) => s.control === "aim" || s.control === "placing");
   const keys = useSettings((s) => s.keys);
   const label = useKeyLabel();
+  const touch = useTouch((s) => s.on);
   const k = (a: KeyAction) => label(keys[a][0] ?? keys[a][1]);
 
   if (paused) return null;
@@ -44,7 +46,8 @@ export function InteractHud() {
       <div role="status" aria-live="polite">
         {toast && <Toast key={toast.id} text={toast.text} />}
       </div>
-      {aiming || chalking ? null : holding ? (
+      {/* With touch controls the buttons say what they do. */}
+      {aiming || chalking || (touch && charge === 0) ? null : holding ? (
         <div className={styles.prompt}>
           {charge > 0 ? (
             <>

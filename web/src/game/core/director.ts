@@ -22,6 +22,7 @@ import { isCursed, PoolEngine, type BotLevel, type GameState, type ItemOutcome, 
 import { keep } from "./keep";
 import { resetRuntime, rt, type Projectile } from "./runtime";
 import { isMyTurn, resetGameStore, resetStats, showBanner, useGame, type AvatarLook, type Mode, type SeatInfo } from "./store";
+import { isTouch } from "./touch";
 
 /** Minimal realtime surface the director needs (lib/realtime.ts provides it). */
 export type Net = {
@@ -401,7 +402,10 @@ class Director {
     rt.placing.active = true;
     useGame.setState({ control: "placing", power: 0 });
     const limited = game.snooker ? "inside the D" : "behind the head string";
-    showBanner(game.kitchen_only ? `Look ${limited} and click to place the cue ball` : "Ball in hand: look at the cloth and click to place it", "info");
+    const how = isTouch()
+      ? { limited: `Tap ${limited} to place the cue ball`, anywhere: "Ball in hand: tap the cloth to place it" }
+      : { limited: `Look ${limited} and click to place the cue ball`, anywhere: "Ball in hand: look at the cloth and click to place it" };
+    showBanner(game.kitchen_only ? how.limited : how.anywhere, "info");
   }
 
   private enterAim(): void {

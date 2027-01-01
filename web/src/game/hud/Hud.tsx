@@ -31,6 +31,7 @@ import { AIM_VERB } from "../core/items";
 import { isCursed, type Group } from "../core/pool";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
+import { useTouch } from "../core/touch";
 import { useFps } from "../systems/fps";
 import styles from "./hud.module.css";
 import { RulesCard, ShotTip } from "./GameTips";
@@ -41,6 +42,7 @@ import { EmoteWheel, TipsyFx } from "./EmoteWheel";
 import { ItemBar } from "./ItemBar";
 import { RewardSummary } from "./RewardSummary";
 import { SpinPicker } from "./SpinPicker";
+import { TouchLeft, TouchMic, TouchRight } from "./TouchControls";
 import { MuteOpponent, VoiceHud } from "./VoiceHud";
 
 const BANNER_MS = 3600;
@@ -80,7 +82,22 @@ function Prompt() {
   const locked = useGame((s) => s.pointerLocked);
   const stepKey = useBoundKey("stepUp");
   const selected = useGame((s) => s.selectedItem);
+  const touch = useTouch((s) => s.on);
+  const hasShot = useTouch((s) => s.shot);
 
+  if (touch && (selected || control === "placing")) {
+    return (
+      <div className={`${styles.prompt} ${styles.interactive}`}>
+        <span>{selected ? `Tap the table to ${AIM_VERB[selected]}` : "Tap the cloth to place the cue ball"}</span>
+        <Button size="sm" variant="secondary" onClick={() => (selected ? useGame.setState({ selectedItem: null }) : director.standUp())}>
+          {selected ? "Put away" : "Cancel"}
+        </Button>
+      </div>
+    );
+  }
+  if (touch && control === "aim") {
+    return hasShot ? <span /> : <div className={`${styles.prompt} ${styles.promptMuted}`}>Drag to aim, slowly for fine aim. Pull the bar down and let go to shoot</div>;
+  }
   if (selected) {
     return (
       <div className={styles.prompt}>
@@ -409,31 +426,44 @@ function Lobby() {
 export function Hud() {
   const control = useGame((s) => s.control);
   const locked = useGame((s) => s.pointerLocked);
+  const touch = useTouch((s) => s.on);
+  const aiming = control === "aim";
   return (
     <>
       <TipsyFx />
-      <div className={styles.hud}>
+      <div className={styles.hud} data-touch={touch || undefined} data-aiming={aiming || undefined}>
         <PlayerPlates />
         <Banner />
         <div className={styles.bottom}>
-          <div className={styles.bottomLeft}>
-            <RulesCard />
-            <Hints />
-          </div>
+          {touch ? (
+            <TouchLeft />
+          ) : (
+            <div className={styles.bottomLeft}>
+              <RulesCard />
+              <Hints />
+            </div>
+          )}
           <div className={styles.bottomCenter}>
             <VoiceHud />
             <InteractHud />
             <CurseNotes />
-            <ItemBar />
+            {/* Items make you stand up, and a thumb needs the room. */}
+            {!(touch && (aiming || control === "placing")) && (
+              <div className={styles.items}>
+                <ItemBar />
+              </div>
+            )}
             <ShotTip />
             <Prompt />
           </div>
-          <ShotPanel />
+          {touch ? <TouchRight /> : <ShotPanel />}
         </div>
       </div>
-      {locked && control !== "aim" && control !== "loading" && <span className={styles.crosshair} aria-hidden />}
-      <div className={`${styles.menuButton} ${styles.interactive}`}>
+      {(locked || touch) && !aiming && control !== "loading" && <span className={styles.crosshair} aria-hidden />}
+      {touch && <RulesCard />}
+      <div className={`${styles.menuButton} ${styles.interactive}`} data-touch={touch || undefined}>
         <IconButton label="Menu" icon={<IconSettings />} variant="solid" onClick={() => useGame.setState({ paused: true })} />
+        {touch && <TouchMic />}
       </div>
       <FpsCounter />
       <EmoteWheel />

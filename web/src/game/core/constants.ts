@@ -22,6 +22,8 @@ export const CAMERA = {
   minPitch: -1.2,
   maxPitch: 1.25,
   lookSensitivity: 0.0026,
+  /** You always see at least this much from left to right (degrees): on an upright phone the view gets taller. */
+  minWidthFov: 46,
   /** Eyes behind the cue ball at the table, and how close or far the wheel can bring them. */
   aimDistance: 0.86,
   aimMinDistance: 0.6,
@@ -40,6 +42,18 @@ export const AIM = {
   spinStep: 0.12,
   /** Hit point travel per pixel with the move-tip key held (1 = center to the miscue limit). */
   tipSensitivity: 0.008,
+};
+
+/** Fingers on the screen. Radians per pixel, scaled by the same settings as the mouse. */
+export const TOUCH = {
+  look: 0.0058,
+  /** A slow finger aims finely, a quick swipe turns the cue a long way (`fast` px/ms and up). */
+  aimSlow: 0.0005,
+  aimFast: 0.006,
+  fast: 1,
+  aimPitch: 0.004,
+  /** A tap moves less than this (px). */
+  tapMove: 10,
 };
 
 export const SHOT = {

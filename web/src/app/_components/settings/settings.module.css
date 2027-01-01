@@ -73,6 +73,13 @@
 /* Inside a dialog: take the available height; only .content scrolls. */
 .panelFill {
   height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.panelFill > .nav {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .nav {
@@ -93,6 +100,7 @@
   color: var(--text-2);
   font: 700 var(--fs-0) / 1.2 var(--font-ui);
   text-align: left;
+  flex: none;
   cursor: pointer;
   transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }

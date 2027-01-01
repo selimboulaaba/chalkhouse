@@ -187,3 +187,39 @@
     transform: translateY(24px) scale(0.97);
   }
 }
+
+/* A phone on its side: what the dialog is about gets the height. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .backdrop {
+    padding: 8px;
+  }
+
+  .panel {
+    max-height: calc(100dvh - 16px);
+  }
+
+  .header {
+    padding: 12px 18px 10px 22px;
+  }
+
+  .title {
+    font-size: var(--fs-2);
+  }
+
+  .icon,
+  .xl .description {
+    display: none;
+  }
+
+  .close {
+    margin: 0;
+  }
+
+  .body {
+    padding: 6px 22px 14px;
+  }
+
+  .footer {
+    padding: 0 18px 12px;
+  }
+}

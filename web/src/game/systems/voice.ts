@@ -9,6 +9,7 @@ import { getSettings, isBound, useSettings } from "@/lib/settings";
 import type { ServerMessageOf, VoiceSignal } from "@/lib/types";
 import { realtime } from "@/lib/realtime";
 import { ROOM } from "../core/constants";
+import { bus } from "../core/events";
 import { keep } from "../core/keep";
 import { rt } from "../core/runtime";
 import { getAudioOut } from "./audio";
@@ -312,6 +313,7 @@ class VoiceChat {
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
     window.addEventListener("pagehide", bye);
+    this.offs.push(bus.on("press", (p) => p.action === "talk" && this.talk(p.down)));
     this.offs.push(() => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
@@ -417,11 +419,16 @@ class VoiceChat {
   private onKey(e: KeyboardEvent, down: boolean): void {
     const s = getSettings();
     if (!isBound(s.keys, "talk", e.code)) return;
+    if (down && (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]"))) return;
+    this.talk(down);
+  }
+
+  private talk(down: boolean): void {
+    const s = getSettings();
     if (!down) {
       this.held = false;
       return;
     }
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
     if (!useVoice.getState().available || s.voice === "off") return;
     if (s.voice === "ask") return useSettings.getState().update({ voice: "on" });
     if (!this.id) return this.start(true);

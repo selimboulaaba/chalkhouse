@@ -93,7 +93,8 @@ if (typeof document !== "undefined") {
 }
 
 function ensure(): AudioContext | null {
-  if (typeof window === "undefined") return null;
+  // Without sound the game still has to work.
+  if (typeof AudioContext === "undefined") return null;
   if (!ctx) {
     ctx = new AudioContext();
     master = ctx.createGain();
@@ -111,7 +112,8 @@ function ensure(): AudioContext | null {
     sounds = renderSounds(ctx);
     roll = startRoll(ctx, table);
   }
-  if (ctx.state === "suspended") void ctx.resume();
+  // Safari also has "interrupted", after a phone call or a locked screen.
+  if (ctx.state !== "running") void ctx.resume().catch(() => {});
   return ctx;
 }
 

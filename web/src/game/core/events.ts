@@ -1,6 +1,7 @@
 // Cross-module messaging (game-architecture: modules never call each other directly).
 
 import type { Beat } from "./gestures";
+import type { KeyAction } from "@/lib/settings";
 import type { ItemOutcome, ItemUse } from "./pool";
 import type { AvatarRuntime } from "./runtime";
 
@@ -8,6 +9,8 @@ import type { AvatarRuntime } from "./runtime";
 export type SoundSpot = { delay: number; pan: number; gain: number };
 
 export type GameEvents = {
+  /** A button of the touch controls: does what the key for this action does. */
+  press: { action: KeyAction; down: boolean };
   "shot:strike": { power: number };
   "ball:hit": SoundSpot & { speed: number };
   "ball:cushion": SoundSpot & { speed: number };

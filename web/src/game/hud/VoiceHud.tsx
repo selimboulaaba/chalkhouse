@@ -5,6 +5,7 @@ import { useKeyLabel } from "@/lib/keys";
 import { useSettings } from "@/lib/settings";
 import { Button, IconMic, IconMicOff, IconVolume, Kbd } from "@/ui";
 import { useGame } from "../core/store";
+import { press, useTouch } from "../core/touch";
 import { useVoice } from "../systems/voiceStore";
 import styles from "./voice.module.css";
 
@@ -28,6 +29,7 @@ export function VoiceHud() {
   const setting = useSettings((s) => s.voice);
   const keys = useSettings((s) => s.keys.talk);
   const label = useKeyLabel();
+  const touch = useTouch((s) => s.on);
   const waiting = useGame((s) => s.control === "lobby" || s.control === "loading");
   return (
     <div role="status" aria-live="polite">
@@ -40,8 +42,16 @@ export function VoiceHud() {
         !waiting &&
         setting === "ask" && (
           <Brief ms={OFFER_MS}>
-            <Kbd>{label(keys[0] ?? keys[1])}</Kbd>
-            <span>Turn on voice chat</span>
+            {touch ? (
+              <Button size="sm" icon={<IconMic />} onClick={() => press("talk", true)}>
+                Turn on voice chat
+              </Button>
+            ) : (
+              <>
+                <Kbd>{label(keys[0] ?? keys[1])}</Kbd>
+                <span>Turn on voice chat</span>
+              </>
+            )}
           </Brief>
         )
       )}

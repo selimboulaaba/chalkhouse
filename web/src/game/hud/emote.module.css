@@ -7,6 +7,14 @@
   font-family: var(--font-ui);
 }
 
+.wheel[data-touch] {
+  pointer-events: auto;
+}
+
+.wheel[data-touch] > svg {
+  width: min(440px, 92vmin);
+}
+
 .wheel > svg {
   width: min(440px, 70vmin);
   animation: open 120ms ease-out;

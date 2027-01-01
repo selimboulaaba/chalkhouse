@@ -209,3 +209,10 @@ button.selected:hover:not([aria-disabled]) {
     transition: none;
   }
 }
+
+/* Empty pockets are only there to show their key. */
+@media (pointer: coarse) {
+  .empty {
+    display: none;
+  }
+}
