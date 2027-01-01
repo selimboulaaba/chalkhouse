@@ -5,7 +5,7 @@
 // (Koss & Alfredson 1973). Contact time comes from Hertz theory, so hard hits are shorter
 // and brighter, not only louder.
 
-import { BALL_R } from "../core/constants";
+import { BALL_R } from "../core/tables";
 
 const AIR_C = 343;
 const OVERSAMPLE = 4;

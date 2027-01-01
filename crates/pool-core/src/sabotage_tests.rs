@@ -7,10 +7,13 @@ use crate::sabotage::{Hazard, Item, ItemUse, MAX_ATTACKS_PER_RACK};
 use crate::table::Table;
 use crate::vec::V2;
 
+const HEAD_SPOT_X: f64 = -0.635;
+const BALL_D: f64 = 0.057_15;
+
 /// Seat 1 is about to shoot after a real break, so seat 0 may sabotage.
 fn after_break() -> Game {
     let mut g = Game::new_rack(true);
-    g.apply_shot(&Shot { angle: 0.0, power: 0.9, spin_x: 0.0, spin_y: 0.0 }, &Table::standard(), false).unwrap();
+    g.apply_shot(&Shot { angle: 0.0, power: 0.9, spin_x: 0.0, spin_y: 0.0 }, false).unwrap();
     g.turn = 1;
     if !g.balls[CUE].on_table {
         g.balls[CUE] = Ball::at(V2::new(HEAD_SPOT_X, 0.0));
@@ -35,8 +38,8 @@ fn roll_over(kind: Option<Item>, power: f64) -> Ball {
     let mut balls = [Ball::off(); BALL_COUNT];
     let z = if kind == Some(Item::Magnet) { 0.1 } else { 0.0 };
     balls[CUE] = Ball::at(V2::new(-0.5, z));
-    strike(&mut balls[CUE], &Shot { angle: 0.0, power, spin_x: 0.0, spin_y: 0.0 });
-    let sim = run(&mut balls, &hazards, &Table::standard(), false);
+    strike(&mut balls[CUE], &Shot { angle: 0.0, power, spin_x: 0.0, spin_y: 0.0 }, Table::pool().ball_r);
+    let sim = run(&mut balls, &hazards, Table::pool(), false);
     assert!(sim.duration < MAX_SIM_TIME, "{kind:?} never settled");
     balls[CUE]
 }
@@ -57,8 +60,8 @@ fn hard_shots_get_through_gum() {
     let gum = Hazard { kind: Item::Gum, pos: V2::ZERO, r: 0.035, swirl: 1.0, shots_left: 3, by: 0 };
     let mut balls = [Ball::off(); BALL_COUNT];
     balls[CUE] = Ball::at(V2::new(-0.5, 0.0));
-    strike(&mut balls[CUE], &Shot { angle: 0.0, power: 0.6, spin_x: 0.0, spin_y: 0.0 });
-    let sim = run(&mut balls, &[gum], &Table::standard(), false);
+    strike(&mut balls[CUE], &Shot { angle: 0.0, power: 0.6, spin_x: 0.0, spin_y: 0.0 }, Table::pool().ball_r);
+    let sim = run(&mut balls, &[gum], Table::pool(), false);
     assert!(sim.events.iter().any(|e| matches!(e, Event::Cushion { .. })));
 }
 
@@ -77,7 +80,7 @@ fn tv_scatters_balls_but_never_pots_them() {
         let mut g = after_break();
         let before: Vec<V2> = g.balls.iter().map(|b| b.pos).collect();
         let on = g.balls.iter().filter(|b| b.on_table).count();
-        let (sim, out) = g.use_item(&ItemUse { seed, ..at(Item::Tv, 0.6, 0.1) }, &Table::standard(), true).unwrap();
+        let (sim, out) = g.use_item(&ItemUse { seed, ..at(Item::Tv, 0.6, 0.1) }, true).unwrap();
         assert!(!out.blocked && !sim.frames.is_empty() && sim.duration < MAX_SIM_TIME);
         assert_eq!(g.balls.iter().filter(|b| b.on_table).count(), on);
         assert!(g.balls.iter().zip(&before).filter(|(b, p)| (b.pos - **p).len() > 0.02).count() >= 3);
@@ -96,7 +99,7 @@ fn tv_scatters_balls_but_never_pots_them() {
 fn same_seed_gives_the_same_result() {
     let play = || {
         let mut g = after_break();
-        g.use_item(&at(Item::Tv, 0.3, 0.0), &Table::standard(), false).unwrap();
+        g.use_item(&at(Item::Tv, 0.3, 0.0), false).unwrap();
         serde_json::to_string(&g).unwrap()
     };
     assert_eq!(play(), play());
@@ -105,11 +108,11 @@ fn same_seed_gives_the_same_result() {
 #[test]
 fn state_survives_json_so_clients_replay_exactly() {
     let mut a = after_break();
-    a.use_item(&at(Item::Spit, 0.0, 0.0), &Table::standard(), false).unwrap();
+    a.use_item(&at(Item::Spit, 0.0, 0.0), false).unwrap();
     let mut b: Game = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
     let shot = Shot { angle: 0.2, power: 0.5, spin_x: 0.3, spin_y: 0.0 };
-    a.apply_shot(&shot, &Table::standard(), false).unwrap();
-    b.apply_shot(&shot, &Table::standard(), false).unwrap();
+    a.apply_shot(&shot, false).unwrap();
+    b.apply_shot(&shot, false).unwrap();
     assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
 }
 
@@ -124,12 +127,11 @@ fn saved_games_from_before_sabotage_still_load() {
 
 #[test]
 fn attacks_are_limited() {
-    let t = Table::standard();
     let mut g = after_break();
-    g.use_item(&at(Item::Spit, 0.0, 0.0), &t, false).unwrap();
-    assert_eq!(g.use_item(&at(Item::Gum, 0.0, 0.0), &t, false).err(), Some(RuleError::OneAttackPerShot));
+    g.use_item(&at(Item::Spit, 0.0, 0.0), false).unwrap();
+    assert_eq!(g.use_item(&at(Item::Gum, 0.0, 0.0), false).err(), Some(RuleError::OneAttackPerShot));
     g.shot_number += 1;
-    g.use_item(&at(Item::Spit, 0.0, 0.0), &t, false).unwrap();
+    g.use_item(&at(Item::Spit, 0.0, 0.0), false).unwrap();
     g.shot_number += 1;
     assert_eq!(g.check_item(0, Item::Spit), Err(RuleError::ItemSpent));
     g.items[0].attacks = MAX_ATTACKS_PER_RACK;
@@ -149,47 +151,44 @@ fn attacks_need_the_right_moment() {
 #[test]
 fn a_throw_that_misses_costs_nothing() {
     let mut g = after_break();
-    assert_eq!(g.use_item(&at(Item::Tv, 3.0, 0.0), &Table::standard(), false).err(), Some(RuleError::MissedTable));
-    assert_eq!(g.use_item(&at(Item::Tv, f64::NAN, 0.0), &Table::standard(), false).err(), Some(RuleError::MissedTable));
+    assert_eq!(g.use_item(&at(Item::Tv, 3.0, 0.0), false).err(), Some(RuleError::MissedTable));
+    assert_eq!(g.use_item(&at(Item::Tv, f64::NAN, 0.0), false).err(), Some(RuleError::MissedTable));
     assert_eq!(g.items[0].attacks, 0);
 }
 
 #[test]
 fn bouncer_stops_one_attack_and_it_still_counts() {
-    let t = Table::standard();
     let mut g = after_break();
-    g.use_item(&ItemUse { seat: 1, ..at(Item::Bouncer, 0.0, 0.0) }, &t, false).unwrap();
-    let (_, out) = g.use_item(&at(Item::Beer, 0.0, 0.0), &t, false).unwrap();
+    g.use_item(&ItemUse { seat: 1, ..at(Item::Bouncer, 0.0, 0.0) }, false).unwrap();
+    let (_, out) = g.use_item(&at(Item::Beer, 0.0, 0.0), false).unwrap();
     assert!(out.blocked && g.hazards.is_empty() && !g.items[1].shield);
     assert_eq!((g.items[0].attacks, g.check_item(0, Item::Gum)), (1, Err(RuleError::OneAttackPerShot)));
 }
 
 #[test]
 fn towel_wipes_the_nearest_hazard() {
-    let t = Table::standard();
     let mut g = after_break();
     let towel = |x| ItemUse { seat: 1, ..at(Item::Towel, x, 0.0) };
     assert_eq!(g.check_item(1, Item::Towel), Err(RuleError::NothingToWipe));
-    g.use_item(&at(Item::Beer, 0.5, 0.0), &t, false).unwrap();
-    assert_eq!(g.use_item(&towel(-1.0), &t, false).err(), Some(RuleError::NothingToWipe));
-    g.use_item(&towel(0.45), &t, false).unwrap();
+    g.use_item(&at(Item::Beer, 0.5, 0.0), false).unwrap();
+    assert_eq!(g.use_item(&towel(-1.0), false).err(), Some(RuleError::NothingToWipe));
+    g.use_item(&towel(0.45), false).unwrap();
     assert!(g.hazards.is_empty());
 }
 
 #[test]
 fn hazards_dry_and_curses_end() {
-    let t = Table::standard();
     let mut g = after_break();
-    g.use_item(&at(Item::Spit, -1.1, 0.5), &t, false).unwrap();
+    g.use_item(&at(Item::Spit, -1.1, 0.5), false).unwrap();
     g.shot_number += 1;
-    g.use_item(&at(Item::Butter, 0.0, 0.0), &t, false).unwrap();
+    g.use_item(&at(Item::Butter, 0.0, 0.0), false).unwrap();
     assert!(g.is_cursed(1, Item::Butter));
     let tap = Shot { angle: 3.0, power: 0.03, spin_x: 0.0, spin_y: 0.0 };
-    let (_, o) = g.apply_shot(&tap, &t, false).unwrap();
+    let (_, o) = g.apply_shot(&tap, false).unwrap();
     assert!(g.curses.is_empty());
     assert_eq!((o.sabotaged_by, g.items[0].paid_off, g.hazards[0].shots_left), (Some(0), 1, 2));
-    g.apply_shot(&tap, &t, false).unwrap();
-    g.apply_shot(&tap, &t, false).unwrap();
+    g.apply_shot(&tap, false).unwrap();
+    g.apply_shot(&tap, false).unwrap();
     assert!(g.hazards.is_empty());
 }
 
@@ -201,7 +200,7 @@ fn bot_only_proposes_legal_items_and_sometimes_does() {
     assert!((40..240).contains(&picks.len()), "{}", picks.len());
     for u in picks {
         assert_eq!(u.seat, 1);
-        g.clone().use_item(&u, &Table::standard(), false).unwrap();
+        g.clone().use_item(&u, false).unwrap();
     }
 }
 
@@ -230,8 +229,8 @@ fn roll_knocked(knocks: &[Knock]) -> (Ball, crate::physics::SimResult) {
     let mut balls = [Ball::off(); BALL_COUNT];
     balls[CUE] = Ball::at(V2::new(-0.8, 0.0));
     balls[1] = Ball::at(V2::new(-0.8, 0.4));
-    strike(&mut balls[CUE], &Shot { angle: 0.0, power: 0.2, spin_x: 0.0, spin_y: 0.0 });
-    let sim = run_knocked(&mut balls, &[], knocks, &Table::standard(), true);
+    strike(&mut balls[CUE], &Shot { angle: 0.0, power: 0.2, spin_x: 0.0, spin_y: 0.0 }, Table::pool().ball_r);
+    let sim = run_knocked(&mut balls, &[], knocks, Table::pool(), true);
     assert_eq!(balls[1].pos, V2::new(-0.8, 0.4), "a ball at rest must stay put");
     (balls[CUE], sim)
 }
@@ -261,7 +260,7 @@ fn knocks_do_nothing_to_resting_or_missing_balls() {
 fn knocks_are_capped_and_junk_is_refused() {
     let k = Knock { step: 0, ball: 0, dv: V2::new(30.0, 40.0) };
     assert!((k.sanitized().unwrap().dv.len() - MAX_KNOCK).abs() < 1e-9);
-    assert!(Knock { ball: 16, ..k }.sanitized().is_none());
+    assert!(Knock { ball: BALL_COUNT as u8, ..k }.sanitized().is_none());
     assert!(Knock { dv: V2::new(f64::NAN, 0.0), ..k }.sanitized().is_none());
 }
 

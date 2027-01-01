@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import type { SabotageId } from "@/lib/economy";
-import { TABLE_H } from "../../core/constants";
+import { LAMP_X, LAMP_Y, RAIL_Y, TABLE_H } from "../../core/tables";
 import type { GameEvents } from "../../core/events";
 import { tvCrash } from "../../systems/itemSfx";
 import { hasModel, type ItemModelKind } from "./ItemModel";
@@ -16,7 +16,6 @@ const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.
 
 const RINGS = 6;
 const WORD_TIME = 1.15;
-const LAMP_Y = 1.72;
 
 const from = new THREE.Vector3();
 const to = new THREE.Vector3();
@@ -233,7 +232,7 @@ export class ItemEffects {
         this.flash(attacker);
         break;
       case "blackout":
-        for (const lx of [-0.75, 0, 0.75]) this.sparkle(lx, LAMP_Y, 0, 9, 1.3, ["#FFE6B8", "#FFB057", "#FFFFFF"]);
+        for (const lx of [-LAMP_X, 0, LAMP_X]) this.sparkle(lx, LAMP_Y - 0.06, 0, 9, 1.3, ["#FFE6B8", "#FFB057", "#FFFFFF"]);
         break;
       case "butter":
         this.grease(victim);
@@ -397,7 +396,7 @@ export class ItemEffects {
 
   /** Hops off toward the nearest long rail, away from the balls. */
   private bounceOff(kind: SabotageId, x: number, z: number, up: number): void {
-    this.throwLeftover(kind, x, TABLE_H + 0.08, z, rnd(-0.5, 0.5), up, (z >= 0 ? 1 : -1) * rnd(1.2, 1.6));
+    this.throwLeftover(kind, x, RAIL_Y, z, rnd(-0.5, 0.5), up, (z >= 0 ? 1 : -1) * rnd(1.2, 1.6));
   }
 
   private wipe(x: number, z: number): void {

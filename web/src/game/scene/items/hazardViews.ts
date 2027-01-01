@@ -1,6 +1,7 @@
 // One view per hazard on the cloth. Built from plain three.js objects so Hazards.tsx can pool
 // them without React; the disc is unit sized and scaled to the exact radius the physics uses.
 
+import { useGame } from "../../core/store";
 import * as THREE from "three";
 import type { Hazard } from "../../core/pool";
 import { rt } from "../../core/runtime";
@@ -14,7 +15,7 @@ const HOLE = { corner: 0.068, side: 0.064 };
 const holes = { value: Array.from({ length: 6 }, () => new THREE.Vector3(99, 99, 0)) };
 
 export function syncHoles(): void {
-  const pockets = rt.engine?.table.pockets;
+  const pockets = rt.engine?.table(useGame.getState().rules).pockets;
   if (!pockets) return;
   pockets.forEach((p, i) => holes.value[i]?.set(p.center.x, p.center.z, p.center.x === 0 ? HOLE.side : HOLE.corner));
 }

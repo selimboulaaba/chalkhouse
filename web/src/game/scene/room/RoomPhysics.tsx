@@ -19,7 +19,9 @@ import {
 import { useFrame } from "@react-three/fiber";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
-import { HX, HZ, ROOM, TABLE_H, WALK } from "../../core/constants";
+import { ROOM, WALK } from "../../core/constants";
+import { HX, HZ, TABLE_H, TABLE_OUT_X, TABLE_OUT_Z } from "../../core/tables";
+import { useTable } from "../../core/useTable";
 import { director } from "../../core/director";
 import { bus } from "../../core/events";
 import { resolveTableCollision } from "../../core/geometry";
@@ -40,9 +42,7 @@ import {
   PROP_LABELS,
   PROP_SPAWNS,
   STOOL_COLLIDERS,
-  TABLE_COLLIDERS,
-  TABLE_OUT_X,
-  TABLE_OUT_Z,
+  tableColliders,
   resolveRoomCollision,
   type PropSpawn,
 } from "./layout";
@@ -82,6 +82,7 @@ const TV_RESTOCK_OTHER = 12;
 const TV_OVERHANG = 0.15;
 
 function StaticWorld() {
+  const table = useTable();
   const segments = 10;
   const chord = Math.tan(Math.PI / segments) * BIN.r;
   return (
@@ -92,8 +93,8 @@ function StaticWorld() {
       <CuboidCollider name={WALL} args={[THICK, H, D + THICK]} position={[W + THICK, H / 2, 0]} />
       <CuboidCollider name={WALL} args={[W + THICK, H, THICK]} position={[0, H / 2, -D - THICK]} />
       <CuboidCollider name={WALL} args={[W + THICK, H, THICK]} position={[0, H / 2, D + THICK]} />
-      {TABLE_COLLIDERS.map((c, i) => (
-        <CuboidCollider key={`table-${i}`} name={tableName(c.on)} args={[c.hx, c.hy, c.hz]} position={[c.x, c.y, c.z]} />
+      {tableColliders(table).map((c, i) => (
+        <CuboidCollider key={`${table.kind}-${i}`} name={tableName(c.on)} args={[c.hx, c.hy, c.hz]} position={[c.x, c.y, c.z]} />
       ))}
       {FURNITURE_COLLIDERS.map((c, i) => (
         <CuboidCollider key={i} name={partName(c.on)} args={[c.hx, c.hy, c.hz]} position={[c.x, c.y, c.z]} rotation={[0, c.ry ?? 0, 0]} />
@@ -450,7 +451,7 @@ function PropRules() {
         continue;
       }
       // Never leave anything lying on the pool table.
-      const onTable = Math.abs(t.x) < TABLE_OUT_X + 0.05 && Math.abs(t.z) < TABLE_OUT_Z + 0.05 && t.y > TABLE_H;
+      const onTable = Math.abs(t.x) < TABLE_OUT_X + 0.01 && Math.abs(t.z) < TABLE_OUT_Z + 0.01 && t.y > TABLE_H;
       p.tableTime = onTable ? p.tableTime + dt : 0;
       if (p.tableTime > TABLE_LINGER) {
         sendHome(p);

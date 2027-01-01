@@ -5,7 +5,8 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { SabotageId } from "@/lib/economy";
 import { useSettings } from "@/lib/settings";
-import { HX, HZ, ITEM, TABLE_H } from "../../core/constants";
+import { ITEM } from "../../core/constants";
+import { HX, HZ, RAIL_Y, TABLE_H, TABLE_OUT_X, TABLE_OUT_Z } from "../../core/tables";
 import { rt, type Projectile } from "../../core/runtime";
 import { useGame } from "../../core/store";
 import { handModel, type ItemModelKind } from "./ItemModel";
@@ -147,9 +148,9 @@ function updateReticle(mesh: ReturnType<typeof makeReticle>, time: number): void
   const item = useGame.getState().selectedItem;
   // Off the cloth there is nothing to cover: a small marker is enough.
   const over = Math.abs(aim.x) < HX && Math.abs(aim.z) < HZ;
-  const onTable = Math.abs(aim.x) < HX + 0.19 && Math.abs(aim.z) < HZ + 0.19;
+  const onTable = Math.abs(aim.x) < TABLE_OUT_X && Math.abs(aim.z) < TABLE_OUT_Z;
   const r = aim.valid || over ? ((item && REACH[item]) ?? 0.08) : 0.06;
-  mesh.position.set(aim.x, over ? TABLE_H + 0.0022 : onTable ? TABLE_H + 0.086 : 0.012, aim.z);
+  mesh.position.set(aim.x, over ? TABLE_H + 0.0022 : onTable ? RAIL_Y + 0.003 : 0.012, aim.z);
   mesh.scale.setScalar(r + 0.03);
   const u = mesh.material.uniforms;
   u.uRadius.value = r;

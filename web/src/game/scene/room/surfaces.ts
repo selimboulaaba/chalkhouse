@@ -1,9 +1,11 @@
 // What part of the room a prop just touched, for the sound it makes. Colliders carry a name.
 
-import { ROOM, TABLE_H } from "../../core/constants";
+import { ROOM } from "../../core/constants";
+import { useGame } from "../../core/store";
+import { TABLE_H, tableFor } from "../../core/tables";
 import { surfaceOfProp, type SurfaceName } from "../../systems/impacts";
 import { ballOf, isBody } from "./Hitboxes";
-import { BAR, BIN, DARTBOARD, LOUNGE, TABLE_RUG, type PropKind } from "./layout";
+import { BAR, BIN, DARTBOARD, LOUNGE, tableRug, type PropKind } from "./layout";
 
 export const FLOOR = "floor";
 export const WALL = "wall";
@@ -22,10 +24,7 @@ export const onTablePart = (name = ""): boolean => name.startsWith(TABLE) || bal
 
 /** The lower part of the walls is paneled. */
 const WAINSCOT = 1;
-const RUGS = [
-  { x: 0, z: 0, w: TABLE_RUG.w, d: TABLE_RUG.d },
-  LOUNGE.rug,
-];
+const rugs = () => [{ x: 0, z: 0, ...tableRug(tableFor(useGame.getState().rules)) }, LOUNGE.rug];
 
 type P = { x: number; y: number; z: number };
 
@@ -44,5 +43,5 @@ export function surfaceAt(name: string | undefined, p: P): SurfaceName {
   if (name === STOOL) return p.y > BAR.stoolH - 0.04 ? "soft" : "metal";
   if (name === WALL) return atDartboard(p) ? "dartboard" : p.y < WAINSCOT ? "wood" : "wall";
   if (inBin(p)) return "bin";
-  return RUGS.some((r) => Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.z - r.z) < r.d / 2) ? "carpet" : "boards";
+  return rugs().some((r) => Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.z - r.z) < r.d / 2) ? "carpet" : "boards";
 }

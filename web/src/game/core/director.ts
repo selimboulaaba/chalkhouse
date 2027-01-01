@@ -2,13 +2,15 @@
 // Systems and React components read state; only the director advances it.
 
 import * as THREE from "three";
+import { parseRules, type Rules } from "@/lib/games";
 import type { Knock } from "@/lib/types";
 import { itemById, type RewardGrant, type SabotageId } from "@/lib/economy";
 import { useProfile } from "@/lib/profile";
 import { propSync } from "../scene/room/propSync";
 import { handModel } from "../scene/items/ItemModel";
 import { roomProps, roomToast, useRoom } from "../scene/room/store";
-import { BOT_REWARD, HEAD_SPOT_X, FRAME_STRIDE, ITEM, KNOCK, SHOT, TABLE_H } from "./constants";
+import { BALL_COUNT, BOT_REWARD, FRAME_STRIDE, ITEM, KNOCK, SHOT } from "./constants";
+import { HEAD_SPOT_X, setTable, TABLE_H } from "./tables";
 import { bus } from "./events";
 import { advanceGesture, ITEM_GESTURE, startGesture } from "./gestures";
 import { updateHands } from "./hands";
@@ -32,6 +34,8 @@ type RoomStateMsg = {
   code: string;
   players: ServerPlayer[];
   game: GameState | null;
+  /** Missing on older servers, which only know 8-ball. */
+  rules?: Rules;
   your_seat: number | null;
   status: "waiting" | "playing" | "finished";
 };
@@ -94,16 +98,17 @@ class Director {
     return this.matchId;
   }
 
-  async startSolo(mode: Exclude<Mode, "online">, level: BotLevel, me: SeatInfo, sabotage = true): Promise<void> {
+  async startSolo(mode: Exclude<Mode, "online">, level: BotLevel, me: SeatInfo, sabotage = true, rules: Rules = "eight_ball"): Promise<void> {
     const token = this.begin();
     resetGameStore();
-    useGame.setState({ mode, botLevel: level, control: "loading" });
+    setTable(rules);
+    useGame.setState({ mode, rules, botLevel: level, control: "loading" });
     const engine = await PoolEngine.create();
     if (token !== this.alive) return engine.dispose();
     this.engine = engine;
     rt.engine = engine;
     this.sabotage = sabotage && mode === "bot";
-    engine.reset(this.sabotage);
+    engine.reset(this.sabotage, rules);
     void useProfile.getState().refresh().catch(() => {});
     const bot: SeatInfo = { name: `House bot (${level})`, avatar: { color: "#8A8F98", hat: "cap", cue: "ebony" }, isBot: true };
     useGame.setState({
@@ -119,6 +124,7 @@ class Director {
   async startOnline(matchId: string, net: Net): Promise<void> {
     const token = this.begin();
     resetGameStore();
+    setTable(useGame.getState().rules);
     useGame.setState({ mode: "online", control: "loading" });
     const engine = await PoolEngine.create();
     if (token !== this.alive) return engine.dispose();
@@ -260,7 +266,7 @@ class Director {
         duration: sim.duration,
         t: 0,
         nextEvent: 0,
-        shift: new Float32Array(32),
+        shift: new Float32Array(BALL_COUNT * 2),
         onDone: () => {
           rt.playback = null;
           done();
@@ -379,7 +385,8 @@ class Director {
     rt.placing.z = cue.on_table ? cue.pos.z : 0;
     rt.placing.active = true;
     useGame.setState({ control: "placing", power: 0 });
-    showBanner(game.kitchen_only ? "Look behind the head string and click to place the cue ball" : "Ball in hand: look at the cloth and click to place it", "info");
+    const limited = game.snooker ? "inside the D" : "behind the head string";
+    showBanner(game.kitchen_only ? `Look ${limited} and click to place the cue ball` : "Ball in hand: look at the cloth and click to place it", "info");
   }
 
   private enterAim(): void {
@@ -703,7 +710,7 @@ class Director {
     if (!this.engine) return;
     this.alive += 1; // cancels the bot's turn and anything still playing
     this.clearSteps();
-    this.engine.reset(this.sabotage);
+    this.engine.reset(this.sabotage, s.rules);
     this.newRack();
     useGame.setState({ game: this.engine.state(), control: "walk", banner: null, power: 0 });
     showBanner(s.mode === "bot" ? "New rack. Your break." : "New rack.", "info");
@@ -751,7 +758,7 @@ class Director {
     const i = Math.floor(frame);
     const a = i * FRAME_STRIDE + 1;
     const c = Math.min(i + 1, sim.frames.length / FRAME_STRIDE - 1) * FRAME_STRIDE + 1;
-    for (let b = 0; b < 16; b++) {
+    for (let b = 0; b < BALL_COUNT; b++) {
       const on = sim.frames[a + b * 7 + 6] > 0.5;
       if (on) rt.ballDrop[b] = -1;
       for (let k = 0; k < 2; k++) {
@@ -997,7 +1004,9 @@ class Director {
     if (before?.connected && other && !other.connected && m.game?.phase === "play") {
       roomToast(`${other.name} left. You win the rack if they're not back in 2 minutes.`);
     }
-    useGame.setState({ seats, mySeat, matchCode: m.code });
+    const rules = parseRules(m.rules);
+    setTable(rules);
+    useGame.setState({ seats, mySeat, matchCode: m.code, rules });
     // The game in it is newer than everything already queued, so it waits its turn.
     this.enqueue(() => this.onRoomGame(m.game, mySeat));
   }

@@ -1,12 +1,12 @@
 # Chalkhouse
 
-8-ball pool with your friends, in the browser. You walk your player around a real table in a
+8-ball, 9-ball and snooker with your friends, in the browser. You walk your player around a real table in a
 first-person pool hall, step up to the cue ball, and shoot. Play solo against the house bot,
 practice alone, or invite friends online.
 
 - **Frontend**: Next.js 16 + React Three Fiber (`web/`). Every control is a custom component from `web/src/ui`.
 - **Backend**: Rust, axum + sqlx (`server/`)
-- **Game core**: Rust physics and 8-ball rules (`crates/pool-core/`). The server runs it natively for
+- **Game core**: Rust physics and the rules of each game (`crates/pool-core/`). The server runs it natively for
   authoritative online games, and the browser runs the same code compiled to WebAssembly.
 - **Database**: Neon Postgres (free plan, no credit card)
 - **Login**: email one-time code, sent by a Google Apps Script. No passwords.
@@ -124,10 +124,46 @@ Where you walk to matters: stepping up aims the cue from where you're standing.
 
 ## Rules
 
-WPA-style 8-ball without calling pockets. The table stays open after the break. Your group is set by the first
+Pick the game on the home page. It applies to bot games, practice and the tables you open. Rules are in
+`crates/pool-core/src/rules.rs` and `snooker.rs`.
+
+### 8-ball
+
+WPA-style, without calling pockets. The table stays open after the break. Your group is set by the first
 ball you pocket legally. A scratch, hitting nothing, hitting the wrong group first, or no ball reaching a rail after
 contact is a foul, and your opponent gets ball in hand anywhere. Pocket the 8 after clearing your group to win.
 Pocketing it early, or on a foul, loses.
+
+### 9-ball
+
+Balls 1 to 9 in a diamond. Hit the lowest ball on the table first, on the break too; any ball that drops then counts.
+Whoever legally pockets the 9 wins, even early by a combination. After a foul your opponent gets ball in hand anywhere,
+and a 9 pocketed on a foul comes back up. There is no push-out and no loss after three fouls in a row.
+
+### Snooker
+
+15 reds (1 point), or 10 or 6 for a shorter frame, and the yellow, green, brown, blue, pink and black (2 to 7). Pot a red, then a color, and so on; colors
+come back up until the reds are gone, then go down in order. Most points wins, and a tie is settled on a respotted black.
+Any color you hit first counts as the one you chose. A foul gives your opponent at least 4 points, and a free ball if it
+leaves them snookered. After a scratch the cue ball is placed in the D. There is no miss rule, no making your
+opponent play again, and no conceding.
+
+### Tables
+
+Both are real size, and `pool-core` has tests that hold them to the official figures. They live in
+`crates/pool-core/src/table.rs`; `web/src/game/core/tables.ts` repeats the sizes the 3D room needs.
+
+| | 8-ball and 9-ball | Snooker |
+|---|---|---|
+| Standard | WPA equipment specifications, 9-foot table | WPBSA rules, full-size table |
+| Playing surface | 2540 × 1270 mm | 3569 × 1778 mm |
+| Balls | 57.15 mm | 52.5 mm |
+| Height | cloth at 762 mm | top of the rail at 864 mm |
+| Corner / middle pockets | 116 / 129 mm between the points | 83 / 85 mm at the narrowest, rounded jaws |
+| Marks | foot spot | baulk line at 737 mm, D of 292 mm, black 324 mm from the top cushion |
+
+The WPBSA rules give no pocket sizes (fitters use templates), so those follow a table measured for
+[pooltool](https://github.com/ekiefl/pooltool) and the sizes fitters quote.
 
 ## Sabotage, chips and XP
 
@@ -158,7 +194,7 @@ Prices and levels are in `web/src/lib/catalog.json` (also compiled into the serv
 | `POST /api/profile/consume` | `{item}`: spend one in a bot game |
 | `POST /api/shop/buy` | `{kind, id, qty?}` |
 | `POST /api/rewards/solo` | `{level, game}`: claim a bot rack |
-| `POST /api/matches` | `{sabotage?}`: `false` opens a clean table |
+| `POST /api/matches` | `{sabotage?, rules?}`: `sabotage: false` opens a clean table, `rules` is `eight_ball` (default), `nine_ball`, `snooker`, `snooker_ten` or `snooker_six` |
 | `POST /api/voice/ice` | `{match_id}`: servers for a voice connection |
 
 ## Development

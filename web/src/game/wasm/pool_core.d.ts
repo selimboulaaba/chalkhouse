@@ -35,9 +35,9 @@ export class PoolGame {
     placeCue(x: number, z: number): void;
     predictAim(angle: number): string;
     /**
-     * Fresh rack with sabotage allowed or not.
+     * Fresh rack with sabotage allowed or not. `rules`: see `Rules::as_str`.
      */
-    resetRack(sabotage: boolean): void;
+    resetRack(sabotage: boolean, rules: string): void;
     reset(): void;
     /**
      * `Rewards` JSON for a finished rack; `percent` scales it (100 = online).
@@ -48,7 +48,10 @@ export class PoolGame {
      */
     simulateOnly(angle: number, power: number, spin_x: number, spin_y: number): string;
     stateJson(): string;
-    tableJson(): string;
+    /**
+     * The table a game is played on.
+     */
+    tableJson(rules: string): string;
     /**
      * Uses an item (`ItemUse` JSON). Returns `{outcome, events, duration}` JSON; for
      * shocks, `frames()` then has the playback (otherwise it is empty).
@@ -75,11 +78,11 @@ export interface InitOutput {
     readonly poolgame_placeCue: (a: number, b: number, c: number) => [number, number];
     readonly poolgame_predictAim: (a: number, b: number) => [number, number, number, number];
     readonly poolgame_reset: (a: number) => void;
-    readonly poolgame_resetRack: (a: number, b: number) => void;
+    readonly poolgame_resetRack: (a: number, b: number, c: number, d: number) => void;
     readonly poolgame_rewardsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly poolgame_simulateOnly: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly poolgame_stateJson: (a: number) => [number, number, number, number];
-    readonly poolgame_tableJson: (a: number) => [number, number, number, number];
+    readonly poolgame_tableJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly poolgame_useItem: (a: number, b: number, c: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

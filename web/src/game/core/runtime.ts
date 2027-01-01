@@ -2,6 +2,7 @@
 // Never put this in React state: it changes every frame.
 
 import * as THREE from "three";
+import { BALL_COUNT } from "./constants";
 import { keep } from "./keep";
 import type { SabotageId } from "@/lib/economy";
 import type { Gesture, Holding } from "./gestures";
@@ -153,15 +154,15 @@ export const rt = keep("rt", () => ({
   placing: { x: 0, z: 0, valid: false, active: false },
   keys: new Set<string>(),
   mouse: { dx: 0, dy: 0, down: false, pullStartY: 0, pullPx: 0 },
-  ballDrop: new Float32Array(16).fill(-1),
+  ballDrop: new Float32Array(BALL_COUNT).fill(-1),
   /** Live ball positions (x, z) written by the renderer, so your eyes can follow them. */
-  ballPos: new Float32Array(32),
+  ballPos: new Float32Array(BALL_COUNT * 2),
   /** Live ball velocities (x, z) during playback, m/s. */
-  ballVel: new Float32Array(32),
+  ballVel: new Float32Array(BALL_COUNT * 2),
   /** 1 while a ball lies or rolls on the cloth. */
-  ballUp: new Uint8Array(16),
+  ballUp: new Uint8Array(BALL_COUNT),
   /** 1 while a ball is moving during playback. */
-  ballMoving: new Uint8Array(16),
+  ballMoving: new Uint8Array(BALL_COUNT),
   /** Id of the room prop the player is holding, or null. Set by the interaction system. */
   held: null as string | null,
   projectiles: [] as Projectile[],

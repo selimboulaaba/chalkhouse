@@ -3,7 +3,9 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { BALL_R, BALL_Y, FRAME_STRIDE } from "../core/constants";
+import { BALL_COUNT, FRAME_STRIDE } from "../core/constants";
+import { BALL_Y } from "../core/tables";
+import { useTable } from "../core/useTable";
 import { bus } from "../core/events";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
@@ -16,25 +18,28 @@ const DROP_DEPTH = 0.09;
 /** How fast a correction after a changed path fades out (1/s). */
 const SHIFT_FADE = 14;
 
-/** Renders the 16 balls and plays back simulation frames from the engine. */
+/** Renders the balls and plays back simulation frames from the engine. */
 export function Balls() {
   const refs = useRef<(THREE.Mesh | null)[]>([]);
-  const geo = useMemo(() => new THREE.SphereGeometry(BALL_R, 48, 32), []);
+  const { ballR } = useTable();
+  const geo = useMemo(() => new THREE.SphereGeometry(ballR, 48, 32), [ballR]);
+  const rules = useGame((s) => s.rules);
   const mats = useMemo(
     () =>
       Array.from(
-        { length: 16 },
+        { length: BALL_COUNT },
         (_, i) =>
           new THREE.MeshPhysicalMaterial({
-            map: ballTexture(i),
+            map: ballTexture(i, rules),
             roughness: 0.12,
             clearcoat: 1,
             clearcoatRoughness: 0.04,
             sheen: 0,
           }),
       ),
-    [],
+    [rules],
   );
+  useEffect(() => () => mats.forEach((m) => m.dispose()), [mats]);
   const game = useGame((s) => s.game);
 
   // Static placement from the authoritative state whenever no shot is playing.
@@ -86,7 +91,7 @@ export function Balls() {
 
     let rollSpeed = 0;
     const fade = Math.exp(-SHIFT_FADE * delta);
-    for (let b = 0; b < 16; b++) {
+    for (let b = 0; b < BALL_COUNT; b++) {
       const m = meshes[b];
       if (!m) continue;
       const a = o0 + b * 7;

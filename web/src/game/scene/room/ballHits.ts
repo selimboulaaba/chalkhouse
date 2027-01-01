@@ -2,7 +2,8 @@
 // out here and handed to the director as a change in the ball's velocity.
 
 import * as THREE from "three";
-import { BALL_Y, KNOCK } from "../../core/constants";
+import { KNOCK } from "../../core/constants";
+import { BALL_MASS, BALL_Y } from "../../core/tables";
 import { director } from "../../core/director";
 import { rt } from "../../core/runtime";
 import type { PropKind } from "./layout";
@@ -52,7 +53,7 @@ export function hitBall(p: PropEntry, ball: number, normal: { x: number; y: numb
   }
   if (speed <= 0) return;
   const m = PROP_MASS[p.kind];
-  const share = m / (m + KNOCK.ballMass);
+  const share = m / (m + BALL_MASS);
   const push = speed * (1 + (BOUNCE[p.kind] ?? 0.3)) * share;
   // Rubbing past drags the ball along, so something landing on top still moves it.
   const slide = best.addScaledVector(n, -speed).length();

@@ -20,6 +20,8 @@ pub struct Rewards {
 
 /// Racks shorter than this pay a quarter, so throwing games quickly isn't worth it.
 const SHORT_RACK_SHOTS: u32 = 6;
+/// Most balls paid for: a full pool rack. A snooker frame can pot more than twice that.
+const MAX_PAID_BALLS: u32 = 15;
 
 /// What `seat` earns for a finished rack. `percent` scales it (100 online, less against
 /// the bot). Empty while the rack is still going.
@@ -29,7 +31,7 @@ pub fn rewards(game: &Game, seat: u8, percent: u32) -> Rewards {
     };
     let won = winner == seat;
     let me = &game.items[usize::from(seat)];
-    let potted = u32::from(game.potted[usize::from(seat)]);
+    let potted = u32::from(game.potted[usize::from(seat)]).min(MAX_PAID_BALLS);
     let tricks = u32::from(me.paid_off);
     let mut raw = vec![if won { ("Won the rack", 120, 100) } else { ("Played the rack", 45, 50) }];
     if potted > 0 {

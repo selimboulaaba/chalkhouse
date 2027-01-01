@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { keep } from "./keep";
+import type { Rules } from "@/lib/games";
 import type { RewardGrant, SabotageId } from "@/lib/economy";
 import type { BotLevel, GameState } from "./pool";
 
@@ -14,6 +15,8 @@ export type Banner = { id: number; text: string; tone: "info" | "good" | "foul" 
 
 type GameStore = {
   mode: Mode;
+  /** Which game this table plays. */
+  rules: Rules;
   botLevel: BotLevel;
   mySeat: number;
   seats: [SeatInfo | null, SeatInfo | null];
@@ -49,6 +52,7 @@ const emptyStats = (): [SeatStats, SeatStats] => [
 
 const initial: GameStore = {
   mode: "bot",
+  rules: "eight_ball",
   botLevel: "medium",
   mySeat: 0,
   seats: [null, null],

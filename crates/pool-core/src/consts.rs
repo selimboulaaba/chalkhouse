@@ -1,33 +1,12 @@
-//! Every tunable number for the table and the simulation lives here.
+//! Every tunable number of the simulation lives here; table and ball sizes are in `table`.
 //! Units: meters, seconds, kilograms. Table plane is x (long axis) / z, y is up.
 
-pub const BALL_R: f64 = 0.028_575;
-pub const BALL_D: f64 = BALL_R * 2.0;
-pub const BALL_COUNT: usize = 16;
+/// Cue ball, then 1-15 (pool balls or reds), then 16-21 (snooker colours, yellow to black).
+/// Balls a game doesn't use are simply off the table.
+pub const BALL_COUNT: usize = 22;
 pub const CUE: usize = 0;
 pub const EIGHT: usize = 8;
-
-/// 9-ft table playing surface, measured between cushion noses.
-pub const TABLE_L: f64 = 2.54;
-pub const TABLE_W: f64 = 1.27;
-pub const HX: f64 = TABLE_L / 2.0;
-pub const HZ: f64 = TABLE_W / 2.0;
-
-/// Distance along each rail, from the corner, where the cushion nose ends.
-pub const CORNER_CUT: f64 = 0.082;
-/// Half of the side pocket mouth.
-pub const SIDE_HALF_MOUTH: f64 = 0.066;
-/// How far the pocket jaws extend past the cushion line.
-pub const JAW_LEN: f64 = 0.065;
-
-pub const CORNER_POCKET_OFFSET: f64 = 0.022;
-pub const SIDE_POCKET_OFFSET: f64 = 0.046;
-pub const POCKET_CAPTURE_R: f64 = 0.052;
-/// Anything further than this past a cushion line is inside a pocket throat.
-pub const THROAT_LIMIT: f64 = 0.034;
-
-pub const HEAD_SPOT_X: f64 = -HX / 2.0;
-pub const FOOT_SPOT_X: f64 = HX / 2.0;
+pub const NINE: usize = 9;
 
 pub const GRAVITY: f64 = 9.81;
 
@@ -67,12 +46,14 @@ pub const BALL_FRICTION_C: f64 = 1.088;
 // ---------------------------------------------------------------------------
 
 /// Hertz stiffness over the ball mass, `(4/3)·E*·√(R/2) / m` (m^-½ s⁻²), for phenolic resin
-/// (E ≈ 5.8 GPa, ν ≈ 0.34 so E* ≈ 3.3 GPa) and a 170 g ball. Two balls then stay in
+/// (E ≈ 5.8 GPa, ν ≈ 0.34 so E* ≈ 3.3 GPa) and a 170 g pool ball. Two balls then stay in
 /// contact for about 0.27 ms at 7 m/s; Alciatore gives 0.3 ms as typical.
-pub const HERTZ_K: f64 = 3.1e9;
-/// Damping over the ball mass, `α·√(K/2)` per unit mass with
-/// `α = −√5·ln e / √(ln² e + π²)`, for e = [`BALL_RESTITUTION`].
-pub const HERTZ_C: f64 = 1437.0;
+pub const HERTZ_K_POOL: f64 = 3.1e9;
+/// The same for a 142 g, 52.5 mm snooker ball.
+pub const HERTZ_K_SNOOKER: f64 = 3.557e9;
+/// Damping: `C = α·√(K/2)` per unit mass with `α = −√5·ln e / √(ln² e + π²)`, for
+/// e = [`BALL_RESTITUTION`].
+pub const HERTZ_ALPHA: f64 = 0.036_5;
 /// Upper estimate of how long two balls touch (s): decides what counts as a group.
 pub const CONTACT_TIME: f64 = 4.0e-4;
 /// Balls closer than this are frozen together, however soft the hit (m).
@@ -90,14 +71,6 @@ pub const MICRO_STEPS: u32 = 160;
 // `physics/resolve/ball_cushion/han_2005`).
 // ---------------------------------------------------------------------------
 
-/// Height of the cushion nose above the cloth as a fraction of the ball diameter.
-/// WPA spec: 62.5–64.5 % of the ball diameter (pooltool uses h = 0.635·2R).
-pub const CUSHION_HEIGHT_RATIO: f64 = 0.635;
-/// sin θ of the contact angle above the equator: θ = asin(h/R − 1) ≈ 15.7°.
-pub const CUSHION_SIN_THETA: f64 = 2.0 * CUSHION_HEIGHT_RATIO - 1.0;
-/// Ball–cushion friction coefficient (pooltool `f_c = 0.2`; Mathavan et al. 2010
-/// measured 0.14–0.21 for a snooker cushion).
-pub const CUSHION_FRICTION: f64 = 0.2;
 /// Speed-dependent cushion restitution e(v) = E0 − SLOPE·v_n, clamped to [MIN, MAX].
 /// A linear fit to the drop of e with impact speed reported by Mathavan et al. 2010
 /// ("A theoretical analysis of billiard ball-cushion dynamics under cushion

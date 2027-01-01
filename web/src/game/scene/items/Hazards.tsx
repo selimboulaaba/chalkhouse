@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useSettings } from "@/lib/settings";
-import { TABLE_H } from "../../core/constants";
+import { TABLE_H } from "../../core/tables";
 import type { Hazard } from "../../core/pool";
 import { useGame } from "../../core/store";
 import { HazardView, isHazardKind, syncHoles } from "./hazardViews";

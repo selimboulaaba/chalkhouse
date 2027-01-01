@@ -1,7 +1,7 @@
 //! WebSocket message types. Every message is a JSON object tagged by `"t"`.
 
 use chrono::{DateTime, Utc};
-use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Shot, ShotOutcome};
+use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Rules, Shot, ShotOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -74,6 +74,9 @@ pub struct InviteView {
     pub from: User,
     pub match_id: Uuid,
     pub code: String,
+    /// Which game it is, as `pool_core::Rules` names it.
+    #[serde(default)]
+    pub rules: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -90,6 +93,9 @@ pub enum ServerMsg {
         code: String,
         players: Vec<PlayerView>,
         game: Option<Box<Game>>,
+        /// Known before the first rack, for the lobby.
+        #[serde(default)]
+        rules: Rules,
         your_seat: Option<u8>,
         status: String,
         seq: u64,
@@ -154,7 +160,6 @@ impl ServerMsg {
 mod tests {
     use super::*;
     use crate::db::Avatar;
-    use pool_core::Table;
 
     fn user() -> User {
         User { id: Uuid::nil(), username: Some("ann".into()), avatar: Avatar::default() }
@@ -221,7 +226,7 @@ mod tests {
         let before = Game::new();
         let mut after = before.clone();
         let shot = Shot { angle: 0.0, power: 0.9, spin_x: 0.0, spin_y: 0.0 };
-        let (_, outcome) = after.apply_shot(&shot, &Table::standard(), false).unwrap();
+        let (_, outcome) = after.apply_shot(&shot, false).unwrap();
         let msgs = [
             ServerMsg::Shot { shot, seq: 1, shooter: 0, state_before: Box::new(before) },
             ServerMsg::ShotResult { seq: 1, state: Box::new(after.clone()), outcome },
@@ -238,7 +243,7 @@ mod tests {
         let before = Game { phase: pool_core::Phase::Play, ..Game::new_rack(true) };
         let mut after = before.clone();
         let item_use = ItemUse { item: Item::Tv, seat: 1, x: 0.6, z: 0.0, seed: 7 };
-        let (_, outcome) = after.use_item(&item_use, &Table::standard(), false).unwrap();
+        let (_, outcome) = after.use_item(&item_use, false).unwrap();
         let m = ServerMsg::ItemUsed { seq: 2, item_use, state_before: Box::new(before), state: Box::new(after), outcome };
         let json = serde_json::to_string(&m).unwrap();
         assert!(json.starts_with(r#"{"t":"item_used","seq":2,"use":{"item":"tv","seat":1,"#), "{json}");
@@ -253,6 +258,7 @@ mod tests {
             code: "ABC234".into(),
             players: vec![PlayerView { seat: 0, user: user(), connected: true }],
             game: Some(Box::new(Game::new())),
+            rules: Rules::EightBall,
             your_seat: Some(0),
             status: "playing".into(),
             seq: 0,

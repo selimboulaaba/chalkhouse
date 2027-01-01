@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useProfile } from "@/lib/profile";
 import { getSettings, isBound, ITEM_ACTIONS, type KeyAction } from "@/lib/settings";
-import { AIM, BALL_R, BALL_Y, CAMERA, HX, HZ, ITEM, ROOM, SHOT, TABLE_H, WALK } from "../core/constants";
+import { AIM, CAMERA, ITEM, ROOM, SHOT, WALK } from "../core/constants";
+import { BALL_R, BALL_Y, HX, HZ, TABLE_H } from "../core/tables";
 import { director } from "../core/director";
 import { bus } from "../core/events";
 import { bodyMotion } from "../core/gestures";
@@ -82,8 +83,7 @@ export function Rig() {
       lastPowerPush: 0,
       shake: 0,
       raycaster: new THREE.Raycaster(),
-      plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -BALL_Y),
-      cloth: new THREE.Plane(new THREE.Vector3(0, 1, 0), -TABLE_H),
+      plane: new THREE.Plane(new THREE.Vector3(0, 1, 0)),
       hit: new THREE.Vector3(),
       /** Free mouse pointer, for throwing and placing while it isn't grabbed yet. */
       mouse: new THREE.Vector2(),
@@ -105,21 +105,30 @@ export function Rig() {
     return cam.raycaster.ray;
   }, [cam, camera, gl]);
 
+  /** Puts where you look, at this height, in `cam.hit`. Null when you look up. */
+  const lookAt = useCallback(
+    (height: number) => {
+      cam.plane.constant = -height;
+      return castRay().intersectPlane(cam.plane, cam.hit);
+    },
+    [cam, castRay],
+  );
+
   /** Where the selected item would land: the cloth under the crosshair, or under a free mouse pointer. */
   const aimThrow = useCallback(() => {
     const s = useGame.getState();
     const aim = rt.throwAim;
     aim.active = !!s.selectedItem && !s.paused && s.control !== "aim" && s.control !== "placing";
     aim.valid = false;
-    if (!aim.active || !castRay().intersectPlane(cam.cloth, cam.hit)) return;
+    if (!aim.active || !lookAt(TABLE_H)) return;
     aim.valid = Math.abs(cam.hit.x) < HX + ITEM.railSlack && Math.abs(cam.hit.z) < HZ + ITEM.railSlack;
     aim.x = aim.valid ? THREE.MathUtils.clamp(cam.hit.x, -HX + BALL_R, HX - BALL_R) : cam.hit.x;
     aim.z = aim.valid ? THREE.MathUtils.clamp(cam.hit.z, -HZ + BALL_R, HZ - BALL_R) : cam.hit.z;
-  }, [cam, castRay]);
+  }, [cam, castRay, lookAt]);
 
   /** Ball in hand: it goes where you look. */
   const aimPlacing = useCallback(() => {
-    if (!castRay().intersectPlane(cam.plane, cam.hit)) return;
+    if (!lookAt(BALL_Y)) return;
     rt.placing.x = THREE.MathUtils.clamp(cam.hit.x, -HX + 0.03, HX - 0.03);
     rt.placing.z = THREE.MathUtils.clamp(cam.hit.z, -HZ + 0.03, HZ - 0.03);
     rt.placing.valid = rt.engine?.canPlaceCue({ x: rt.placing.x, z: rt.placing.z }) ?? false;
@@ -512,7 +521,7 @@ function followBalls(delta: number): void {
   let n = 0;
   let x = 0;
   let z = 0;
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < rt.ballMoving.length; i++) {
     if (!rt.ballMoving[i]) continue;
     x += rt.ballPos[i * 2];
     z += rt.ballPos[i * 2 + 1];

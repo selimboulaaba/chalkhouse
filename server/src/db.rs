@@ -140,6 +140,7 @@ pub struct MatchRow {
     pub p2: Option<Uuid>,
     pub state: Option<serde_json::Value>,
     pub sabotage: bool,
+    pub rules: String,
 }
 
 impl MatchRow {
@@ -149,7 +150,7 @@ impl MatchRow {
 }
 
 pub async fn match_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<MatchRow>> {
-    sqlx::query_as::<_, MatchRow>("SELECT id, code, status, p1, p2, state, sabotage FROM matches WHERE id = $1")
+    sqlx::query_as::<_, MatchRow>("SELECT id, code, status, p1, p2, state, sabotage, rules FROM matches WHERE id = $1")
         .bind(id)
         .fetch_optional(db)
         .await

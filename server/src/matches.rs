@@ -4,6 +4,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
+use pool_core::Rules;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -38,18 +39,20 @@ pub async fn insert_match(
     p2: Option<Uuid>,
     status: MatchStatus,
     sabotage: bool,
+    rules: Rules,
 ) -> sqlx::Result<(Uuid, String)> {
     let mut attempt = 0;
     loop {
         let id = Uuid::new_v4();
         let code = generate_match_code(&mut rand::thread_rng());
-        let res = sqlx::query("INSERT INTO matches (id, code, status, p1, p2, sabotage) VALUES ($1, $2, $3, $4, $5, $6)")
+        let res = sqlx::query("INSERT INTO matches (id, code, status, p1, p2, sabotage, rules) VALUES ($1, $2, $3, $4, $5, $6, $7)")
             .bind(id)
             .bind(&code)
             .bind(status.as_str())
             .bind(p1)
             .bind(p2)
             .bind(sabotage)
+            .bind(rules.as_str())
             .execute(db)
             .await;
         match res {
@@ -102,12 +105,15 @@ struct CreateBody {
     /// False for a clean game without items.
     #[serde(default = "sabotage_on")]
     sabotage: bool,
+    /// 8-ball unless the client says otherwise.
+    #[serde(default)]
+    rules: Rules,
 }
 
 /// The body is optional: older clients send none.
 fn parse_create(body: &[u8]) -> Option<CreateBody> {
     if body.is_empty() {
-        return Some(CreateBody { sabotage: sabotage_on() });
+        return Some(CreateBody { sabotage: sabotage_on(), rules: Rules::default() });
     }
     serde_json::from_slice(body).ok()
 }
@@ -115,7 +121,7 @@ fn parse_create(body: &[u8]) -> Option<CreateBody> {
 pub async fn create(State(state): State<AppState>, me: AuthUser, body: Bytes) -> AppResult<Json<Value>> {
     me.require_username()?;
     let body = parse_create(&body).ok_or_else(|| AppError::bad_request("invalid match options"))?;
-    let (match_id, code) = insert_match(&state.db, me.user.id, None, MatchStatus::Waiting, body.sabotage).await?;
+    let (match_id, code) = insert_match(&state.db, me.user.id, None, MatchStatus::Waiting, body.sabotage, body.rules).await?;
     Ok(Json(json!({ "match_id": match_id, "code": code })))
 }
 
@@ -135,6 +141,7 @@ pub async fn join_by_code(State(state): State<AppState>, me: AuthUser, Path(code
 struct HistoryRow {
     id: Uuid,
     code: String,
+    rules: String,
     winner: Option<Uuid>,
     created_at: DateTime<Utc>,
     ended_at: Option<DateTime<Utc>>,
@@ -147,6 +154,7 @@ struct HistoryRow {
 struct HistoryItem {
     match_id: Uuid,
     code: String,
+    rules: String,
     opponent: Option<User>,
     /// "win" or "loss" from the caller's point of view.
     result: &'static str,
@@ -156,7 +164,7 @@ struct HistoryItem {
 
 pub async fn history(State(state): State<AppState>, me: AuthUser) -> AppResult<Json<Value>> {
     let rows = sqlx::query_as::<_, HistoryRow>(
-        "SELECT m.id, m.code, m.winner, m.created_at, m.ended_at, \
+        "SELECT m.id, m.code, m.rules, m.winner, m.created_at, m.ended_at, \
                 u.id AS opp_id, u.username::text AS opp_username, u.avatar AS opp_avatar \
          FROM matches m \
          LEFT JOIN users u ON u.id = CASE WHEN m.p1 = $1 THEN m.p2 ELSE m.p1 END \
@@ -171,6 +179,7 @@ pub async fn history(State(state): State<AppState>, me: AuthUser) -> AppResult<J
         .map(|r| HistoryItem {
             match_id: r.id,
             code: r.code,
+            rules: r.rules,
             opponent: match (r.opp_id, r.opp_avatar) {
                 (Some(id), Some(avatar)) => Some(User { id, username: r.opp_username, avatar: avatar.0 }),
                 _ => None,
@@ -207,6 +216,15 @@ mod tests {
     fn create_body_should_be_optional_and_default_to_sabotage() {
         let on = |b: &str| parse_create(b.as_bytes()).map(|b| b.sabotage);
         assert_eq!((on(""), on("{}"), on(r#"{"sabotage":false}"#), on("nope")), (Some(true), Some(true), Some(false), None));
+    }
+
+    #[test]
+    fn create_body_should_take_known_games_only() {
+        let rules = |b: &str| parse_create(b.as_bytes()).map(|b| b.rules);
+        assert_eq!(
+            (rules("{}"), rules(r#"{"rules":"snooker"}"#), rules(r#"{"rules":"nine_ball"}"#), rules(r#"{"rules":"darts"}"#)),
+            (Some(Rules::EightBall), Some(Rules::Snooker), Some(Rules::NineBall), None)
+        );
     }
 
     #[test]

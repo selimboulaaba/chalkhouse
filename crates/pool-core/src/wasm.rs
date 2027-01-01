@@ -4,9 +4,8 @@ use crate::bot::{self, BotLevel};
 use crate::physics::{simulate, Knock, Shot};
 use crate::predict::predict;
 use crate::economy;
-use crate::rules::Game;
+use crate::rules::{Game, Rules};
 use crate::sabotage::{Item, ItemUse};
-use crate::table::Table;
 use crate::vec::V2;
 use wasm_bindgen::prelude::*;
 
@@ -25,7 +24,6 @@ fn parse_level(level: &str) -> BotLevel {
 #[wasm_bindgen]
 pub struct PoolGame {
     game: Game,
-    table: Table,
     last_frames: Vec<f32>,
 }
 
@@ -33,17 +31,17 @@ pub struct PoolGame {
 impl PoolGame {
     #[wasm_bindgen(constructor)]
     pub fn new() -> PoolGame {
-        PoolGame { game: Game::new(), table: Table::standard(), last_frames: Vec::new() }
+        PoolGame { game: Game::new(), last_frames: Vec::new() }
     }
 
     pub fn reset(&mut self) {
         self.game = Game::new();
     }
 
-    /// Fresh rack with sabotage allowed or not.
+    /// Fresh rack with sabotage allowed or not. `rules`: see `Rules::as_str`.
     #[wasm_bindgen(js_name = resetRack)]
-    pub fn reset_rack(&mut self, sabotage: bool) {
-        self.game = Game::new_rack(sabotage);
+    pub fn reset_rack(&mut self, sabotage: bool, rules: &str) {
+        self.game = Game::rack(Rules::parse(rules), sabotage);
     }
 
     /// Uses an item (`ItemUse` JSON). Returns `{outcome, events, duration}` JSON; for
@@ -51,7 +49,7 @@ impl PoolGame {
     #[wasm_bindgen(js_name = useItem)]
     pub fn use_item(&mut self, use_json: &str) -> Result<String, JsError> {
         let u: ItemUse = serde_json::from_str(use_json).map_err(js_err)?;
-        let (sim, outcome) = self.game.use_item(&u, &self.table, true).map_err(js_err)?;
+        let (sim, outcome) = self.game.use_item(&u, true).map_err(js_err)?;
         self.last_frames = sim.frames;
         let out = serde_json::json!({ "outcome": outcome, "events": sim.events, "duration": sim.duration });
         Ok(out.to_string())
@@ -90,9 +88,10 @@ impl PoolGame {
         Ok(())
     }
 
+    /// The table a game is played on.
     #[wasm_bindgen(js_name = tableJson)]
-    pub fn table_json(&self) -> Result<String, JsError> {
-        serde_json::to_string(&self.table).map_err(js_err)
+    pub fn table_json(&self, rules: &str) -> Result<String, JsError> {
+        serde_json::to_string(Rules::parse(rules).table()).map_err(js_err)
     }
 
     #[wasm_bindgen(js_name = canPlaceCue)]
@@ -112,7 +111,7 @@ impl PoolGame {
     pub fn apply_shot(&mut self, angle: f64, power: f64, spin_x: f64, spin_y: f64, knocks_json: &str) -> Result<String, JsError> {
         let shot = Shot { angle, power, spin_x, spin_y };
         let knocks: Vec<Knock> = serde_json::from_str(knocks_json).map_err(js_err)?;
-        let (sim, outcome) = self.game.apply_shot_knocked(&shot, &knocks, &self.table, true).map_err(js_err)?;
+        let (sim, outcome) = self.game.apply_shot_knocked(&shot, &knocks, true).map_err(js_err)?;
         self.last_frames = sim.frames;
         let out = serde_json::json!({ "outcome": outcome, "events": sim.events, "duration": sim.duration });
         Ok(out.to_string())
@@ -122,7 +121,7 @@ impl PoolGame {
     #[wasm_bindgen(js_name = simulateOnly)]
     pub fn simulate_only(&mut self, angle: f64, power: f64, spin_x: f64, spin_y: f64) -> Result<String, JsError> {
         let mut balls = self.game.balls;
-        let sim = simulate(&mut balls, &Shot { angle, power, spin_x, spin_y }, &self.table, true);
+        let sim = simulate(&mut balls, &Shot { angle, power, spin_x, spin_y }, self.game.table(), true);
         self.last_frames = sim.frames;
         serde_json::to_string(&sim.events).map_err(js_err)
     }
@@ -134,14 +133,14 @@ impl PoolGame {
 
     #[wasm_bindgen(js_name = predictAim)]
     pub fn predict_aim(&self, angle: f64) -> Result<String, JsError> {
-        serde_json::to_string(&predict(&self.game.balls, &self.table, angle)).map_err(js_err)
+        serde_json::to_string(&predict(&self.game.balls, self.game.table(), angle)).map_err(js_err)
     }
 
     /// `level`: "easy" | "medium" | "hard". Returns `{place, shot}` JSON without applying it.
     #[wasm_bindgen(js_name = botMove)]
     pub fn bot_move(&self, level: &str, seed: u32) -> Result<String, JsError> {
         let level = parse_level(level);
-        let mv = bot::choose(&self.game, &self.table, level, u64::from(seed) * 2_654_435_761 + 1);
+        let mv = bot::choose(&self.game, level, u64::from(seed) * 2_654_435_761 + 1);
         serde_json::to_string(&mv).map_err(js_err)
     }
 }

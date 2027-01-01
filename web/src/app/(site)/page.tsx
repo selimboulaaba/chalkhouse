@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
-import { Avatar, BallFace, Button, ItemIcon, Kbd, LinkButton, Logo } from "@/ui";
+import { Avatar, Button, ItemIcon, Kbd, LinkButton, Logo } from "@/ui";
+import { Ways } from "../_components/GamePicker";
 import { HeroTable } from "../_components/HeroTable";
 import { PlayBotLink, SabotageSwitch } from "../_components/SabotageSwitch";
 import { LandingRedirect } from "../_components/LandingRedirect";
@@ -11,7 +11,7 @@ import roomShot from "../_components/shots/room.webp";
 import breakShot from "../_components/shots/break.webp";
 
 export const metadata: Metadata = {
-  title: { absolute: "Chalkhouse: 8-ball with your friends" },
+  title: { absolute: "Chalkhouse: pool and snooker with your friends" },
 };
 
 const FRIENDS = [
@@ -40,12 +40,6 @@ const CONTROLS: Array<{ keys: string[]; text: string }> = [
   { keys: ["F"], text: "Pick up the TV. Yes, to throw it." },
 ];
 
-const WAYS = [
-  { n: 1, href: "/play/solo?mode=practice", name: "Practice", text: "The table to yourself. Work on the break or a tricky bank shot." },
-  { n: 8, href: "/play/solo?mode=bot&level=medium", name: "The house bot", text: "Easy, medium or hard. Good for a quick rack before your friends show up." },
-  { n: 11, href: "/login", name: "A friend, online", text: "Full 8-ball rules. You see their avatar walk the table and line up." },
-];
-
 export default function LandingPage() {
   return (
     <>
@@ -57,7 +51,7 @@ export default function LandingPage() {
               Pool night, wherever your friends are.
             </h1>
             <p className={styles.heroLede} data-cushion>
-              Walk up to a real table, line up your shot and play 8‑ball against a friend or the house bot. It all runs in your
+              Walk up to a real table, line up your shot and play 8‑ball, 9‑ball or snooker against a friend or the house bot. It all runs in your
               browser.
             </p>
             <div className={styles.heroActions} data-cushion>
@@ -174,19 +168,7 @@ export default function LandingPage() {
           <h2 id="ways-title" className={styles.sectionTitle}>
             Pick a table
           </h2>
-          <ul>
-            {WAYS.map((w) => (
-              <li key={w.name}>
-                <Link href={w.href} className={styles.way}>
-                  <svg viewBox="-57 -57 114 114" className={styles.wayBall} aria-hidden="true">
-                    <BallFace n={w.n} />
-                  </svg>
-                  <span className={styles.wayName}>{w.name}</span>
-                  <span className={styles.wayText}>{w.text}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <Ways />
         </section>
       </main>
       <footer className={styles.footer}>

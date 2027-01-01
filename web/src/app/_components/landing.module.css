@@ -333,6 +333,17 @@
   margin-top: clamp(24px, 4vw, 48px);
 }
 
+/* The game, and under it the kind of snooker. */
+.games {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.wayGames {
+  margin-top: clamp(20px, 3vw, 32px);
+}
+
 .ways li + li {
   border-top: 3px solid var(--text);
 }

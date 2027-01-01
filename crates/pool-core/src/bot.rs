@@ -4,7 +4,7 @@
 use crate::consts::*;
 use crate::physics::Shot;
 use crate::predict::predict;
-use crate::rules::{Game, Phase};
+use crate::rules::{cue_home, Game, Phase};
 use crate::sabotage::{Item, ItemRng, ItemUse};
 use crate::table::Table;
 use crate::vec::V2;
@@ -55,14 +55,10 @@ impl Rng {
     }
 }
 
-fn pocket_aim_point(table: &Table, pocket: usize) -> V2 {
-    let c = table.pockets[pocket].center;
-    // Aim at the throat, a little toward the table center.
-    c - c.norm() * 0.035
-}
-
 struct Candidate {
     angle: f64,
+    /// Lower is an easier pot: long shots and thin cuts are hard.
+    difficulty: f64,
     place: Option<V2>,
 }
 
@@ -70,18 +66,22 @@ fn angle_of(v: V2) -> f64 {
     v.z.atan2(v.x)
 }
 
-fn candidates(game: &Game, table: &Table, seat: u8, ball_in_hand: bool) -> Vec<Candidate> {
+fn candidates(game: &Game, seat: u8, ball_in_hand: bool) -> Vec<Candidate> {
+    let table = game.table();
     let mut out = Vec::new();
     for target in game.legal_targets(seat) {
         let tp = game.balls[target].pos;
-        for pocket in 0..6 {
-            let aim = pocket_aim_point(table, pocket);
+        for aim in table.pockets.map(|p| p.mouth) {
             let to_pocket = (aim - tp).norm();
-            let ghost = tp - to_pocket * BALL_D;
-            if !Table::inside_playfield(ghost) {
+            let ghost = tp - to_pocket * table.ball_d();
+            if !table.inside_playfield(ghost) {
                 continue;
             }
-            let place = if ball_in_hand {
+            let place = if ball_in_hand && game.kitchen_only {
+                // Only the D: take the spot with the straightest line.
+                let cut = |p: &V2| (ghost - *p).norm().dot(to_pocket);
+                d_spots(table).filter(|&p| game.can_place_cue(p)).max_by(|a, b| cut(a).total_cmp(&cut(b)))
+            } else if ball_in_hand {
                 [0.25, 0.4, 0.15, 0.6]
                     .iter()
                     .map(|&dist| ghost - to_pocket * dist)
@@ -98,7 +98,8 @@ fn candidates(game: &Game, table: &Table, seat: u8, ball_in_hand: bool) -> Vec<C
                 continue;
             }
             // Cut angles beyond ~75° are unreliable.
-            if to_ghost.norm().dot(to_pocket) < 0.26 {
+            let cut = to_ghost.norm().dot(to_pocket);
+            if cut < 0.26 {
                 continue;
             }
             let angle = angle_of(to_ghost);
@@ -107,24 +108,44 @@ fn candidates(game: &Game, table: &Table, seat: u8, ball_in_hand: bool) -> Vec<C
             if predict(&probe, table, angle).hit_ball != Some(target as u8) {
                 continue;
             }
-            out.push(Candidate { angle, place });
+            out.push(Candidate { angle, difficulty: (to_ghost.len() + (aim - tp).len()) / cut, place });
         }
+    }
+    if game.rules.is_snooker() {
+        // 15 reds into six pockets is too many shots to simulate: keep the easiest.
+        out.sort_by(|a, b| a.difficulty.total_cmp(&b.difficulty));
+        out.truncate(MAX_SNOOKER_SHOTS);
     }
     out
 }
 
-fn score(game: &Game, table: &Table, seat: u8) -> f64 {
+/// Pots the bot simulates per visit in snooker.
+const MAX_SNOOKER_SHOTS: usize = 12;
+
+/// Places worth trying inside the D.
+fn d_spots(t: &Table) -> impl Iterator<Item = V2> + '_ {
+    [(0.1, 0.0), (0.1, 0.55), (0.1, -0.55), (0.1, 0.9), (0.1, -0.9), (0.6, 0.3), (0.6, -0.3)]
+        .into_iter()
+        .map(|(x, z)| V2::new(t.baulk_x - x * t.d_radius, z * t.d_radius))
+}
+
+fn score(game: &Game, seat: u8) -> f64 {
     if let Some(w) = game.winner {
         return if w == seat { 10_000.0 } else { -10_000.0 };
+    }
+    if let Some(s) = &game.snooker {
+        let lead = f64::from(s.scores[usize::from(seat)]) - f64::from(s.scores[usize::from(1 - seat)]);
+        let shots = if game.turn == seat { 300.0 + 25.0 * candidates(game, seat, false).len() as f64 } else { 0.0 };
+        return lead * 25.0 + shots;
     }
     if game.turn != seat {
         return if game.ball_in_hand { -600.0 } else { -50.0 };
     }
     // Shooting again: reward the number of makeable shots left.
-    300.0 + 25.0 * candidates(game, table, seat, false).len() as f64
+    300.0 + 25.0 * candidates(game, seat, false).len() as f64
 }
 
-pub fn choose(game: &Game, table: &Table, level: BotLevel, seed: u64) -> BotMove {
+pub fn choose(game: &Game, level: BotLevel, seed: u64) -> BotMove {
     let seat = game.turn;
     let mut rng = Rng(seed | 1);
     // The bot plans as if the table were clean: sabotage has to work on it too.
@@ -135,15 +156,18 @@ pub fn choose(game: &Game, table: &Table, level: BotLevel, seed: u64) -> BotMove
     let game = &clean;
     let noise = level.aim_noise() * if cursed { 2.0 } else { 1.0 } + if cursed { 0.015 } else { 0.0 };
 
+    if game.phase == Phase::Break && game.rules.is_snooker() {
+        return snooker_break(game, &mut rng);
+    }
     if game.phase == Phase::Break {
-        let place = V2::new(HEAD_SPOT_X, (rng.next_f64() - 0.5) * 0.2);
+        let place = V2::new(game.table().baulk_x, (rng.next_f64() - 0.5) * 0.2);
         let apex = game.balls[1].pos;
         let angle = angle_of(apex - place) + rng.gauss() * 0.002;
         return BotMove { place: Some(place), shot: Shot { angle, power: 0.95, spin_x: 0.0, spin_y: -0.1 } };
     }
 
     let ball_in_hand = game.ball_in_hand;
-    let cands = candidates(game, table, seat, ball_in_hand);
+    let cands = candidates(game, seat, ball_in_hand);
     let mut best: Option<(f64, BotMove)> = None;
 
     for c in &cands {
@@ -155,10 +179,10 @@ pub fn choose(game: &Game, table: &Table, level: BotLevel, seed: u64) -> BotMove
                 }
             }
             let shot = Shot { angle: c.angle, power, spin_x: 0.0, spin_y: 0.0 };
-            if g.apply_shot(&shot, table, false).is_err() {
+            if g.apply_shot(&shot, false).is_err() {
                 continue;
             }
-            let s = score(&g, table, seat) - power * 10.0;
+            let s = score(&g, seat) - power * 10.0;
             if best.as_ref().is_none_or(|(bs, _)| s > *bs) {
                 best = Some((s, BotMove { place: c.place, shot }));
             }
@@ -171,27 +195,51 @@ pub fn choose(game: &Game, table: &Table, level: BotLevel, seed: u64) -> BotMove
     mv
 }
 
-/// No clean pot: roll toward the nearest legal ball so at least it isn't a foul.
+/// A thin clip on the end red of the back row, so the pack stays mostly closed.
+fn snooker_break(game: &Game, rng: &mut Rng) -> BotMove {
+    let side = if rng.next_f64() < 0.5 { 1.0 } else { -1.0 };
+    let table = game.table();
+    let place = V2::new(table.baulk_x - 0.02, side * table.d_radius * 0.5);
+    let rows = game.rules.red_rows();
+    let last = rows * (rows + 1) / 2;
+    let red = game.balls[if side > 0.0 { last } else { last + 1 - rows }].pos;
+    let angle = angle_of(V2::new(red.x, red.z + side * table.ball_r * 1.3) - place) + rng.gauss() * 0.001;
+    BotMove { place: Some(place), shot: Shot { angle, power: 0.5, spin_x: 0.0, spin_y: 0.0 } }
+}
+
+/// No clean pot: roll toward the nearest legal ball in sight so at least it isn't a foul. With
+/// none in sight, look for a way round by rail.
 fn fallback(game: &Game, seat: u8) -> BotMove {
+    let table = game.table();
     let mut place = None;
     if game.ball_in_hand {
-        place = [V2::new(HEAD_SPOT_X, 0.0), V2::new(0.0, 0.0), V2::new(-0.3, 0.3), V2::new(-0.3, -0.3)]
-            .into_iter()
-            .find(|&p| game.can_place_cue(p));
+        let spots = [cue_home(game.rules), V2::new(0.0, 0.0), V2::new(-0.3, 0.3), V2::new(-0.3, -0.3)];
+        place = spots.into_iter().chain(d_spots(table)).find(|&p| game.can_place_cue(p));
     }
     let cue = place.unwrap_or(game.balls[CUE].pos);
-    let target = game
-        .legal_targets(seat)
-        .into_iter()
-        .min_by(|&a, &b| {
-            let da = (game.balls[a].pos - cue).len();
-            let db = (game.balls[b].pos - cue).len();
-            da.total_cmp(&db)
+    let mut targets = game.legal_targets(seat);
+    targets.sort_by(|&a, &b| (game.balls[a].pos - cue).len().total_cmp(&(game.balls[b].pos - cue).len()));
+    let straight = |id: usize| angle_of(game.balls[id].pos - cue);
+    let mut placed = game.clone();
+    placed.balls[CUE].pos = cue;
+
+    let power = 0.45;
+    let direct = targets.iter().find(|&&id| predict(&placed.balls, table, straight(id)).hit_ball == Some(id as u8)).map(|&id| straight(id));
+    let angle = direct
+        .or_else(|| {
+            (0..ESCAPES).map(|i| f64::from(i) * std::f64::consts::TAU / f64::from(ESCAPES)).find(|&angle| {
+                let shot = Shot { angle, power, spin_x: 0.0, spin_y: 0.0 };
+                // Anything straight at a ball is known to be the wrong one.
+                predict(&placed.balls, table, angle).hit_ball.is_none()
+                    && placed.clone().apply_shot(&shot, false).is_ok_and(|(_, out)| out.foul.is_none())
+            })
         })
-        .map(|id| game.balls[id].pos)
-        .unwrap_or(V2::new(FOOT_SPOT_X, 0.0));
-    BotMove { place, shot: Shot { angle: angle_of(target - cue), power: 0.45, spin_x: 0.0, spin_y: 0.0 } }
+        .unwrap_or_else(|| targets.first().map_or(0.0, |&id| straight(id)));
+    BotMove { place, shot: Shot { angle, power, spin_x: 0.0, spin_y: 0.0 } }
 }
+
+/// Directions tried to get out of a snooker.
+const ESCAPES: u32 = 48;
 
 /// Sabotage the bot (the seat not shooting) would like to use now, or `None` if it
 /// behaves. Hazards go on the line between the cue ball and the player's nearest target.

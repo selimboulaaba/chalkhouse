@@ -2,7 +2,7 @@
 
 use crate::consts::*;
 use crate::physics::Ball;
-use crate::table::Table;
+use crate::table::{Segment, Table};
 use crate::vec::{closest_on_segment, V2};
 use serde::Serialize;
 
@@ -20,11 +20,11 @@ pub struct AimPrediction {
 }
 
 const MARCH_STEP: f64 = 0.0015;
-const MAX_RANGE: f64 = 3.2;
 
 pub fn predict(balls: &[Ball; BALL_COUNT], table: &Table, angle: f64) -> AimPrediction {
     let c = balls[CUE].pos;
     let d = V2::from_angle(angle);
+    let (ball_r, ball_d) = (table.ball_r, table.ball_d());
 
     let mut best_t = f64::MAX;
     let mut hit = None;
@@ -35,7 +35,7 @@ pub fn predict(balls: &[Ball; BALL_COUNT], table: &Table, angle: f64) -> AimPred
         // |c + d t - p|² = (2R)²
         let m = c - b.pos;
         let bq = m.dot(d);
-        let cq = m.len_sq() - BALL_D * BALL_D;
+        let cq = m.len_sq() - ball_d * ball_d;
         let disc = bq * bq - cq;
         if disc < 0.0 {
             continue;
@@ -49,10 +49,12 @@ pub fn predict(balls: &[Ball; BALL_COUNT], table: &Table, angle: f64) -> AimPred
 
     let mut t = 0.0;
     let mut rail = None;
-    let limit = best_t.min(MAX_RANGE);
+    let limit = best_t.min(2.0 * (table.hx + table.hz));
     while t < limit {
         let p = c + d * t;
-        if let Some(seg) = table.cushions.iter().find(|s| (p - closest_on_segment(p, s.a, s.b)).len_sq() < BALL_R * BALL_R) {
+        let touched = |s: &&Segment| (p - closest_on_segment(p, s.a, s.b)).len_sq() < ball_r * ball_r;
+        let hit_rail = if table.is_open(p) { None } else { table.cushions.iter().find(touched) };
+        if let Some(seg) = hit_rail {
             let n = (p - closest_on_segment(p, seg.a, seg.b)).norm();
             rail = Some((t, d - n * (2.0 * d.dot(n))));
             break;

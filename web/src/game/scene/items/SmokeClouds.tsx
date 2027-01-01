@@ -3,7 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { useSettings } from "@/lib/settings";
-import { TABLE_H } from "../../core/constants";
+import { TABLE_H } from "../../core/tables";
 import type { Curse } from "../../core/pool";
 import { useGame } from "../../core/store";
 import { mood } from "./mood";

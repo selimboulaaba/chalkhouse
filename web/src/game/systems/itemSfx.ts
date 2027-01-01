@@ -2,7 +2,7 @@
 // little synthesis for hums and rubbing cloth. Everything goes through the table bus of
 // audio.ts, so volume, mute and its limiter apply here too.
 
-import { TABLE_H } from "../core/constants";
+import { TABLE_H } from "../core/tables";
 import { bus, type GameEvents, type SoundSpot } from "../core/events";
 import { rt } from "../core/runtime";
 import { heardAt } from "./ear";

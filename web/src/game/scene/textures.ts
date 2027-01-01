@@ -2,7 +2,8 @@
 // Cached so remounting the scene doesn't regenerate them.
 
 import * as THREE from "three";
-import { BALL_COLORS } from "../core/constants";
+import { isSnooker, type Rules } from "@/lib/games";
+import { ballColor, isStripe } from "../core/ballset";
 
 const cache = new Map<string, THREE.Texture>();
 
@@ -38,15 +39,16 @@ function rng(seed: number): () => number {
   };
 }
 
-/** Equirectangular ball face: base color, stripe band, number discs front and back. */
-export function ballTexture(id: number): THREE.Texture {
-  const key = `ball-${id}`;
+/** Equirectangular ball face: base color, stripe band, number discs front and back. Plain in snooker. */
+export function ballTexture(id: number, rules: Rules): THREE.Texture {
+  const plain = isSnooker(rules) && id !== 0;
+  const color = ballColor(id, rules);
+  const key = plain ? `plain-${color}` : `ball-${id}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const [c, g] = canvas(1024, 512);
-  const color = BALL_COLORS[id];
+  const [c, g] = plain ? canvas(8, 8) : canvas(1024, 512);
   const ivory = "#F4EFE4";
-  const stripe = id >= 9;
+  const stripe = isStripe(id, rules);
   g.fillStyle = stripe || id === 0 ? ivory : color;
   g.fillRect(0, 0, 1024, 512);
   if (stripe) {
@@ -64,7 +66,7 @@ export function ballTexture(id: number): THREE.Texture {
     g.beginPath();
     g.arc(512, 20, 14, 0, Math.PI * 2);
     g.fill();
-  } else {
+  } else if (!plain) {
     for (const u of [0.25, 0.75]) {
       const x = 1024 * u;
       g.fillStyle = ivory;

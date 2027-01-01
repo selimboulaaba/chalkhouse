@@ -1,9 +1,5 @@
 import type { Vector3 } from "three";
-import { HX, HZ, RAIL_W, WALK } from "./constants";
-
-/** Half extents of the table footprint the avatar can't walk through. */
-export const BLOCK_X = HX + RAIL_W + 0.06 + WALK.bodyRadius;
-export const BLOCK_Z = HZ + RAIL_W + 0.06 + WALK.bodyRadius;
+import { BLOCK_X, BLOCK_Z, TABLE_OUT_X, TABLE_OUT_Z } from "./tables";
 
 /** Where a player stands to shoot: behind the cue ball, just outside the table. */
 export function standPoint(cx: number, cz: number, angle: number): { x: number; z: number; yaw: number } {
@@ -30,8 +26,8 @@ export function resolveTableCollision(p: { x: number; z: number }): void {
 
 /** Distance from a point to the table's outer rail edge (0 when touching). */
 export function distanceToTable(x: number, z: number): number {
-  const ex = Math.max(Math.abs(x) - (HX + RAIL_W), 0);
-  const ez = Math.max(Math.abs(z) - (HZ + RAIL_W), 0);
+  const ex = Math.max(Math.abs(x) - TABLE_OUT_X, 0);
+  const ez = Math.max(Math.abs(z) - TABLE_OUT_Z, 0);
   return Math.hypot(ex, ez);
 }
 

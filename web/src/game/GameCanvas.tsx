@@ -5,10 +5,12 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useState } from "react";
 import * as THREE from "three";
 import { COSMETICS } from "@/lib/economy";
+import { isSnooker } from "@/lib/games";
 import { DEFAULT_SETTINGS, useSettings } from "@/lib/settings";
 import { rt } from "./core/runtime";
 import { useGame, type AvatarLook } from "./core/store";
 import { AimGuide, KitchenLine } from "./scene/AimGuide";
+import { TableMarks } from "./scene/TableMarks";
 import { PocketFx } from "./scene/PocketFx";
 import { Avatar } from "./scene/Avatar";
 import { Balls } from "./scene/Balls";
@@ -45,6 +47,7 @@ export function GameCanvas() {
   const seats = useGame((s) => s.seats);
   const mySeat = useGame((s) => s.mySeat);
   const mode = useGame((s) => s.mode);
+  const rules = useGame((s) => s.rules);
   const resolutionScale = useSettings((s) => s.resolutionScale);
   const adaptive = useSettings((s) => s.adaptiveResolution);
   const shadows = useSettings((s) => s.shadows);
@@ -64,7 +67,10 @@ export function GameCanvas() {
   const rival = mode === "practice" ? null : seats[1 - mySeat];
   const engine = rt.engine;
   // Your own table wears your cloth, whoever you play against.
-  const cloth = COSMETICS.cloth.find((c) => c.id === me?.avatar.cloth)?.color;
+  const mine = me?.avatar.cloth;
+  // Snooker is played on green: the free blue is for pool.
+  const clothId = isSnooker(rules) && (!mine || mine === "blue") ? "green" : mine;
+  const cloth = COSMETICS.cloth.find((c) => c.id === clothId)?.color;
 
   return (
     <Canvas
@@ -95,7 +101,8 @@ export function GameCanvas() {
         <Hall shadows={shadows} roomDetail={roomDetail} />
         {engine && control !== "loading" && (
           <>
-            <Table table={engine.table} cloth={cloth} />
+            <Table key={rules} table={engine.table(rules)} cloth={cloth} />
+            <TableMarks />
             <Balls />
             <Cue body={rt.me} cue={me?.avatar.cue} />
             {rival && <Cue body={rt.other} cue={rival.avatar.cue} />}

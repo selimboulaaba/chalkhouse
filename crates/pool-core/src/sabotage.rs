@@ -2,10 +2,9 @@
 //! All limits live here, inside `Game`, so the server and solo play enforce the same
 //! rules. What a player *owns* is not known here: the caller checks inventory first.
 
-use crate::consts::*;
 use crate::physics::{run, Ball, SimResult};
-use crate::rules::{Game, Phase, RuleError};
-use crate::table::Table;
+use crate::rules::{cue_home, Game, Phase, RuleError, Rules};
+use crate::snooker::is_colour;
 use crate::vec::V2;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -269,9 +268,9 @@ pub(crate) fn apply_hazards(ball: &mut Ball, hazards: &[Hazard], t: f64, dt: f64
 }
 
 impl Game {
-    /// A fresh rack, with or without sabotage allowed.
+    /// A fresh 8-ball rack, with or without sabotage allowed.
     pub fn new_rack(sabotage: bool) -> Self {
-        Self { sabotage, ..Self::new() }
+        Self::rack(Rules::EightBall, sabotage)
     }
 
     pub fn is_cursed(&self, seat: u8, kind: Item) -> bool {
@@ -314,14 +313,16 @@ impl Game {
     }
 
     /// Uses an item. On error the game is unchanged. Only shocks return frames and events.
-    pub fn use_item(&mut self, u: &ItemUse, table: &Table, record_frames: bool) -> Result<(SimResult, ItemOutcome), RuleError> {
+    pub fn use_item(&mut self, u: &ItemUse, record_frames: bool) -> Result<(SimResult, ItemOutcome), RuleError> {
         self.check_item(u.seat, u.item)?;
+        let table = self.table();
         let mut pos = V2::ZERO;
         if u.item.needs_target() {
-            if !u.x.is_finite() || !u.z.is_finite() || u.x.abs() > HX + LANDING_SLACK || u.z.abs() > HZ + LANDING_SLACK {
+            if !u.x.is_finite() || !u.z.is_finite() || u.x.abs() > table.hx + LANDING_SLACK || u.z.abs() > table.hz + LANDING_SLACK {
                 return Err(RuleError::MissedTable);
             }
-            pos = V2::new(u.x.clamp(-HX + BALL_R, HX - BALL_R), u.z.clamp(-HZ + BALL_R, HZ - BALL_R));
+            let (x, z) = (table.hx - table.ball_r, table.hz - table.ball_r);
+            pos = V2::new(u.x.clamp(-x, x), u.z.clamp(-z, z));
         }
         let wiped = if u.item == Item::Towel {
             let nearest = self
@@ -359,7 +360,7 @@ impl Game {
         let mut rng = ItemRng::new(u.seed);
         match u.item.class() {
             ItemClass::Shock => {
-                sim = self.shock(u.item, pos, &mut rng, table, record_frames);
+                sim = self.shock(u.item, pos, &mut rng, record_frames);
                 out.respotted = self.respot_missing(&sim);
             }
             ItemClass::Hazard => {
@@ -391,7 +392,7 @@ impl Game {
     }
 
     /// Something heavy lands at `pos`: balls fly outward, harder the closer they were.
-    fn shock(&mut self, item: Item, pos: V2, rng: &mut ItemRng, table: &Table, record_frames: bool) -> SimResult {
+    fn shock(&mut self, item: Item, pos: V2, rng: &mut ItemRng, record_frames: bool) -> SimResult {
         let (reach, speed) = if item == Item::Tv { (0.85, 2.8) } else { (0.4, 1.2) };
         for b in self.balls.iter_mut().filter(|b| b.on_table) {
             let away = b.pos - pos;
@@ -405,7 +406,7 @@ impl Game {
             let dir = V2::new(dir.x - dir.z * jitter, dir.z + dir.x * jitter).norm();
             b.vel = dir * (speed * scale * (1.0 - d / reach));
         }
-        run(&mut self.balls, &[], table, record_frames)
+        run(&mut self.balls, &[], self.rules.table(), record_frames)
     }
 
     /// A shock never pots anything: whatever fell goes back on the table.
@@ -420,8 +421,11 @@ impl Game {
             .collect();
         fallen.sort_unstable();
         for &id in &fallen {
-            let x = if id == 0 { HEAD_SPOT_X } else { FOOT_SPOT_X };
-            let p = self.free_spot(V2::new(x, 0.0));
+            if self.rules.is_snooker() && is_colour(usize::from(id)) {
+                self.respot_colour(usize::from(id));
+                continue;
+            }
+            let p = self.free_spot(if id == 0 { cue_home(self.rules) } else { V2::new(self.table().foot_x, 0.0) });
             self.balls[usize::from(id)] = Ball::at(p);
         }
         fallen

@@ -2,9 +2,10 @@
 // player out of these) and its physics colliders. All numbers in meters; the table is at the
 // origin with its long axis on x. Walls: back = -z, front = +z, west = -x, east = +x.
 //
-// Rule: nothing stands within LANE of the table rails, so a shot can be played from every side.
+// Rule: nothing stands within LANE of the rails of either table, so a shot can be played from every side.
 
-import { CUSHION_DEPTH, CUSHION_H, HX, HZ, RAIL_W, ROOM, TABLE_H, TABLE_L } from "../../core/constants";
+import { ROOM } from "../../core/constants";
+import type { TableSpec } from "../../core/tables";
 import type { SurfaceName } from "../../systems/impacts";
 import type { RoomMatKey } from "./materials";
 
@@ -13,14 +14,12 @@ export type Blocker = { x: number; z: number; hx: number; hz: number };
 export type ColliderBox = { x: number; y: number; z: number; hx: number; hy: number; hz: number; ry?: number; on?: SurfaceName };
 
 /** The rug under the table. */
-export const TABLE_RUG = { w: TABLE_L + 2.4, d: 3.6 };
+export const tableRug = (t: TableSpec) => ({ w: t.hx * 2 + 2.4, d: t.hz * 2 + 2.33 });
 
 const { halfX: W, halfZ: D } = ROOM;
 
 /** Minimum free floor between the table rails and any furniture. */
 export const LANE = 1.3;
-export const TABLE_OUT_X = HX + RAIL_W;
-export const TABLE_OUT_Z = HZ + RAIL_W;
 
 // ---------------------------------------------------------------- zones
 
@@ -118,25 +117,25 @@ export const PLAYER_BOUNDS = { minX: -W + 0.45, maxX: W - 1.0, minZ: -D + 0.4, m
 
 // ---------------------------------------------------------------- physics colliders
 
-const TX = TABLE_OUT_X + 0.04;
-const TZ = TABLE_OUT_Z + 0.04;
 /** Bed up to the cloth, then the cushions and the higher wooden rails around it, so things
  *  land on the cloth among the balls. */
-export const TABLE_COLLIDERS: ColliderBox[] = [
-  { x: 0, y: TABLE_H / 2, z: 0, hx: TX, hy: TABLE_H / 2, hz: TZ, on: "cloth" },
-  ...[-1, 1].flatMap((s): ColliderBox[] => {
-    const cushion = { y: TABLE_H + CUSHION_H / 2, hy: CUSHION_H / 2, on: "rail" as const };
-    const rail = { y: TABLE_H + 0.04, hy: 0.04 };
-    const inX = HX + CUSHION_DEPTH;
-    const inZ = HZ + CUSHION_DEPTH;
-    return [
-      { ...cushion, x: s * (HX + CUSHION_DEPTH / 2), z: 0, hx: CUSHION_DEPTH / 2, hz: HZ },
-      { ...cushion, x: 0, z: s * (HZ + CUSHION_DEPTH / 2), hx: HX, hz: CUSHION_DEPTH / 2 },
-      { ...rail, x: (s * (inX + TX)) / 2, z: 0, hx: (TX - inX) / 2, hz: TZ },
-      { ...rail, x: 0, z: (s * (inZ + TZ)) / 2, hx: TX, hz: (TZ - inZ) / 2 },
-    ];
-  }),
-];
+export function tableColliders({ hx, hz, height, noseHeight, railTop, cushionWidth, railWidth }: TableSpec): ColliderBox[] {
+  const inX = hx + cushionWidth;
+  const inZ = hz + cushionWidth;
+  const outX = inX + railWidth;
+  const outZ = inZ + railWidth;
+  const cushion = { y: height + noseHeight / 2, hy: noseHeight / 2, on: "rail" as const };
+  const rail = { y: height + railTop / 2, hy: railTop / 2 };
+  return [
+    { x: 0, y: height / 2, z: 0, hx: outX, hy: height / 2, hz: outZ, on: "cloth" },
+    ...[-1, 1].flatMap((s): ColliderBox[] => [
+      { ...cushion, x: s * (hx + cushionWidth / 2), z: 0, hx: cushionWidth / 2, hz },
+      { ...cushion, x: 0, z: s * (hz + cushionWidth / 2), hx, hz: cushionWidth / 2 },
+      { ...rail, x: (s * (inX + outX)) / 2, z: 0, hx: railWidth / 2, hz: outZ },
+      { ...rail, x: 0, z: (s * (inZ + outZ)) / 2, hx: outX, hz: railWidth / 2 },
+    ]),
+  ];
+}
 
 const S = LOUNGE.sofa;
 const A = LOUNGE.armchair;

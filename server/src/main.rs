@@ -24,7 +24,6 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, Method};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use pool_core::Table;
 use serde_json::json;
 use sqlx::PgPool;
 use tower_http::cors::CorsLayer;
@@ -41,7 +40,6 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub mailer: Arc<Mailer>,
     pub hub: Arc<Hub>,
-    pub table: Arc<Table>,
     pub tickets: Arc<ws::ticket::Tickets>,
     pub voice: Arc<voice::Relay>,
 }
@@ -117,7 +115,7 @@ async fn main() -> Result<()> {
     let tickets = Arc::new(ws::ticket::Tickets::default());
     ws::ticket::spawn_sweeper(tickets.clone(), Duration::from_secs(60));
     let voice = Arc::new(voice::Relay::new(cfg.turnix_token.clone())?);
-    let state = AppState { db, cfg: Arc::new(cfg), mailer: Arc::new(mailer), hub, table: Arc::new(Table::standard()), tickets, voice };
+    let state = AppState { db, cfg: Arc::new(cfg), mailer: Arc::new(mailer), hub, tickets, voice };
     let app = router(state)?;
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));

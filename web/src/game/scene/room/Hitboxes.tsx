@@ -8,7 +8,9 @@ import { BallCollider, CapsuleCollider, RigidBody, type RapierRigidBody } from "
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
-import { BALL_R, BALL_Y } from "../../core/constants";
+import { BALL_COUNT } from "../../core/constants";
+import { BALL_Y } from "../../core/tables";
+import { useTable } from "../../core/useTable";
 import { rt, type AvatarRuntime, type Joint } from "../../core/runtime";
 
 const BODY = "character";
@@ -94,9 +96,10 @@ export function CharacterBody({ body }: { body: AvatarRuntime }) {
 }
 
 /** A little larger than a ball looks: hitting one that rolls is hard enough. */
-const BALL_REACH = BALL_R + 0.006;
+const EXTRA_REACH = 0.006;
 
 export function BallBodies() {
+  const { ballR } = useTable();
   const bodies = useRef<(RapierRigidBody | null)[]>([]);
   useFrame(() => {
     bodies.current.forEach((b, i) => {
@@ -105,7 +108,7 @@ export function BallBodies() {
       else if (b.translation().y > AWAY / 2) moveTo(b, mid.set(i, AWAY, 2));
     });
   });
-  return Array.from({ length: 16 }, (_, i) => (
+  return Array.from({ length: BALL_COUNT }, (_, i) => (
     <RigidBody
       key={i}
       ref={(b) => {
@@ -115,7 +118,7 @@ export function BallBodies() {
       colliders={false}
       position={[i, AWAY, 2]}
     >
-      <BallCollider name={`${BALL}${i}`} args={[BALL_REACH]} friction={0.3} restitution={0.4} />
+      <BallCollider name={`${BALL}${i}`} args={[ballR + EXTRA_REACH]} friction={0.3} restitution={0.4} />
     </RigidBody>
   ));
 }

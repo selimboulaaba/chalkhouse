@@ -3,13 +3,15 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { BALL_R, HEAD_SPOT_X, HZ, TABLE_H } from "../core/constants";
+import { TABLE_H } from "../core/tables";
+import { useTable } from "../core/useTable";
 import { rt } from "../core/runtime";
 import { useSettings } from "@/lib/settings";
 import { useGame } from "../core/store";
 import { cursed } from "./items/mood";
 
-const Y = TABLE_H + 0.0015;
+/** Just above the cloth. */
+const onCloth = () => TABLE_H + 0.0015;
 
 /** Lays a flat strip on the cloth from a to b. */
 function setStrip(m: THREE.Mesh, ax: number, az: number, bx: number, bz: number, width: number) {
@@ -17,13 +19,14 @@ function setStrip(m: THREE.Mesh, ax: number, az: number, bx: number, bz: number,
   const dz = bz - az;
   const len = Math.hypot(dx, dz);
   m.visible = len > 0.002;
-  m.position.set((ax + bx) / 2, Y, (az + bz) / 2);
+  m.position.set((ax + bx) / 2, onCloth(), (az + bz) / 2);
   m.rotation.set(-Math.PI / 2, 0, -Math.atan2(dz, dx));
   m.scale.set(len, width, 1);
 }
 
 /** Aim line, ghost ball, and where the object and cue balls head after contact. */
 export function AimGuide() {
+  const { ballR } = useTable();
   const line = useRef<THREE.Mesh>(null);
   const obj = useRef<THREE.Mesh>(null);
   const deflect = useRef<THREE.Mesh>(null);
@@ -53,7 +56,7 @@ export function AimGuide() {
     if (p) {
       p.visible = rt.placing.active;
       if (rt.placing.active) {
-        p.position.set(rt.placing.x, Y + 0.0005, rt.placing.z);
+        p.position.set(rt.placing.x, onCloth() + 0.0005, rt.placing.z);
         p.material = rt.placing.valid ? mats.ok : mats.bad;
       }
     }
@@ -66,7 +69,7 @@ export function AimGuide() {
 
     const pred = engine.predict(rt.cue.angle);
     const c = cue.pos;
-    ghost.current!.position.set(pred.ghost.x, Y + 0.0005, pred.ghost.z);
+    ghost.current!.position.set(pred.ghost.x, onCloth() + 0.0005, pred.ghost.z);
     if (mode === "ghost") {
       // Contact point only: no lines.
       line.current!.visible = obj.current!.visible = deflect.current!.visible = rail.current!.visible = false;
@@ -98,24 +101,25 @@ export function AimGuide() {
         <mesh ref={deflect} geometry={plane} material={mats.deflect} renderOrder={2} />
         <mesh ref={rail} geometry={plane} material={mats.deflect} renderOrder={2} />
         <mesh ref={ghost} rotation-x={-Math.PI / 2} material={mats.ring} renderOrder={2}>
-          <ringGeometry args={[BALL_R * 0.92, BALL_R, 40]} />
+          <ringGeometry args={[ballR * 0.92, ballR, 40]} />
         </mesh>
       </group>
       <mesh ref={place} rotation-x={-Math.PI / 2} visible={false} renderOrder={2}>
-        <ringGeometry args={[BALL_R * 1.15, BALL_R * 1.4, 40]} />
+        <ringGeometry args={[ballR * 1.15, ballR * 1.4, 40]} />
       </mesh>
     </>
   );
 }
 
-/** Head string, shown while the break ball-in-hand is limited to the kitchen. */
+/** Head string, shown while the break ball-in-hand is limited to the kitchen. In snooker the D is on the cloth. */
 export function KitchenLine() {
   const control = useGame((s) => s.control);
-  const kitchen = useGame((s) => !!s.game?.kitchen_only);
+  const kitchen = useGame((s) => !!s.game?.kitchen_only && !s.game.snooker);
+  const table = useTable();
   if (control !== "placing" || !kitchen) return null;
   return (
-    <mesh position={[HEAD_SPOT_X, Y, 0]} rotation-x={-Math.PI / 2} renderOrder={2}>
-      <planeGeometry args={[0.004, HZ * 2]} />
+    <mesh position={[table.baulkX, table.height + 0.0015, 0]} rotation-x={-Math.PI / 2} renderOrder={2}>
+      <planeGeometry args={[0.004, table.hz * 2]} />
       <meshBasicMaterial color="#F5F5F6" transparent opacity={0.6} depthWrite={false} />
     </mesh>
   );

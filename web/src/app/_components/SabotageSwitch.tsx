@@ -1,7 +1,7 @@
 'use client';
 
 import { LinkButton, Toggle } from '@/ui';
-import { botHref, useSabotagePref } from './sabotagePref';
+import { botHref, useRulesPref, useSabotagePref } from './sabotagePref';
 
 /** The description stays the same on and off, so the row never changes height. */
 export function SabotageSwitch({ className }: { className?: string }) {
@@ -20,8 +20,9 @@ export function SabotageSwitch({ className }: { className?: string }) {
 /** Bot link for signed-out pages, where there is no level picker. */
 export function PlayBotLink({ children, variant }: { children: string; variant?: 'primary' | 'secondary' }) {
   const [on] = useSabotagePref();
+  const [rules] = useRulesPref();
   return (
-    <LinkButton href={botHref('medium', on)} size="lg" variant={variant}>
+    <LinkButton href={botHref('medium', on, rules)} size="lg" variant={variant}>
       {children}
     </LinkButton>
   );

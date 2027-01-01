@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use pool_core::consts::MAX_KNOCKS;
-use pool_core::{Game, Item, Knock, Phase, RuleError, Shot};
+use pool_core::{Game, Item, Knock, Phase, RuleError, Rules, Shot};
 use uuid::Uuid;
 
 use super::hub::{encode, push, Tx};
@@ -110,6 +110,8 @@ pub struct Room {
     pub game: Option<Game>,
     /// Items are allowed in this match, rematches included.
     pub sabotage: bool,
+    /// Which game this match is, rematches included.
+    pub rules: Rules,
     /// Increments with every accepted shot or item.
     pub seq: u64,
     pub busy_until: Option<Instant>,
@@ -183,8 +185,9 @@ impl Room {
         seats: [Option<Seat>; 2],
         game: Option<Game>,
         sabotage: bool,
+        rules: Rules,
     ) -> Self {
-        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], props: PropLog::default(), music: None, voice: [None, None], absent: None, empty_since: None, closed: false }
+        Self { match_id, code, status, seats, game, sabotage, rules, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], props: PropLog::default(), music: None, voice: [None, None], absent: None, empty_since: None, closed: false }
     }
 
     pub fn seat_of(&self, user_id: Uuid) -> Option<u8> {
@@ -205,7 +208,7 @@ impl Room {
 
     /// Starts a fresh rack with `breaker` to shoot first.
     pub fn start_game(&mut self, breaker: u8) {
-        let mut game = Game::new_rack(self.sabotage);
+        let mut game = Game::rack(self.rules, self.sabotage);
         game.turn = breaker.min(1);
         self.game = Some(game);
         self.status = MatchStatus::Playing;
@@ -344,6 +347,7 @@ impl Room {
             code: self.code.clone(),
             players,
             game: self.game.clone().map(Box::new),
+            rules: self.rules,
             your_seat,
             status: self.status.as_str().to_string(),
             seq: self.seq,
@@ -437,7 +441,6 @@ impl Room {
 mod tests {
     use super::*;
     use crate::db::Avatar;
-    use pool_core::Table;
 
     fn user(n: u128) -> User {
         User { id: Uuid::from_u128(n), username: Some(format!("u{n}")), avatar: Avatar::default() }
@@ -451,6 +454,7 @@ mod tests {
             [Some(Seat::new(user(1))), Some(Seat::new(user(2)))],
             None,
             true,
+            Rules::EightBall,
         );
         r.start_game(breaker);
         r
@@ -477,7 +481,7 @@ mod tests {
 
     #[test]
     fn check_turn_should_reject_while_waiting() {
-        let r = Room::new(Uuid::nil(), "X".into(), MatchStatus::Waiting, [Some(Seat::new(user(1))), None], None, true);
+        let r = Room::new(Uuid::nil(), "X".into(), MatchStatus::Waiting, [Some(Seat::new(user(1))), None], None, true, Rules::EightBall);
         assert_eq!(r.check_turn(Some(0), Instant::now()).err(), Some(RoomError::NotPlaying));
     }
 
@@ -597,6 +601,14 @@ mod tests {
     }
 
     #[test]
+    fn every_rack_of_a_match_should_be_the_same_game() {
+        let mut r = playing_room(0);
+        r.rules = Rules::Snooker;
+        r.start_game(1);
+        assert!(r.game.is_some_and(|g| g.rules == Rules::Snooker && g.snooker.is_some()));
+    }
+
+    #[test]
     fn item_block_should_cover_the_flight_and_the_shock_without_slack() {
         assert_eq!(
             (item_block(Item::Tv, 2.0), item_block(Item::Smoke, 0.0), item_block(Item::Airhorn, 0.0)),
@@ -687,7 +699,7 @@ mod tests {
         let mut r = playing_room(0);
         let mut game = r.game.take().unwrap();
         let weak = Shot { angle: std::f64::consts::PI, power: 0.02, spin_x: 0.0, spin_y: 0.0 };
-        let (_, outcome) = game.apply_shot(&weak, &Table::standard(), false).unwrap();
+        let (_, outcome) = game.apply_shot(&weak, false).unwrap();
         r.game = Some(game);
         assert!(outcome.foul.is_some());
         assert_eq!(r.check_turn(Some(1), Instant::now()).map(|g| g.turn), Ok(1));

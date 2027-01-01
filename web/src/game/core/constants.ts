@@ -1,20 +1,8 @@
-// Every tunable number for the 3D game lives here. Table numbers mirror
-// crates/pool-core/src/consts.rs (meters). Three.js: y up, table plane x/z.
+// Every tunable number for the 3D game lives here; the tables are in tables.ts.
+// Three.js: y up, table plane x/z.
 
-export const BALL_R = 0.028575;
-export const TABLE_L = 2.54;
-export const TABLE_W = 1.27;
-export const HX = TABLE_L / 2;
-export const HZ = TABLE_W / 2;
-export const HEAD_SPOT_X = -HX / 2;
-
-/** Height of the cloth above the floor. */
-export const TABLE_H = 0.8;
-export const BALL_Y = TABLE_H + BALL_R;
-export const CUSHION_H = 0.037;
-export const CUSHION_DEPTH = 0.05;
-export const RAIL_W = 0.14;
-export const RAIL_H = 0.045;
+/** Cue ball, 1-15 (pool balls or reds), 16-21 (snooker colors). Unused ones are off the table. */
+export const BALL_COUNT = 22;
 
 export const ROOM = { halfX: 6.2, halfZ: 4.6, height: 3.4 };
 
@@ -84,7 +72,6 @@ export const KNOCK = {
   maxSpeed: 3,
   /** Changes smaller than this (m/s) aren't worth running the shot again. */
   minSpeed: 0.06,
-  ballMass: 0.17,
 };
 
 /** Share of the full rack reward paid by each bot level (percent). */
@@ -109,5 +96,5 @@ export const BALL_COLORS: Record<number, string> = {
   15: "#7A2420",
 };
 
-/** Floats per playback frame: t + 16 × (x, z, qx, qy, qz, qw, on_table). Matches FRAME_STRIDE. */
-export const FRAME_STRIDE = 1 + 16 * 7;
+/** Floats per playback frame: t + BALL_COUNT × (x, z, qx, qy, qz, qw, on_table). Matches FRAME_STRIDE. */
+export const FRAME_STRIDE = 1 + BALL_COUNT * 7;

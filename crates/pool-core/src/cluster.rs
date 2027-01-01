@@ -16,6 +16,7 @@
 
 use crate::consts::*;
 use crate::physics::{apply_ball_friction, Ball, Event};
+use crate::table::Table;
 use crate::vec::V2;
 
 type Pair = (usize, usize);
@@ -34,14 +35,14 @@ pub(crate) struct Cluster {
     contacts: [[Option<Contact>; BALL_COUNT]; BALL_COUNT],
 }
 
-fn gap(a: &Ball, b: &Ball) -> f64 {
-    (b.pos - a.pos).len() - BALL_D
+fn gap(a: &Ball, b: &Ball, ball_d: f64) -> f64 {
+    (b.pos - a.pos).len() - ball_d
 }
 
 /// Closest pairs first in index order, near enough to touch within one step.
-fn near_pairs(balls: &[Ball; BALL_COUNT], out: &mut Vec<Pair>) {
+fn near_pairs(balls: &[Ball; BALL_COUNT], ball_d: f64, out: &mut Vec<Pair>) {
     out.clear();
-    let reach = BALL_D + CLUSTER_REACH;
+    let reach = ball_d + CLUSTER_REACH;
     for i in 0..BALL_COUNT {
         for j in (i + 1)..BALL_COUNT {
             if balls[i].on_table && balls[j].on_table && (balls[j].pos - balls[i].pos).len_sq() < reach * reach {
@@ -53,17 +54,17 @@ fn near_pairs(balls: &[Ball; BALL_COUNT], out: &mut Vec<Pair>) {
 
 /// True if a pair is about to collide while one of the two has a third ball so close
 /// that it is reached before the first contact is over.
-fn group_hit_ahead(balls: &[Ball; BALL_COUNT], pairs: &[Pair]) -> bool {
+fn group_hit_ahead(balls: &[Ball; BALL_COUNT], ball_d: f64, pairs: &[Pair]) -> bool {
     pairs.iter().any(|&(i, j)| {
         let d = balls[j].pos - balls[i].pos;
         let approach = -(balls[j].vel - balls[i].vel).dot(d) / d.len();
-        if approach <= 0.0 || gap(&balls[i], &balls[j]) > approach * DT {
+        if approach <= 0.0 || gap(&balls[i], &balls[j], ball_d) > approach * DT {
             return false;
         }
         let near = FROZEN_GAP + approach * CONTACT_TIME;
         pairs.iter().any(|&(k, l)| {
             let shares_one = (k == i || k == j) != (l == i || l == j);
-            shares_one && gap(&balls[k], &balls[l]) < near
+            shares_one && gap(&balls[k], &balls[l], ball_d) < near
         })
     })
 }
@@ -74,12 +75,14 @@ impl Cluster {
     pub(crate) fn step(
         &mut self,
         balls: &mut [Ball; BALL_COUNT],
+        table: &Table,
         pairs: &mut Vec<Pair>,
         t: f64,
         events: &mut Vec<Event>,
     ) -> bool {
-        near_pairs(balls, pairs);
-        if !self.active && (pairs.len() < 2 || !group_hit_ahead(balls, pairs)) {
+        let ball_d = table.ball_d();
+        near_pairs(balls, ball_d, pairs);
+        if !self.active && (pairs.len() < 2 || !group_hit_ahead(balls, ball_d, pairs)) {
             return false;
         }
         let h = DT / f64::from(MICRO_STEPS);
@@ -90,22 +93,23 @@ impl Cluster {
             let now = t + h * f64::from(m + 1);
             // Forces come from one snapshot of the positions, so no pair goes first.
             for &(i, j) in pairs.iter() {
-                self.push_apart(balls, (i, j), now, h, events);
+                self.push_apart(balls, table, (i, j), now, h, events);
             }
         }
-        self.active = pairs.iter().any(|&(i, j)| gap(&balls[i], &balls[j]) < -RESIDUAL_OVERLAP);
+        self.active = pairs.iter().any(|&(i, j)| gap(&balls[i], &balls[j], ball_d) < -RESIDUAL_OVERLAP);
         if !self.active {
             self.finish(events);
         }
         true
     }
 
-    fn push_apart(&mut self, balls: &mut [Ball; BALL_COUNT], (i, j): Pair, now: f64, h: f64, events: &mut Vec<Event>) {
+    fn push_apart(&mut self, balls: &mut [Ball; BALL_COUNT], table: &Table, (i, j): Pair, now: f64, h: f64, events: &mut Vec<Event>) {
+        let ball_d = table.ball_d();
         let (lo, hi) = balls.split_at_mut(j);
         let (a, b) = (&mut lo[i], &mut hi[0]);
         let d = b.pos - a.pos;
         let dist_sq = d.len_sq();
-        if dist_sq >= BALL_D * BALL_D || dist_sq == 0.0 {
+        if dist_sq >= ball_d * ball_d || dist_sq == 0.0 {
             if let Some(c) = self.contacts[i][j].take() {
                 events.push(hit(i, j, c));
             }
@@ -113,13 +117,13 @@ impl Cluster {
         }
         let dist = dist_sq.sqrt();
         let n: V2 = d * (1.0 / dist);
-        let depth = BALL_D - dist;
+        let depth = ball_d - dist;
         let root = depth.sqrt();
         let approach = (a.vel - b.vel).dot(n);
         // Per unit mass. Balls never pull on each other.
-        let accel = HERTZ_K * depth * root + HERTZ_C * root.sqrt() * approach;
+        let accel = table.hertz_k * depth * root + table.hertz_c * root.sqrt() * approach;
         let jn = (accel * h).max(0.0);
-        apply_ball_friction(a, b, n, jn);
+        apply_ball_friction(a, b, n, jn, table.ball_r);
         a.vel -= n * jn;
         b.vel += n * jn;
         self.contacts[i][j].get_or_insert(Contact { since: now, impulse: 0.0 }).impulse += jn;
@@ -151,9 +155,9 @@ mod tests {
     /// restitution e at any speed, momentum kept, contact lasting a few tenths of a ms.
     #[test]
     fn hertz_pair_matches_the_restitution() {
-        for v in [0.05, 0.5, 2.0, 7.0, 11.0] {
+        for (table, v) in [Table::pool(), Table::snooker()].into_iter().flat_map(|t| [0.05, 0.5, 2.0, 7.0, 11.0].map(|v| (t, v))) {
             let mut balls = [Ball::off(); BALL_COUNT];
-            balls[0] = Ball::at(V2::new(-BALL_D, 0.0));
+            balls[0] = Ball::at(V2::new(-table.ball_d(), 0.0));
             balls[1] = Ball::at(V2::ZERO);
             balls[0].vel = V2::new(v, 0.0);
             let mut c = Cluster::default();
@@ -164,7 +168,7 @@ mod tests {
                 for b in &mut balls[..2] {
                     b.pos += b.vel * h;
                 }
-                c.push_apart(&mut balls, (0, 1), f64::from(m) * h, h, &mut events);
+                c.push_apart(&mut balls, table, (0, 1), f64::from(m) * h, h, &mut events);
                 touching += usize::from(c.contacts[0][1].is_some());
             }
             let e = (balls[1].vel.x - balls[0].vel.x) / v;

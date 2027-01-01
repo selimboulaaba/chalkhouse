@@ -5,7 +5,8 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { GESTURES } from "../core/gestures";
-import { AIM, BALL_R, BALL_Y, CUSHION_DEPTH, HX, HZ, SHOT, TABLE_H } from "../core/constants";
+import { AIM, SHOT } from "../core/constants";
+import { BALL_R, BALL_Y, CUSHION_DEPTH, HX, HZ, RAIL_Y } from "../core/tables";
 import { bus } from "../core/events";
 import { CARRY_GRIP, rt, type AvatarRuntime } from "../core/runtime";
 import { useGame } from "../core/store";
@@ -17,7 +18,7 @@ const CUE_LEN = 1.47;
 /** Butt raised over the rail (radians): at least this much, more when the ball is close to it. */
 const ELEVATION = { min: 0.07, max: 0.42 };
 /** Height the middle of the cue needs to pass over the wood, above the center of the ball. */
-const RAIL_CLEARANCE = TABLE_H + 0.086 + 0.016 - BALL_Y;
+const railClearance = () => RAIL_Y + 0.022 - BALL_Y;
 
 /** How steep the cue has to be to clear the rail behind a ball at (x, z), shooting along `a`. */
 function elevation(x: number, z: number, a: number): number {
@@ -25,7 +26,7 @@ function elevation(x: number, z: number, a: number): number {
   const bz = -Math.sin(a);
   const dx = Math.abs(bx) < 1e-4 ? Infinity : (Math.sign(bx) * (HX + CUSHION_DEPTH) - x) / bx;
   const dz = Math.abs(bz) < 1e-4 ? Infinity : (Math.sign(bz) * (HZ + CUSHION_DEPTH) - z) / bz;
-  return THREE.MathUtils.clamp(Math.atan2(RAIL_CLEARANCE, Math.max(0.05, Math.min(dx, dz))), ELEVATION.min, ELEVATION.max);
+  return THREE.MathUtils.clamp(Math.atan2(railClearance(), Math.max(0.05, Math.min(dx, dz))), ELEVATION.min, ELEVATION.max);
 }
 /** Carried in the left hand while walking: where the hand is, and where the tip points (right, up, forward of the eyes). */
 const CARRY = { grip: [-0.29, -0.34, 0.38], up: [-0.02, 0.95, 0.3] } as const;

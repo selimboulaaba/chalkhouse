@@ -20,6 +20,7 @@ import {
   useToast,
 } from '@/ui';
 import { api, errorMessage } from '@/lib/api';
+import { GAMES, gameName, isSnooker } from '@/lib/games';
 import { useProfile } from '@/lib/profile';
 import { displayName } from '@/lib/session';
 import type { Friend, Invite, MatchSummary, User } from '@/lib/types';
@@ -27,7 +28,8 @@ import { RequireAuth } from '../../_components/RequireAuth';
 import { inviteFriendToNewMatch, relativeTime, useFriends, useHistory, useInvites } from '../../_components/data';
 import { SabotageSwitch } from '../../_components/SabotageSwitch';
 import { LevelMeter } from '../../_components/Wallet';
-import { botHref, useSabotagePref } from '../../_components/sabotagePref';
+import { GamePicker } from '../../_components/GamePicker';
+import { botHref, practiceHref, useRulesPref, useSabotagePref } from '../../_components/sabotagePref';
 import site from '../../_components/site.module.css';
 import styles from './hub.module.css';
 
@@ -61,6 +63,7 @@ function PlayBoard() {
   const toast = useToast();
   const [level, setLevel] = useState<Level>('medium');
   const [sabotage] = useSabotagePref();
+  const [rules] = useRulesPref();
   const [creating, setCreating] = useState(false);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -69,7 +72,7 @@ function PlayBoard() {
   const startOnline = async () => {
     setCreating(true);
     try {
-      const { match_id } = await api.matches.create({ sabotage });
+      const { match_id } = await api.matches.create({ sabotage, rules });
       router.push(`/play/online/${match_id}`);
     } catch (err) {
       toast.error("Couldn't open a table", errorMessage(err));
@@ -97,11 +100,21 @@ function PlayBoard() {
 
   return (
     <div className={styles.board}>
+      <section className={styles.game} aria-labelledby="game-title">
+        <div>
+          <h2 id="game-title" className={styles.gameTitle}>
+            Tonight&rsquo;s game
+          </h2>
+          <p className={styles.gameText}>{GAMES.find((g) => g.id === rules)?.blurb}</p>
+        </div>
+        <GamePicker className={styles.games} />
+      </section>
+
       <Panel tone="feature" padding="lg" className={styles.bot} aria-labelledby="bot-title">
         <h2 id="bot-title" className={styles.botTitle}>
           Play the house bot
         </h2>
-        <p className={styles.botText}>A full rack of 8-ball against the computer. Pick how hard it hits back.</p>
+        <p className={styles.botText}>{isSnooker(rules) ? 'A full frame' : 'A full rack'} of {gameName(rules)} against the computer. Pick how hard it hits back.</p>
         <SegmentedControl<Level>
           aria-label="Bot level"
           className={styles.levels}
@@ -114,14 +127,14 @@ function PlayBoard() {
           onChange={setLevel}
         />
         <div className={styles.botActions}>
-          <LinkButton href={botHref(level, sabotage)} size="lg" icon={<IconPlay size={20} />}>
+          <LinkButton href={botHref(level, sabotage, rules)} size="lg" icon={<IconPlay size={20} />}>
             Play the bot
           </LinkButton>
-          <LinkButton href="/play/solo?mode=practice" size="lg" variant="secondary">
+          <LinkButton href={practiceHref(rules)} size="lg" variant="secondary">
             Practice alone
           </LinkButton>
         </div>
-        <RackArt className={styles.rack} />
+        <RackArt rules={rules} className={styles.rack} />
       </Panel>
 
       <Panel tone="red" padding="lg" className={styles.friend} aria-labelledby="friend-title">
@@ -225,7 +238,7 @@ function Invites() {
         <Panel key={inv.id} as="div" padding="none" className={styles.invite}>
           <Avatar avatar={inv.from.avatar} name={inv.from.username} size={64} decorative />
           <div className={styles.inviteMain}>
-            <p className={styles.inviteTitle}>{displayName(inv.from)} wants a game</p>
+            <p className={styles.inviteTitle}>{displayName(inv.from)} wants to play {gameName(inv.rules)}</p>
             <p className={site.rowMeta}>{relativeTime(inv.created_at)}</p>
           </div>
           <div className={site.rowActions}>
@@ -369,7 +382,7 @@ function HistoryPanel() {
               <Avatar avatar={m.opponent?.avatar} name={m.opponent?.username ?? '?'} size={44} decorative />
               <div className={site.rowMain}>
                 <span className={site.rowTitle}>{m.opponent ? `vs ${displayName(m.opponent)}` : 'Nobody joined'}</span>
-                <span className={site.rowMeta}>{relativeTime(m.ended_at ?? m.created_at)}</span>
+                <span className={site.rowMeta}>{relativeTime(m.ended_at ?? m.created_at)}, {gameName(m.rules)}</span>
               </div>
               {resultBadge(m)}
             </li>

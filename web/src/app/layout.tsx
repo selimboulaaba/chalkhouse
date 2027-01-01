@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     default: "Chalkhouse",
     template: "%s | Chalkhouse",
   },
-  description: "Shoot 8-ball with your friends in a pool hall in your browser.",
+  description: "Play 8-ball, 9-ball and snooker with your friends in a pool hall in your browser.",
   manifest: "/brand/site.webmanifest",
   applicationName: "Chalkhouse",
 };

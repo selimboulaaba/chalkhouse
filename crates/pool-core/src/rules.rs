@@ -1,11 +1,72 @@
-//! 8-ball rules (WPA-style, no call-shot) layered on top of the physics.
+//! The game around the physics: turns, fouls and winning. 8-ball and 9-ball (WPA-style, no
+//! call-shot, no push-out) are judged here, snooker in `snooker`.
 
 use crate::consts::*;
 use crate::physics::{run_knocked, strike, Ball, Event, Knock, Shot, SimResult};
 use crate::sabotage::{Curse, Hazard, Item, SeatItems};
-use crate::table::{rack_positions, Table};
+use crate::snooker::Snooker;
+use crate::table::Table;
 use crate::vec::V2;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// Which game is played on the table.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rules {
+    #[default]
+    EightBall,
+    NineBall,
+    Snooker,
+    /// Snooker with 10 or 6 reds.
+    SnookerTen,
+    SnookerSix,
+}
+
+impl Rules {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Rules::EightBall => "eight_ball",
+            Rules::NineBall => "nine_ball",
+            Rules::Snooker => "snooker",
+            Rules::SnookerTen => "snooker_ten",
+            Rules::SnookerSix => "snooker_six",
+        }
+    }
+
+    /// Anything unknown is 8-ball, the game every old match and link means.
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "nine_ball" => Rules::NineBall,
+            "snooker" => Rules::Snooker,
+            "snooker_ten" => Rules::SnookerTen,
+            "snooker_six" => Rules::SnookerSix,
+            _ => Rules::EightBall,
+        }
+    }
+
+    pub fn is_snooker(self) -> bool {
+        self.red_rows() > 0
+    }
+
+    /// Rows in the triangle of reds: 15, 10 or 6 of them.
+    pub(crate) fn red_rows(self) -> usize {
+        match self {
+            Rules::EightBall | Rules::NineBall => 0,
+            Rules::Snooker => 5,
+            Rules::SnookerTen => 4,
+            Rules::SnookerSix => 3,
+        }
+    }
+
+    /// The table this game is played on.
+    pub fn table(self) -> &'static Table {
+        if self.is_snooker() {
+            Table::snooker()
+        } else {
+            Table::pool()
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +112,8 @@ pub enum Foul {
     NoContact,
     WrongBallFirst,
     NoRail,
+    /// Snooker: a ball went in that wasn't on.
+    WrongBallPotted,
 }
 
 impl Foul {
@@ -60,12 +123,14 @@ impl Foul {
             Foul::NoContact => "Foul: no ball was hit",
             Foul::WrongBallFirst => "Foul: wrong ball hit first",
             Foul::NoRail => "Foul: no ball reached a rail after contact",
+            Foul::WrongBallPotted => "Foul: wrong ball potted",
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Game {
+    #[serde(deserialize_with = "balls_of_any_age")]
     pub balls: [Ball; BALL_COUNT],
     /// Seat whose turn it is (0 or 1).
     pub turn: u8,
@@ -73,7 +138,7 @@ pub struct Game {
     pub groups: Option<[Group; 2]>,
     pub phase: Phase,
     pub ball_in_hand: bool,
-    /// Ball in hand is restricted to behind the head string (the break).
+    /// Ball in hand is restricted to behind the head string (the break), or to the D in snooker.
     pub kitchen_only: bool,
     pub winner: Option<u8>,
     pub shot_number: u32,
@@ -93,6 +158,46 @@ pub struct Game {
     /// Balls potted legally, per seat.
     #[serde(default)]
     pub potted: [u8; 2],
+    #[serde(default)]
+    pub rules: Rules,
+    /// Scores and the ball on. Only in snooker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snooker: Option<Snooker>,
+}
+
+/// Games saved before snooker have 16 balls: the missing ones are off the table.
+fn balls_of_any_age<'de, D: Deserializer<'de>>(d: D) -> Result<[Ball; BALL_COUNT], D::Error> {
+    let saved = Vec::<Ball>::deserialize(d)?;
+    if saved.len() != 16 && saved.len() != BALL_COUNT {
+        return Err(serde::de::Error::invalid_length(saved.len(), &"16 or 22 balls"));
+    }
+    let mut balls = [Ball::off(); BALL_COUNT];
+    balls[..saved.len()].copy_from_slice(&saved);
+    Ok(balls)
+}
+
+/// What happened on the table during a shot, for the rules to judge.
+pub(crate) struct Play {
+    pub shooter: u8,
+    pub was_break: bool,
+    /// First ball the cue ball touched.
+    pub first: Option<u8>,
+    pub pocketed: Vec<u8>,
+    /// Balls that were legal to hit first.
+    pub legal_first: Vec<usize>,
+    /// The shooter's 8-ball group was already gone.
+    pub cleared_before: bool,
+    /// A rail was hit after contact, or a ball went in.
+    pub rail_after: bool,
+}
+
+pub(crate) struct Verdict {
+    pub foul: Option<Foul>,
+    pub continues: bool,
+    pub winner: Option<u8>,
+    pub groups_assigned: bool,
+    pub ball_in_hand: bool,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,10 +263,16 @@ impl Default for Game {
 }
 
 impl Game {
+    /// An 8-ball rack without sabotage.
     pub fn new() -> Self {
+        Self::rack(Rules::EightBall, false)
+    }
+
+    /// A fresh rack of any game.
+    pub fn rack(rules: Rules, sabotage: bool) -> Self {
         let mut balls = [Ball::off(); BALL_COUNT];
-        balls[CUE] = Ball::at(V2::new(HEAD_SPOT_X, 0.0));
-        for (id, pos) in rack_positions() {
+        balls[CUE] = Ball::at(cue_home(rules));
+        for (id, pos) in rules.table().rack(rules) {
             balls[id] = Ball::at(pos);
         }
         Self {
@@ -173,13 +284,19 @@ impl Game {
             kitchen_only: true,
             winner: None,
             shot_number: 0,
-            sabotage: false,
+            sabotage,
             hazards: Vec::new(),
             curses: Vec::new(),
             items: Default::default(),
             attacked: None,
             potted: [0; 2],
+            rules,
+            snooker: rules.is_snooker().then(Snooker::default),
         }
+    }
+
+    pub fn table(&self) -> &'static Table {
+        self.rules.table()
     }
 
     pub fn group_of(&self, seat: u8) -> Option<Group> {
@@ -189,6 +306,11 @@ impl Game {
     /// Balls `seat` may legally hit first.
     pub fn legal_targets(&self, seat: u8) -> Vec<usize> {
         let on = |id: usize| self.balls[id].on_table;
+        match self.rules {
+            Rules::EightBall => {}
+            Rules::NineBall => return (1..=NINE).find(|&id| on(id)).into_iter().collect(),
+            _ => return self.snooker_targets(),
+        }
         match self.group_of(seat) {
             None => (1..BALL_COUNT).filter(|&id| id != EIGHT && on(id)).collect(),
             Some(g) => {
@@ -210,10 +332,13 @@ impl Game {
     }
 
     pub fn can_place_cue(&self, p: V2) -> bool {
-        if !Table::inside_playfield(p) || (self.kitchen_only && p.x > HEAD_SPOT_X) {
+        let t = self.table();
+        let in_d = || !self.rules.is_snooker() || (p - V2::new(t.baulk_x, 0.0)).len() <= t.d_radius;
+        let allowed = !self.kitchen_only || (p.x <= t.baulk_x && in_d());
+        if !allowed || !t.inside_playfield(p) {
             return false;
         }
-        (1..BALL_COUNT).all(|id| !self.balls[id].on_table || (self.balls[id].pos - p).len() >= BALL_D)
+        (1..BALL_COUNT).all(|id| !self.balls[id].on_table || (self.balls[id].pos - p).len() >= t.ball_d())
     }
 
     pub fn place_cue(&mut self, p: V2) -> Result<(), RuleError> {
@@ -231,8 +356,8 @@ impl Game {
     }
 
     /// Runs the shot and applies the rules. On error the game is unchanged.
-    pub fn apply_shot(&mut self, shot: &Shot, table: &Table, record_frames: bool) -> Result<(SimResult, ShotOutcome), RuleError> {
-        self.apply_shot_knocked(shot, &[], table, record_frames)
+    pub fn apply_shot(&mut self, shot: &Shot, record_frames: bool) -> Result<(SimResult, ShotOutcome), RuleError> {
+        self.apply_shot_knocked(shot, &[], record_frames)
     }
 
     /// Can `seat` throw things at the balls while this shot (this is the game before it) rolls?
@@ -247,7 +372,6 @@ impl Game {
         &mut self,
         shot: &Shot,
         knocks: &[Knock],
-        table: &Table,
         record_frames: bool,
     ) -> Result<(SimResult, ShotOutcome), RuleError> {
         if self.phase == Phase::Over {
@@ -266,7 +390,8 @@ impl Game {
             // Greased cue: no grip for spin, and the tip slides off line.
             shot = Shot { angle: shot.angle + c.angle_error, spin_x: 0.0, spin_y: 0.0, ..shot };
         }
-        strike(&mut self.balls[CUE], &shot);
+        let table = self.table();
+        strike(&mut self.balls[CUE], &shot, table.ball_r);
         let sim = run_knocked(&mut self.balls, &self.hazards, knocks, table, record_frames);
         self.shot_number += 1;
         self.ball_in_hand = false;
@@ -293,33 +418,83 @@ impl Game {
             None => false,
         };
 
-        let foul = if pocketed.contains(&0) {
-            Some(Foul::Scratch)
-        } else if first_contact.is_none() {
-            Some(Foul::NoContact)
-        } else if !was_break && !legal_first.contains(&(first_contact.unwrap_or(0) as usize)) {
+        let play = Play { shooter, was_break, first: first_contact, pocketed, legal_first, cleared_before, rail_after };
+        let v = match self.rules {
+            Rules::EightBall => self.judge_eight_ball(&play),
+            Rules::NineBall => self.judge_nine_ball(&play),
+            _ => self.judge_snooker(&play),
+        };
+        if v.foul.is_none() {
+            let made = play.pocketed.iter().filter(|&&b| b != 0).count() as u8;
+            let mine = &mut self.potted[usize::from(shooter)];
+            *mine = mine.saturating_add(made);
+        }
+        let sabotaged_by = self.settle_items(shooter, v.continues || v.winner == Some(shooter));
+
+        self.phase = if v.winner.is_some() { Phase::Over } else { Phase::Play };
+        self.winner = v.winner;
+        if v.winner.is_none() {
+            if v.ball_in_hand {
+                self.ball_in_hand = true;
+                self.kitchen_only = self.rules.is_snooker();
+                if !self.balls[CUE].on_table || self.kitchen_only {
+                    self.balls[CUE].on_table = false;
+                    self.balls[CUE] = Ball::at(self.free_spot(cue_home(self.rules)));
+                }
+            }
+            if !v.continues {
+                self.turn = 1 - shooter;
+            }
+        }
+
+        Ok((
+            sim,
+            ShotOutcome {
+                shooter,
+                pocketed: play.pocketed,
+                first_contact,
+                foul: v.foul,
+                continues: v.continues,
+                groups_assigned: v.groups_assigned,
+                winner: v.winner,
+                sabotaged_by,
+                message: v.message.trim().to_string(),
+            },
+        ))
+    }
+
+    /// Fouls shared by the two pool games. `on_break`: the wrong-ball rule holds on the break too.
+    fn pool_foul(p: &Play, on_break: bool) -> Option<Foul> {
+        let Some(first) = p.first.filter(|_| !p.pocketed.contains(&0)) else {
+            return Some(if p.pocketed.contains(&0) { Foul::Scratch } else { Foul::NoContact });
+        };
+        if (on_break || !p.was_break) && !p.legal_first.contains(&usize::from(first)) {
             Some(Foul::WrongBallFirst)
-        } else if !was_break && !rail_after {
+        } else if !p.was_break && !p.rail_after {
             Some(Foul::NoRail)
         } else {
             None
-        };
+        }
+    }
 
-        let eight_down = pocketed.contains(&(EIGHT as u8));
+    fn judge_eight_ball(&mut self, p: &Play) -> Verdict {
+        let shooter = p.shooter;
+        let foul = Self::pool_foul(p, false);
+        let eight_down = p.pocketed.contains(&(EIGHT as u8));
         let mut message = String::new();
         let mut winner = None;
         let mut groups_assigned = false;
 
-        if eight_down && was_break {
+        if eight_down && p.was_break {
             // 8 on the break: spot it and play on.
-            self.spot_eight();
+            self.spot(EIGHT);
             message.push_str("The 8 went in on the break and was spotted. ");
         } else if eight_down {
-            winner = Some(if foul.is_none() && cleared_before { shooter } else { 1 - shooter });
+            winner = Some(if foul.is_none() && p.cleared_before { shooter } else { 1 - shooter });
         }
 
-        if winner.is_none() && self.groups.is_none() && !was_break && foul.is_none() {
-            if let Some(g) = pocketed.iter().find_map(|&b| Group::of(b as usize)) {
+        if winner.is_none() && self.groups.is_none() && !p.was_break && foul.is_none() {
+            if let Some(g) = p.pocketed.iter().find_map(|&b| Group::of(b as usize)) {
                 let mut gs = [g, g.other()];
                 if shooter == 1 {
                     gs.swap(0, 1);
@@ -329,20 +504,13 @@ impl Game {
             }
         }
 
-        let made_own = pocketed.iter().any(|&b| match self.group_of(shooter) {
+        let made_own = p.pocketed.iter().any(|&b| match self.group_of(shooter) {
             Some(g) => g.contains(b as usize),
             None => b != 0 && b != EIGHT as u8,
         });
         let continues = winner.is_none() && foul.is_none() && made_own;
-        if foul.is_none() {
-            let made = pocketed.iter().filter(|&&b| b != 0).count() as u8;
-            self.potted[usize::from(shooter)] += made;
-        }
-        let sabotaged_by = self.settle_items(shooter, continues || (winner == Some(shooter)));
 
         if let Some(w) = winner {
-            self.phase = Phase::Over;
-            self.winner = Some(w);
             message = if w == shooter {
                 "The 8 is down. Game over.".into()
             } else if foul.is_some() {
@@ -350,65 +518,70 @@ impl Game {
             } else {
                 "The 8 went in early. Game lost.".into()
             };
-        } else {
-            self.phase = Phase::Play;
-            if let Some(f) = foul {
-                message.push_str(f.message());
-                message.push_str(". Ball in hand.");
-                self.ball_in_hand = true;
-                if !self.balls[CUE].on_table {
-                    self.balls[CUE] = Ball::at(self.free_spot(V2::new(HEAD_SPOT_X, 0.0)));
-                }
-            } else if groups_assigned {
-                let g = self.group_of(shooter).unwrap_or(Group::Solids);
-                message.push_str(match g {
-                    Group::Solids => "Solids claimed.",
-                    Group::Stripes => "Stripes claimed.",
-                });
-            } else if continues {
-                message.push_str("Good shot. Shoot again.");
-            }
-            if !continues {
-                self.turn = 1 - shooter;
-            }
+        } else if let Some(f) = foul {
+            message.push_str(f.message());
+            message.push_str(". Ball in hand.");
+        } else if groups_assigned {
+            message.push_str(match self.group_of(shooter) {
+                Some(Group::Stripes) => "Stripes claimed.",
+                _ => "Solids claimed.",
+            });
+        } else if continues {
+            message.push_str("Good shot. Shoot again.");
         }
-
-        Ok((
-            sim,
-            ShotOutcome {
-                shooter,
-                pocketed,
-                first_contact,
-                foul,
-                continues,
-                groups_assigned,
-                winner,
-                sabotaged_by,
-                message: message.trim().to_string(),
-            },
-        ))
+        Verdict { foul, continues, winner, groups_assigned, ball_in_hand: foul.is_some(), message }
     }
 
-    fn spot_eight(&mut self) {
-        let p = self.free_spot(V2::new(FOOT_SPOT_X, 0.0));
-        self.balls[EIGHT] = Ball::at(p);
+    /// Hit the lowest ball first; whoever legally pots the 9, on any shot, wins.
+    fn judge_nine_ball(&mut self, p: &Play) -> Verdict {
+        let foul = Self::pool_foul(p, true);
+        let nine_down = p.pocketed.contains(&(NINE as u8));
+        let winner = (nine_down && foul.is_none()).then_some(p.shooter);
+        let continues = winner.is_none() && foul.is_none() && !p.pocketed.is_empty();
+        let mut message = String::new();
+        if winner.is_some() {
+            message.push_str(if p.was_break { "The 9 on the break! Game over." } else { "The 9 is down. Game over." });
+        } else if let Some(f) = foul {
+            message = format!("{}. Ball in hand.", f.message());
+            if nine_down {
+                self.spot(NINE);
+                message.push_str(" The 9 was spotted.");
+            }
+        } else if continues {
+            message.push_str("Good shot. Shoot again.");
+        }
+        Verdict { foul, continues, winner, groups_assigned: false, ball_in_hand: foul.is_some(), message }
+    }
+
+    /// Back on the foot spot, or as near as it fits.
+    fn spot(&mut self, id: usize) {
+        self.balls[id] = Ball::at(self.free_spot(V2::new(self.table().foot_x, 0.0)));
+    }
+
+    /// No ball in the way of one lying at `q`.
+    pub(crate) fn is_free(&self, q: V2) -> bool {
+        let t = self.table();
+        t.inside_playfield(q) && self.balls.iter().all(|b| !b.on_table || (b.pos - q).len() >= t.ball_d() + 1e-4)
     }
 
     /// Nearest free point to `p` along the long axis, moving toward the foot rail first.
     pub(crate) fn free_spot(&self, p: V2) -> V2 {
-        let free = |q: V2| {
-            Table::inside_playfield(q)
-                && self.balls.iter().all(|b| !b.on_table || (b.pos - q).len() >= BALL_D + 1e-4)
-        };
+        let t = self.table();
         let mut step = 0.0;
-        while step < TABLE_L {
+        while step < t.hx * 2.0 {
             for cand in [V2::new(p.x + step, p.z), V2::new(p.x - step, p.z)] {
-                if free(cand) {
+                if self.is_free(cand) {
                     return cand;
                 }
             }
-            step += BALL_D * 0.25;
+            step += t.ball_d() * 0.25;
         }
         p
     }
+}
+
+/// Where the cue ball waits when it's in hand: the head spot, or inside the D in snooker.
+pub(crate) fn cue_home(rules: Rules) -> V2 {
+    let t = rules.table();
+    V2::new(t.baulk_x - t.d_radius * 0.5, 0.0)
 }

@@ -6,6 +6,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useSettings, type KeyAction } from "@/lib/settings";
 import { useKeyLabel } from "@/lib/keys";
 import { SettingsPanel } from "@/app/_components/settings/SettingsPanel";
+import { gameName, type Rules } from "@/lib/games";
 import type { Friend } from "@/lib/types";
 import {
   Avatar,
@@ -27,7 +28,7 @@ import {
 } from "@/ui";
 import { director } from "../core/director";
 import { AIM_VERB } from "../core/items";
-import { isCursed } from "../core/pool";
+import { isCursed, type Group } from "../core/pool";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import { useFps } from "../systems/fps";
@@ -252,6 +253,12 @@ function FpsCounter() {
   );
 }
 
+/** Under the loser's name. 9-ball has no groups, so there it's just the other player. */
+function groupName(group: Group | undefined, rules: Rules): string {
+  if (rules === "nine_ball") return "Runner-up";
+  return group ? (group === "solids" ? "Solids" : "Stripes") : "Open table";
+}
+
 function GameOver() {
   const control = useGame((s) => s.control);
   const game = useGame((s) => s.game);
@@ -298,7 +305,12 @@ function GameOver() {
               <Avatar avatar={info?.avatar as never} name={info?.name ?? "?"} size={76} decorative />
               <div className={styles.scoreName}>{info?.name ?? "Player"}</div>
               <div className={styles.scoreGroup}>
-                {game.winner === seat ? "Winner" : group ? (group === "solids" ? "Solids" : "Stripes") : "Open table"}
+                {[
+                  game.winner === seat && "Winner",
+                  game.snooker ? `${game.snooker.scores[seat]} points` : game.winner !== seat && groupName(group, game.rules),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
               </div>
               <dl className={styles.scoreStats}>
                 <div>
@@ -326,6 +338,7 @@ function GameOver() {
 function Lobby() {
   const control = useGame((s) => s.control);
   const code = useGame((s) => s.matchCode);
+  const rules = useGame((s) => s.rules);
   const matchId = director.currentMatchId;
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [sent, setSent] = useState<Record<string, boolean>>({});
@@ -344,7 +357,7 @@ function Lobby() {
   return (
     <div className={styles.center}>
       <Panel className={styles.lobby} padding="lg">
-        <PanelHeader title="Waiting for your friend" subtitle="Share the code or the link. You can walk around while you wait." />
+        <PanelHeader title="Waiting for your friend" subtitle={`The table is set for ${gameName(rules)}. Share the code or the link. You can walk around while you wait.`} />
         <div className={styles.codeRow}>
           <span className={styles.code} aria-label={`Match code ${code.split("").join(" ")}`}>
             {code}

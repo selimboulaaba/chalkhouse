@@ -2,10 +2,9 @@
 // camera-facing puffs of smoke. Every buffer is allocated once; spawning reuses slots.
 
 import * as THREE from "three";
-import { HX, HZ, TABLE_H } from "../../core/constants";
+import { HX, HZ, RAIL_Y, TABLE_H, TABLE_OUT_X, TABLE_OUT_Z } from "../../core/tables";
 
 const GRAVITY = -7.5;
-const RAIL = 0.17;
 
 const m = new THREE.Matrix4();
 const q = new THREE.Quaternion();
@@ -26,7 +25,7 @@ export type SolidStyle = {
 /** Height of whatever is under (x, z): the cloth or rail, else the floor. */
 function groundAt(x: number, z: number): number {
   if (Math.abs(x) < HX && Math.abs(z) < HZ) return TABLE_H;
-  if (Math.abs(x) < HX + RAIL && Math.abs(z) < HZ + RAIL) return TABLE_H + 0.08;
+  if (Math.abs(x) < TABLE_OUT_X && Math.abs(z) < TABLE_OUT_Z) return RAIL_Y;
   return 0;
 }
 

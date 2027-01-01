@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use pool_core::economy::rewards;
-use pool_core::{Game, Item, ItemUse, Knock, ShotOutcome, SimResult, V2};
+use pool_core::{Game, Item, ItemUse, Knock, Rules, ShotOutcome, SimResult, V2};
 use rand::Rng;
 use sqlx::types::Json as SqlJson;
 use tokio::sync::mpsc;
@@ -361,6 +361,7 @@ impl Session {
             [Some(Seat::new(User::from(&p1))), p2.as_ref().map(|u| Seat::new(User::from(u)))],
             game,
             row.sabotage,
+            Rules::parse(&row.rules),
         );
         if status == MatchStatus::Playing && room.game.is_none() {
             room.start_game(rand::thread_rng().gen_range(0..2));
@@ -501,10 +502,9 @@ impl Session {
 
     /// The sim is CPU-bound (a few ms); keep it off the async workers.
     async fn run_shot(&self, before: Game, shot: pool_core::Shot, knocks: Vec<Knock>) -> Result<(SimResult, ShotOutcome, Game), WsError> {
-        let table = Arc::clone(&self.state.table);
         let (applied, game) = tokio::task::spawn_blocking(move || {
             let mut game = before;
-            let applied = game.apply_shot_knocked(&shot, &knocks, &table, false);
+            let applied = game.apply_shot_knocked(&shot, &knocks, false);
             (applied, game)
         })
         .await
@@ -538,11 +538,10 @@ impl Session {
         let item_use = ItemUse { item, seat, x, z, seed: rand::thread_rng().gen() };
 
         // A thrown TV is a full simulation, so it runs where shots do.
-        let table = Arc::clone(&self.state.table);
         let after = before.clone();
         let (applied, state_after) = tokio::task::spawn_blocking(move || {
             let mut game = after;
-            let applied = game.use_item(&item_use, &table, false);
+            let applied = game.use_item(&item_use, false);
             (applied, game)
         })
         .await
@@ -597,7 +596,7 @@ impl Session {
             return Err(WsError::Msg("both players are needed for a rematch"));
         };
         let loser = room.game.as_ref().and_then(|g| g.winner).map_or(0, |w| 1 - w.min(1));
-        let (new_id, code) = matches::insert_match(&self.state.db, p1, Some(p2), MatchStatus::Playing, room.sabotage).await?;
+        let (new_id, code) = matches::insert_match(&self.state.db, p1, Some(p2), MatchStatus::Playing, room.sabotage, room.rules).await?;
         let old_id = room.match_id;
         room.match_id = new_id;
         room.code = code;

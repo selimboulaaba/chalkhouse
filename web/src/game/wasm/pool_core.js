@@ -179,11 +179,15 @@ export class PoolGame {
         }
     }
     /**
-     * Fresh rack with sabotage allowed or not.
+     * Fresh rack with sabotage allowed or not. `rules`: see `Rules::as_str`.
      * @param {boolean} sabotage
+     * @param {string} rules
      */
-    resetRack(sabotage) {
-        wasm.poolgame_resetRack(this.__wbg_ptr, sabotage);
+    resetRack(sabotage, rules) {
+        const val2 = +sabotage;
+        const ptr0 = passStringToWasm0(rules, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.poolgame_resetRack(this.__wbg_ptr, val2, ptr0, len0);
     }
     reset() {
         wasm.poolgame_reset(this.__wbg_ptr);
@@ -260,24 +264,28 @@ export class PoolGame {
         }
     }
     /**
+     * The table a game is played on.
+     * @param {string} rules
      * @returns {string}
      */
-    tableJson() {
-        let deferred2_0;
-        let deferred2_1;
+    tableJson(rules) {
+        let deferred3_0;
+        let deferred3_1;
         try {
-            const ret = wasm.poolgame_tableJson(this.__wbg_ptr);
-            var ptr1 = ret[0];
-            var len1 = ret[1];
+            const ptr0 = passStringToWasm0(rules, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.poolgame_tableJson(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
             if (ret[3]) {
-                ptr1 = 0; len1 = 0;
+                ptr2 = 0; len2 = 0;
                 throw takeFromExternrefTable0(ret[2]);
             }
-            deferred2_0 = ptr1;
-            deferred2_1 = len1;
-            return getStringFromWasm0(ptr1, len1);
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
         } finally {
-            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**

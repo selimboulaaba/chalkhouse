@@ -2,6 +2,7 @@
 // Base is '' because next.config.ts rewrites /api/* to the Rust server.
 
 import type { CosmeticKind, Profile, RewardGrant, SabotageId } from './economy';
+import type { Rules } from './games';
 import type {
   Avatar,
   CreateMatchResponse,
@@ -108,8 +109,8 @@ export const api = {
     ),
   },
   matches: {
-    /** `sabotage: false` opens a clean game. Defaults to on. */
-    create: (opts: { sabotage?: boolean } = {}) => request<CreateMatchResponse>('POST', '/api/matches', opts),
+    /** `sabotage: false` opens a clean game. Defaults to on, and to 8-ball. */
+    create: (opts: { sabotage?: boolean; rules?: Rules } = {}) => request<CreateMatchResponse>('POST', '/api/matches', opts),
     join: (code: string) => request<JoinMatchResponse>('POST', `/api/matches/join/${enc(code)}`),
     history: () =>
       request<MatchSummary[] | { matches: MatchSummary[] }>('GET', '/api/matches/history').then((r) =>

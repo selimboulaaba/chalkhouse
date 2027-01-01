@@ -1,6 +1,7 @@
 "use client";
 
 import { Avatar } from "@/ui";
+import { ballOn } from "../core/ballset";
 import { BALL_COLORS } from "../core/constants";
 import type { GameState, Group } from "../core/pool";
 import { useGame, type SeatInfo } from "../core/store";
@@ -34,11 +35,16 @@ function MiniRack({ group, game }: { group: Group | null; game: GameState }) {
 function Plate({ seat, info, game, right }: { seat: number; info: SeatInfo | null; game: GameState; right?: boolean }) {
   const active = game.phase !== "over" && game.turn === seat;
   const group = game.groups ? game.groups[seat] : null;
+  const on = ballOn(game);
   const meta = !info
     ? "Waiting for a player"
     : info.connected === false
       ? "Disconnected"
-      : group
+      : on
+        ? active
+          ? on
+          : "Waiting"
+        : group
         ? group === "solids"
           ? "Solids"
           : "Stripes"
@@ -55,6 +61,11 @@ function Plate({ seat, info, game, right }: { seat: number; info: SeatInfo | nul
         <span className={styles.plateMeta}>{meta}</span>
         <MiniRack group={group} game={game} />
       </div>
+      {game.snooker && (
+        <span className={styles.plateScore} aria-label={`${game.snooker.scores[seat]} points`}>
+          {game.snooker.scores[seat]}
+        </span>
+      )}
       <VoiceBadge mine={!right} />
     </div>
   );
@@ -95,7 +106,7 @@ export function PlayerPlates() {
   return (
     <div className={styles.top}>
       <Plate seat={mySeat} info={seats[mySeat]} game={game} />
-      <TurnCapsule label={label} sub={`Shot ${game.shot_number + 1}`} />
+      <TurnCapsule label={label} sub={game.snooker?.run ? `Break of ${game.snooker.run}` : `Shot ${game.shot_number + 1}`} />
       <Plate seat={1 - mySeat} info={seats[1 - mySeat]} game={game} right />
     </div>
   );

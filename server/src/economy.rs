@@ -6,10 +6,11 @@ use std::collections::BTreeMap;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
 use axum::Json;
-use pool_core::consts::EIGHT;
+use pool_core::consts::{EIGHT, NINE};
 use pool_core::economy::{level_for_xp, level_up_chips, rewards, RewardLine, Rewards};
 use pool_core::sabotage::MAX_ATTACKS_PER_RACK;
-use pool_core::{Game, Item, Phase};
+use pool_core::snooker::{BLACK, YELLOW};
+use pool_core::{Game, Item, Phase, Rules};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json as SqlJson;
 use sqlx::{FromRow, PgExecutor, PgPool, Postgres, Transaction};
@@ -30,11 +31,11 @@ const ONLINE_PER_OPPONENT: i64 = 10;
 const ONLINE_SPACING_SECONDS: i32 = 90;
 const DAILY_LIMIT: &str = "Daily limit reached";
 const TOO_SOON: &str = "Too soon after your last rack";
-/// A real `Game` is about 5 KB of JSON.
+/// A real `Game` is about 6 KB of JSON.
 pub const SOLO_BODY_LIMIT: usize = 64 * 1024;
-/// A rack ends at the earliest on the shot after the break.
-const MIN_RACK_SHOTS: u32 = 2;
 const MAX_RACK_SHOTS: u32 = 1000;
+/// Object balls in an 8-ball rack.
+const POOL_BALLS: usize = 15;
 
 /// A player's progress. Same shape as `Profile` in `web/src/lib/economy.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -134,18 +135,40 @@ fn solo_percent(level: &str) -> Option<u32> {
     }
 }
 
+/// Could this table be the end of its game? Returns the fewest shots that takes too.
+fn is_cleared(game: &Game) -> Option<u32> {
+    let down = |id: usize| !game.balls[id].on_table;
+    match game.rules {
+        // The 8 on the break is spotted, so it takes a second shot.
+        Rules::EightBall => down(EIGHT).then_some(2),
+        // The 9 on the break wins.
+        Rules::NineBall => down(NINE).then_some(1),
+        // A foul on the last black ends the frame with it still up. Every red takes a shot, unless
+        // several go at once; the five colours before the black take one each.
+        Rules::Snooker | Rules::SnookerTen | Rules::SnookerSix => {
+            let scores = game.snooker.as_ref()?.scores;
+            let winner = usize::from(game.winner?);
+            let won = scores.get(winner)? > scores.get(1 - winner.min(1))?;
+            (won && (1..YELLOW).chain(YELLOW..BLACK).all(down)).then_some(7)
+        }
+    }
+}
+
 /// Payout for a rack the browser says it finished. Rejects states that can't be the end
 /// of a rack and caps every number that raises the payout.
 fn solo_rewards(mut game: Game, percent: u32) -> Result<Rewards, &'static str> {
     let finished = game.phase == Phase::Over
         && game.winner.is_some_and(|w| w < 2)
-        && !game.balls[EIGHT].on_table
-        && (MIN_RACK_SHOTS..=MAX_RACK_SHOTS).contains(&game.shot_number);
+        && is_cleared(&game).is_some_and(|min| (min..=MAX_RACK_SHOTS).contains(&game.shot_number));
     if !finished {
         return Err("that rack isn't finished");
     }
-    let down = game.balls.iter().skip(1).filter(|b| !b.on_table).count();
-    game.potted[0] = game.potted[0].min(u8::try_from(down).unwrap_or(0));
+    // Snooker colours come back, so there the count can pass the balls down; `rewards` caps it.
+    if !game.rules.is_snooker() {
+        let in_rack = if game.rules == Rules::NineBall { NINE } else { POOL_BALLS };
+        let down = game.balls[1..=in_rack].iter().filter(|b| !b.on_table).count();
+        game.potted[0] = game.potted[0].min(u8::try_from(down).unwrap_or(0));
+    }
     let attacks = if game.sabotage { MAX_ATTACKS_PER_RACK } else { 0 };
     let me = &mut game.items[0];
     me.paid_off = me.paid_off.min(me.attacks).min(attacks);
@@ -547,6 +570,28 @@ mod tests {
         g.items[0].paid_off = 200;
         // Only the 8 is down: one ball. Four attacks is the most a rack allows.
         assert_eq!(solo_rewards(g, 100).unwrap().chips, 120 + 5 + 4 * 15);
+    }
+
+    #[test]
+    fn solo_rewards_should_know_how_each_game_ends() {
+        let over = |rules| Game { phase: Phase::Over, winner: Some(0), shot_number: 12, ..Game::rack(rules, false) };
+        let mut nine = over(Rules::NineBall);
+        assert!(solo_rewards(nine.clone(), 100).is_err());
+        nine.balls[NINE].on_table = false;
+        nine.potted = [40, 0];
+        assert_eq!(solo_rewards(nine, 100).unwrap().chips, 120 + 5);
+
+        let short = over(Rules::SnookerSix);
+        assert!(solo_rewards(short, 100).is_err(), "reds still up");
+
+        let mut frame = over(Rules::Snooker);
+        frame.snooker.as_mut().unwrap().scores = [50, 30];
+        assert!(solo_rewards(frame.clone(), 100).is_err(), "reds still up");
+        frame.balls[1..BLACK].iter_mut().for_each(|b| b.on_table = false);
+        frame.potted = [30, 0];
+        assert_eq!(solo_rewards(frame.clone(), 100).unwrap().chips, 120 + 5 * 15);
+        frame.winner = Some(1);
+        assert!(solo_rewards(frame, 100).is_err(), "the lower score can't win");
     }
 
     #[test]

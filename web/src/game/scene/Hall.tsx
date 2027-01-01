@@ -5,19 +5,37 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ROOM } from "../core/constants";
+import { lampHeight } from "../core/tables";
+import { useTable } from "../core/useTable";
 import type { ShadowQuality } from "@/lib/settings";
 import { cursed, mood } from "./items/mood";
 import { Furniture } from "./room/Furniture";
-import { BAR, DARTBOARD, JUKEBOX_FRONT, LOUNGE, TABLE_RUG } from "./room/layout";
+import { BAR, DARTBOARD, JUKEBOX_FRONT, LOUNGE, tableRug } from "./room/layout";
 import { roomMaterials } from "./room/materials";
 import { RoomPhysics } from "./room/RoomPhysics";
 import { floorTexture, walnutTexture } from "./textures";
 
-const LAMP_Y = 1.78;
-/** The ceiling beams hang this far below the ceiling (see Furniture.tsx). */
 const BULB_GLOW = 6;
 const WARM = new THREE.Color("#FFB870");
 const NEON = new THREE.Color("#6FB4FF");
+
+/**
+ * The light of the lamp over each table: one main spot, which casts the shadows, and one near each
+ * end. `up` is how far above the cloth. The snooker ones sit well above the canopy, or they would
+ * burn out the middle of a table that size and leave its corners black.
+ */
+const LAMP_LIGHT = {
+  pool: {
+    key: { up: 0.966, angle: 1.05, penumbra: 0.75, intensity: 14, distance: 6, decay: 1.6 },
+    side: { x: 0.75, up: 0.966, angle: 0.9, penumbra: 1, intensity: 5, distance: 4, decay: 1.8 },
+  },
+  snooker: {
+    key: { up: 1.7, angle: 0.94, penumbra: 0.16, intensity: 10, distance: 9, decay: 0.5 },
+    side: { x: 1.45, up: 1.7, angle: 0.8, penumbra: 0.8, intensity: 3.5, distance: 9, decay: 0.5 },
+  },
+} as const;
+/** Half the size of the snooker canopy at its open bottom, and its height. */
+const CANOPY = { x: 1.35, z: 0.36, h: 0.2 };
 
 /** What a light does in a blackout: the share it keeps, or "neon" for the one that takes over. */
 type LightRole = { base: number; keep: number; neon?: boolean };
@@ -47,6 +65,11 @@ function applyMood(lights: THREE.Group, scene: THREE.Scene, bulb: THREE.MeshStan
 const SHADOW_MAP: Record<ShadowQuality, number> = { off: 0, low: 512, medium: 1024, high: 2048 };
 
 export function Hall({ shadows = "medium", roomDetail = true }: { shadows?: ShadowQuality; roomDetail?: boolean }) {
+  const table = useTable();
+  const rug = tableRug(table);
+  const { lampX } = table;
+  const lampY = lampHeight(table);
+  const { key, side } = LAMP_LIGHT[table.kind];
   const mats = useMemo(() => {
     const floor = floorTexture();
     const walnut = walnutTexture();
@@ -55,11 +78,20 @@ export function Hall({ shadows = "medium", roomDetail = true }: { shadows?: Shad
       trim: new THREE.MeshStandardMaterial({ color: "#C9A04E", metalness: 1, roughness: 0.35 }),
       walnut: new THREE.MeshPhysicalMaterial({ map: walnut, roughness: 0.35, clearcoat: 0.7 }),
       shade: new THREE.MeshStandardMaterial({ color: "#E8432C", roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }),
+      canopy: new THREE.MeshStandardMaterial({ color: "#E8432C", roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide, flatShading: true }),
       bulb: new THREE.MeshStandardMaterial({ color: "#FFF4DC", emissive: "#FFE6B8", emissiveIntensity: BULB_GLOW }),
       ceiling: new THREE.MeshStandardMaterial({ color: "#101012", roughness: 1 }),
       felt: new THREE.MeshStandardMaterial({ color: "#4A1712", roughness: 0.9 }),
     };
   }, []);
+
+  const canopy = useMemo(
+    () =>
+      new THREE.CylinderGeometry(0.75 * Math.SQRT2, Math.SQRT2, CANOPY.h, 4, 1, true)
+        .rotateY(Math.PI / 4)
+        .scale(CANOPY.x, 1, CANOPY.z),
+    [],
+  );
 
   const lamp = useRef<THREE.Group>(null);
   const lights = useRef<THREE.Group>(null);
@@ -73,7 +105,7 @@ export function Hall({ shadows = "medium", roomDetail = true }: { shadows?: Shad
     if (lights.current && !(normal && lit.current)) applyMood(lights.current, scene, mats.bulb);
     lit.current = normal;
     // Leaning far over the table can put your eyes inside the shade.
-    if (lamp.current) lamp.current.visible = !(camera.position.y > LAMP_Y - 0.3 && Math.abs(camera.position.x) < 1.15 && Math.abs(camera.position.z) < 0.45);
+    if (lamp.current) lamp.current.visible = !(camera.position.y > lampY - 0.3 && Math.abs(camera.position.x) < lampX + 0.4 && Math.abs(camera.position.z) < 0.45);
   });
 
   const shadowSize = SHADOW_MAP[shadows];
@@ -93,14 +125,14 @@ export function Hall({ shadows = "medium", roomDetail = true }: { shadows?: Shad
         <ambientLight intensity={0.12} color="#CFCDD0" userData={{ base: 0.12, keep: 0.9 }} />
         {/* Key: the table lamp. */}
         <spotLight
-          position={[0, LAMP_Y - 0.05, 0]}
-          angle={1.05}
-          penumbra={0.75}
-          intensity={14}
-          distance={6}
-          decay={1.6}
+          position={[0, table.height + key.up, 0]}
+          angle={key.angle}
+          penumbra={key.penumbra}
+          intensity={key.intensity}
+          distance={key.distance}
+          decay={key.decay}
           color="#FFEBCB"
-          userData={{ base: 14, keep: 0 }}
+          userData={{ base: key.intensity, keep: 0 }}
           castShadow={shadows !== "off"}
           // Remount the light when the map size changes so three.js allocates a new shadow map.
           key={shadowSize}
@@ -108,8 +140,22 @@ export function Hall({ shadows = "medium", roomDetail = true }: { shadows?: Shad
           shadow-bias={-0.0004}
           shadow-normalBias={0.02}
         />
-        {[-0.75, 0.75].map((x) => (
-          <spotLight key={x} position={[x, LAMP_Y - 0.05, 0]} angle={0.9} penumbra={1} intensity={5} distance={4} decay={1.8} color="#FFE7C2" userData={{ base: 5, keep: 0 }} />
+        {[-1, 1].map((end) => (
+          <spotLight
+            key={end}
+            position={[end * side.x, table.height + side.up, 0]}
+            // Straight down: a spot aims at the middle of the room by default.
+            target-position={[end * side.x * (table.kind === "snooker" ? 1 : 0), 0, 0]}
+            // The target is not in the scene, so nobody else updates it.
+            onUpdate={(l) => l.target.updateMatrixWorld()}
+            angle={side.angle}
+            penumbra={side.penumbra}
+            intensity={side.intensity}
+            distance={side.distance}
+            decay={side.decay}
+            color="#FFE7C2"
+            userData={{ base: side.intensity, keep: 0 }}
+          />
         ))}
         {/* Practicals: bar pendants, lounge lamp, jukebox, cue rack, back wall and dartboard. */}
         <pointLight position={[BAR.x - 0.3, 2.05, BAR.z]} intensity={5} distance={5.5} decay={1.6} color="#FFB870" userData={{ base: 5, keep: 0.06 }} />
@@ -130,27 +176,42 @@ export function Hall({ shadows = "medium", roomDetail = true }: { shadows?: Shad
       </mesh>
       {/* Rug under the table */}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.004, 0]} material={mats.felt} receiveShadow>
-        <planeGeometry args={[TABLE_RUG.w, TABLE_RUG.d]} />
+        <planeGeometry args={[rug.w, rug.d]} />
       </mesh>
 
-      {/* Lamp over the table: long shade with three bulbs */}
-      <group ref={lamp} position={[0, LAMP_Y, 0]}>
-        <mesh material={mats.walnut} position={[0, 0.12, 0]} castShadow={false}>
-          <boxGeometry args={[1.9, 0.05, 0.12]} />
-        </mesh>
-        {[-0.75, 0, 0.75].map((x) => (
-          <group key={x} position={[x, 0, 0]}>
-            <mesh material={mats.shade}>
-              <cylinderGeometry args={[0.1, 0.26, 0.2, 32, 1, true]} />
+      {/* Lamp over the table: three shades on a bar, or one long canopy for snooker */}
+      <group ref={lamp} position={[0, lampY, 0]}>
+        {table.kind === "snooker" ? (
+          <>
+            {/* Four flat sides, sloping in towards the top */}
+            <mesh material={mats.canopy} geometry={canopy} />
+            <mesh material={mats.walnut} position={[0, CANOPY.h / 2, 0]}>
+              <boxGeometry args={[CANOPY.x * 1.5, 0.03, CANOPY.z * 1.5]} />
             </mesh>
-            <mesh position={[0, -0.03, 0]} material={mats.bulb}>
-              <sphereGeometry args={[0.045, 16, 12]} />
+            <mesh material={mats.bulb} position={[0, 0, 0]} rotation-x={Math.PI / 2}>
+              <planeGeometry args={[CANOPY.x * 1.7, CANOPY.z * 1.5]} />
             </mesh>
-          </group>
-        ))}
-        {[-0.85, 0.85].map((x) => (
-          <mesh key={x} position={[x, (ROOM.height - LAMP_Y) / 2 + 0.12, 0]} material={mats.trim}>
-            <cylinderGeometry args={[0.004, 0.004, ROOM.height - LAMP_Y - 0.2, 6]} />
+          </>
+        ) : (
+          <>
+            <mesh material={mats.walnut} position={[0, 0.12, 0]} castShadow={false}>
+              <boxGeometry args={[lampX * 2 + 0.4, 0.05, 0.12]} />
+            </mesh>
+            {[-lampX, 0, lampX].map((x) => (
+              <group key={x} position={[x, 0, 0]}>
+                <mesh material={mats.shade}>
+                  <cylinderGeometry args={[0.1, 0.26, 0.2, 32, 1, true]} />
+                </mesh>
+                <mesh position={[0, -0.03, 0]} material={mats.bulb}>
+                  <sphereGeometry args={[0.045, 16, 12]} />
+                </mesh>
+              </group>
+            ))}
+          </>
+        )}
+        {[-lampX - 0.1, lampX + 0.1].map((x) => (
+          <mesh key={x} position={[x, (ROOM.height - lampY) / 2 + 0.12, 0]} material={mats.trim}>
+            <cylinderGeometry args={[0.004, 0.004, ROOM.height - lampY - 0.2, 6]} />
           </mesh>
         ))}
       </group>

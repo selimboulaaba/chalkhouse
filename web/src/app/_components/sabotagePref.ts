@@ -1,44 +1,53 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { parseRules, type Rules } from '@/lib/games';
 
-// Whether new games allow sabotage. On unless the player turned it off on this device.
-const KEY = 'chalkhouse-sabotage';
-const listeners = new Set<() => void>();
-let unsaved: boolean | null = null;
+// What new games are like: which game, and whether sabotage is allowed. Kept on this device.
 
-export function sabotageOn(): boolean {
-  if (unsaved !== null) return unsaved;
-  try {
-    return window.localStorage.getItem(KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-export function setSabotage(on: boolean) {
-  try {
-    window.localStorage.setItem(KEY, on ? 'on' : 'off');
-    unsaved = null;
-  } catch {
-    unsaved = on;
-  }
-  listeners.forEach((l) => l());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener('storage', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', listener);
+function devicePref<T>(key: string, fallback: T, read: (saved: string | null) => T, write: (value: T) => string) {
+  const listeners = new Set<() => void>();
+  let unsaved: { value: T } | null = null;
+  const get = (): T => {
+    if (unsaved) return unsaved.value;
+    try {
+      return read(window.localStorage.getItem(key));
+    } catch {
+      return fallback;
+    }
   };
+  const set = (value: T) => {
+    try {
+      window.localStorage.setItem(key, write(value));
+      unsaved = null;
+    } catch {
+      unsaved = { value };
+    }
+    listeners.forEach((l) => l());
+  };
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    window.addEventListener('storage', listener);
+    return () => {
+      listeners.delete(listener);
+      window.removeEventListener('storage', listener);
+    };
+  };
+  const use = (): [T, (value: T) => void] => [useSyncExternalStore(subscribe, get, () => fallback), set];
+  return { get, use };
 }
 
-export function useSabotagePref(): [boolean, (on: boolean) => void] {
-  return [useSyncExternalStore(subscribe, sabotageOn, () => true), setSabotage];
-}
+// On unless the player turned it off.
+const sabotage = devicePref('chalkhouse-sabotage', true, (s) => s !== 'off', (on) => (on ? 'on' : 'off'));
+const rules = devicePref<Rules>('chalkhouse-game', 'eight_ball', parseRules, (r) => r);
+
+export const sabotageOn = sabotage.get;
+export const useSabotagePref = sabotage.use;
+export const chosenRules = rules.get;
+export const useRulesPref = rules.use;
 
 /** Solo URL against the bot, honoring the switch. */
-export const botHref = (level: string, sabotage: boolean) =>
-  `/play/solo?mode=bot&level=${level}${sabotage ? '' : '&sabotage=0'}`;
+export const botHref = (level: string, sabotage: boolean, rules: Rules) =>
+  `/play/solo?mode=bot&level=${level}&game=${rules}${sabotage ? '' : '&sabotage=0'}`;
+
+export const practiceHref = (rules: Rules) => `/play/solo?mode=practice&game=${rules}`;

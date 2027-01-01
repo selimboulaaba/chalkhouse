@@ -38,6 +38,27 @@
   gap: 16px;
 }
 
+.game {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  padding: 22px clamp(20px, 3vw, 32px);
+  border-radius: var(--r-panel);
+  background: var(--t-strip);
+}
+
+.gameTitle {
+  font-size: var(--fs-2);
+}
+
+.gameText {
+  margin-top: 4px;
+  color: var(--text-2);
+}
+
 .bot {
   position: relative;
   overflow: hidden;
@@ -214,7 +235,8 @@
     flex: 1 1 100%;
   }
 
-  .levels {
+  .levels,
+  .games {
     width: 100%;
   }
 

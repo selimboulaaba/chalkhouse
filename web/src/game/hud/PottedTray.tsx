@@ -1,7 +1,8 @@
 "use client";
 
+import { isSnooker } from "@/lib/games";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { BALL_COLORS } from "../core/constants";
+import { ballColor, ballName, isStripe } from "../core/ballset";
 import { bus } from "../core/events";
 import { useGame } from "../core/store";
 import styles from "./potted.module.css";
@@ -58,17 +59,18 @@ export function usePotted(): Potted | null {
 }
 
 export function PottedBalls({ balls }: { balls: number[] }) {
+  const rules = useGame((s) => s.rules);
   return (
-    <ul className={styles.balls} aria-label={`Pocketed: ${balls.map((b) => (b === 0 ? "cue ball" : b)).join(", ")}`}>
+    <ul className={styles.balls} aria-label={`Pocketed: ${balls.map((b) => ballName(b, rules)).join(", ")}`}>
       {balls.map((b) => (
         <li
           key={b}
           className={styles.ball}
-          data-stripe={b >= 9 || undefined}
+          data-stripe={isStripe(b, rules) || undefined}
           data-cue={b === 0 || undefined}
-          style={{ "--c": BALL_COLORS[b] } as CSSProperties}
+          style={{ "--c": ballColor(b, rules) } as CSSProperties}
         >
-          {b === 0 ? null : <span className={styles.num}>{b}</span>}
+          {b === 0 || isSnooker(rules) ? null : <span className={styles.num}>{b}</span>}
         </li>
       ))}
     </ul>

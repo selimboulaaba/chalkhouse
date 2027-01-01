@@ -23,6 +23,7 @@ struct InviteRow {
     id: Uuid,
     match_id: Uuid,
     code: String,
+    rules: String,
     created_at: DateTime<Utc>,
     from_id: Uuid,
     from_username: Option<String>,
@@ -36,12 +37,13 @@ impl From<InviteRow> for InviteView {
             from: User { id: r.from_id, username: r.from_username, avatar: r.from_avatar.0 },
             match_id: r.match_id,
             code: r.code,
+            rules: r.rules,
             created_at: r.created_at,
         }
     }
 }
 
-const INVITE_SELECT: &str = "SELECT i.id, i.match_id, m.code, i.created_at, \
+const INVITE_SELECT: &str = "SELECT i.id, i.match_id, m.code, m.rules, i.created_at, \
         u.id AS from_id, u.username::text AS from_username, u.avatar AS from_avatar \
      FROM invites i JOIN matches m ON m.id = i.match_id JOIN users u ON u.id = i.from_user";
 

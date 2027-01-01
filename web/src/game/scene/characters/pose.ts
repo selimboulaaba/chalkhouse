@@ -2,7 +2,7 @@
 // hands on the cue, carrying the cue and other things, and the item moves in core/gestures.ts.
 
 import * as THREE from "three";
-import { BALL_R, BALL_Y } from "../../core/constants";
+import { BALL_R, BALL_Y } from "../../core/tables";
 import { between, bodyMotion, GESTURES, HOLD, HOLD_BOTH, throwOf, type Gesture, type HandKey } from "../../core/gestures";
 import { holdOf, twoHanded } from "../../core/hands";
 import { JOINTS, rt, type AvatarRuntime } from "../../core/runtime";

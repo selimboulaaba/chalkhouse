@@ -1,5 +1,6 @@
 // Shared types for the Chalkhouse web client. Mirrors PLAN.md §6.
 
+import type { Rules } from './games';
 import type { Profile, RewardGrant, SabotageId } from './economy';
 
 export type Hat = 'none' | 'cap' | 'fedora' | 'beanie' | 'crown' | 'party' | 'cowboy' | 'propeller' | 'tophat' | 'viking' | 'halo';
@@ -55,6 +56,8 @@ export interface Invite {
   match_id: string;
   /** Match code, for display. */
   code?: string;
+  /** Missing on older servers: 8-ball. */
+  rules?: Rules;
   status?: InviteStatus;
   created_at: string;
 }
@@ -64,6 +67,7 @@ export type MatchStatus = 'waiting' | 'playing' | 'finished' | 'abandoned';
 export interface MatchSummary {
   match_id: string;
   code: string;
+  rules?: Rules;
   /** The other player, when there was one. */
   opponent: PublicUser | null;
   result: 'win' | 'loss';
@@ -178,6 +182,7 @@ export type ServerMessage =
       code: string;
       players: RoomPlayer[];
       game: GameStateJson | null;
+      rules?: Rules;
       your_seat: 0 | 1 | null;
       status: 'waiting' | 'playing' | 'finished';
       seq: number;

@@ -1,5 +1,6 @@
 // Typed wrapper around the Rust pool-core engine compiled to WASM.
 
+import type { Rules } from "@/lib/games";
 import type { Knock } from "@/lib/types";
 import type { Rewards, SabotageId } from "@/lib/economy";
 import init, { PoolGame } from "../wasm/pool_core";
@@ -7,7 +8,7 @@ import init, { PoolGame } from "../wasm/pool_core";
 export type V2 = { x: number; z: number };
 export type Group = "solids" | "stripes";
 export type Phase = "break" | "play" | "over";
-export type Foul = "scratch" | "no_contact" | "wrong_ball_first" | "no_rail";
+export type Foul = "scratch" | "no_contact" | "wrong_ball_first" | "no_rail" | "wrong_ball_potted";
 
 export type BallState = { pos: V2; vel: V2; w: [number, number, number]; q: [number, number, number, number]; on_table: boolean };
 
@@ -28,6 +29,18 @@ export type GameState = {
   /** Seat whose attack landed since the last shot. */
   attacked: number | null;
   potted: [number, number];
+  rules: Rules;
+  /** Only in snooker. */
+  snooker?: Snooker;
+};
+
+export type Snooker = {
+  scores: [number, number];
+  /** What has to be hit first. `only`: a ball id, once the reds are gone. */
+  on: "red" | "colour" | { only: number };
+  free_ball: boolean;
+  /** Points made in this visit. */
+  run: number;
 };
 
 /** Something on the cloth; affects every ball until `shots_left` runs out. */
@@ -83,8 +96,10 @@ export type AimPrediction = {
 };
 
 export type TableGeometry = {
-  cushions: { a: V2; b: V2 }[];
-  pockets: { center: V2; radius: number }[];
+  /** Nose line of each of the six cushions, with the jaws at both ends. */
+  rails: V2[][];
+  /** `mouth` is the point to aim at. */
+  pockets: { center: V2; radius: number; mouth: V2 }[];
 };
 
 export type ShotResult = {
@@ -106,11 +121,10 @@ export function loadEngine(): Promise<unknown> {
 
 export class PoolEngine {
   private g: PoolGame;
-  readonly table: TableGeometry;
+  private tables = new Map<Rules, TableGeometry>();
 
   private constructor() {
     this.g = new PoolGame();
-    this.table = JSON.parse(this.g.tableJson()) as TableGeometry;
   }
 
   static async create(): Promise<PoolEngine> {
@@ -118,9 +132,16 @@ export class PoolEngine {
     return new PoolEngine();
   }
 
+  /** The table a game is played on. Always the same object for the same game. */
+  table(rules: Rules): TableGeometry {
+    let t = this.tables.get(rules);
+    if (!t) this.tables.set(rules, (t = JSON.parse(this.g.tableJson(rules)) as TableGeometry));
+    return t;
+  }
+
   /** Fresh rack, with or without sabotage. */
-  reset(sabotage = false): void {
-    this.g.resetRack(sabotage);
+  reset(sabotage = false, rules: Rules = "eight_ball"): void {
+    this.g.resetRack(sabotage, rules);
   }
 
   /** Throws with a readable message when the use is not allowed; the game is then unchanged. */

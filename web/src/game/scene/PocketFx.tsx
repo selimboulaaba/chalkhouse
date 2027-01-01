@@ -4,7 +4,9 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { BALL_COLORS, TABLE_H } from "../core/constants";
+import { TABLE_H } from "../core/tables";
+import { ballColor, ballName } from "../core/ballset";
+import { useGame } from "../core/store";
 import { bus } from "../core/events";
 import { rt } from "../core/runtime";
 
@@ -12,6 +14,12 @@ const LIFE = 0.9;
 const MAX = 8;
 
 type Burst = { age: number; x: number; z: number; color: THREE.Color };
+
+/** Black balls glow gold: black light can't be seen. */
+function pocketColor(ball: number): string {
+  const { rules } = useGame.getState();
+  return ballName(ball, rules) === "8" || ballName(ball, rules) === "black" ? "#C9A04E" : ballColor(ball, rules);
+}
 
 /** A ring of light that blooms out of the pocket when a ball drops, in the ball's color. */
 export function PocketFx() {
@@ -31,11 +39,11 @@ export function PocketFx() {
   useEffect(
     () =>
       bus.on("ball:pocket", ({ ball, pocket }) => {
-        const pk = rt.engine?.table.pockets[pocket];
+        const pk = rt.engine?.table(useGame.getState().rules).pockets[pocket];
         if (!pk) return;
         const list = bursts.current;
         if (list.length >= MAX) list.shift();
-        list.push({ age: 0, x: pk.center.x, z: pk.center.z, color: new THREE.Color(ball === 8 ? "#C9A04E" : BALL_COLORS[ball]) });
+        list.push({ age: 0, x: pk.center.x, z: pk.center.z, color: new THREE.Color(pocketColor(ball)) });
       }),
     [],
   );

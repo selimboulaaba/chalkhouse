@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Avatar, useToast } from '@/ui';
+import { gameName } from '@/lib/games';
 import { api, errorMessage } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
 import { displayName } from '@/lib/session';
@@ -18,7 +19,7 @@ export function RealtimeBridge() {
       toast.show({
         id: `invite-${invite.id}`,
         icon: <Avatar avatar={invite.from.avatar} name={invite.from.username} size={36} decorative />,
-        title: `${name} invited you to a game`,
+        title: `${name} invited you to ${gameName(invite.rules)}`,
         description: 'Join their table now, or decline.',
         duration: 30000,
         actions: [
