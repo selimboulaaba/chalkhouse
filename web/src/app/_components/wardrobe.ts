@@ -3,7 +3,6 @@
 import { useCallback } from 'react';
 import { DEFAULT_AVATAR } from '@/ui';
 import { api } from '@/lib/api';
-import type { CosmeticKind } from '@/lib/economy';
 import { guestAvatar, useGuestAvatar } from '@/lib/profile';
 import { useSession } from '@/lib/session';
 import type { Avatar } from '@/lib/types';
@@ -15,17 +14,17 @@ export function useWardrobe() {
   const guest = useGuestAvatar((s) => s.avatar);
   const avatar: Avatar = { cloth: 'blue', ...(user ? (user.avatar ?? DEFAULT_AVATAR) : guest) };
 
-  const equip = useCallback(
-    async (kind: CosmeticKind, id: string) => {
+  const wear = useCallback(
+    async (change: Partial<Avatar>) => {
       const current = useSession.getState().user;
       if (!current) {
-        guestAvatar.set({ ...guestAvatar.get(), [kind]: id } as Avatar);
+        guestAvatar.set({ ...guestAvatar.get(), ...change });
         return;
       }
-      setUser(await api.me.update({ avatar: { ...(current.avatar ?? DEFAULT_AVATAR), [kind]: id } as Avatar }));
+      setUser(await api.me.update({ avatar: { ...(current.avatar ?? DEFAULT_AVATAR), ...change } }));
     },
     [setUser],
   );
 
-  return { avatar, equip, name: user?.username ?? null };
+  return { avatar, wear, name: user?.username ?? null };
 }

@@ -1,0 +1,22 @@
+.look {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--r-panel);
+  overflow: hidden;
+  background: var(--disc);
+  cursor: grab;
+  /* A sideways drag turns the player; up and down still scrolls the page. */
+  touch-action: pan-y;
+}
+
+.look:active {
+  cursor: grabbing;
+}
+
+.portrait {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: auto;
+}

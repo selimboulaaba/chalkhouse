@@ -224,7 +224,9 @@ function Meshes({ id, color }: { id: string; color: string }) {
   );
 }
 
-function Blades({ color, body }: { color: string; body: AvatarRuntime }) {
+type Mover = Pick<AvatarRuntime, "anim" | "speed">;
+
+function Blades({ color, body }: { color: string; body: Mover }) {
   const ref = useRef<THREE.Group>(null);
   const speed = useRef(0);
   useFrame((_, dt) => {
@@ -256,7 +258,7 @@ function FloatingHalo({ color }: { color: string }) {
 }
 
 /** `color` is the avatar's color; `body` drives the propeller. "none" and unknown ids render nothing. */
-export function Hat({ id, color, body }: { id: string; color: string; body: AvatarRuntime }) {
+export function Hat({ id, color, body }: { id: string; color: string; body: Mover }) {
   if (id === "halo") return <FloatingHalo color={color} />;
   return (
     <>

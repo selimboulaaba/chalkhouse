@@ -61,18 +61,38 @@ pub struct Avatar {
     /// Table cloth. Avatars saved before it existed don't have one.
     #[serde(default = "default_cloth")]
     pub cloth: String,
-    /// 3D model id, free to pick. Empty means the default model.
+    /// 3D model id. Empty means a free one that the web app picks.
     #[serde(default)]
     pub character: String,
+    /// Clothes, named after the character they come from. Empty means the character's own.
+    #[serde(default)]
+    pub top: String,
+    #[serde(default)]
+    pub bottom: String,
+    #[serde(default = "no_glasses")]
+    pub glasses: String,
 }
 
 fn default_cloth() -> String {
     "blue".into()
 }
 
+fn no_glasses() -> String {
+    "none".into()
+}
+
 impl Default for Avatar {
     fn default() -> Self {
-        Self { color: "#C9A04E".into(), hat: "none".into(), cue: "walnut".into(), cloth: default_cloth(), character: String::new() }
+        Self {
+            color: "#C9A04E".into(),
+            hat: "none".into(),
+            cue: "walnut".into(),
+            cloth: default_cloth(),
+            character: String::new(),
+            top: String::new(),
+            bottom: String::new(),
+            glasses: no_glasses(),
+        }
     }
 }
 
@@ -176,7 +196,7 @@ mod tests {
     use super::Avatar;
 
     #[test]
-    fn old_avatars_should_get_the_blue_cloth_and_default_character() {
+    fn old_avatars_should_get_defaults_for_newer_fields() {
         let a: Avatar = serde_json::from_str(r##"{"color":"#C9A04E","hat":"none","cue":"walnut"}"##).unwrap();
         assert_eq!(a, Avatar::default());
     }

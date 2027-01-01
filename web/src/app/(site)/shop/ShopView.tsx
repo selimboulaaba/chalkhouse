@@ -1,14 +1,17 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import {
+  AVATAR_COLORS,
   Avatar,
   Badge,
   Button,
   ChipIcon,
   ClothArt,
+  ColorSwatchPicker,
   CueArt,
   IconCheck,
   IconLock,
@@ -31,19 +34,18 @@ import {
   type Profile,
   type SabotageId,
 } from '@/lib/economy';
-import { useProfile, guestAvatar } from '@/lib/profile';
-import { resolveCharacter } from '@/lib/characters';
-import { useSession } from '@/lib/session';
+import { useProfile } from '@/lib/profile';
+import { characterPortrait, resolveCharacter, resolveClothes, setOf, wardrobePicture } from '@/lib/characters';
 import type { Avatar as AvatarData, Cue } from '@/lib/types';
 import { LevelMeter, formatChips } from '../../_components/Wallet';
-import { CharacterPicker } from '../../_components/CharacterPicker';
+import { LookPreview } from '../../_components/LookPreview';
 import { useWardrobe } from '../../_components/wardrobe';
 import site from '../../_components/site.module.css';
 import { Pockets } from './Pockets';
 import styles from './shop.module.css';
 
-type Tab = 'sabotage' | 'defense' | 'hats' | 'cues' | 'cloths';
-const TABS: Tab[] = ['sabotage', 'defense', 'hats', 'cues', 'cloths'];
+type Tab = 'sabotage' | 'defense' | 'characters' | 'clothes' | 'hats' | 'cues' | 'cloths';
+const TABS: Tab[] = ['sabotage', 'defense', 'characters', 'clothes', 'hats', 'cues', 'cloths'];
 
 export function ShopView() {
   const profile = useProfile((s) => s.profile);
@@ -108,7 +110,9 @@ export function ShopView() {
                     </Shelf>
                   ),
                 },
-                { value: 'hats', label: 'Hats', content: <><GuestCharacter /><Cosmetics kind="hat" profile={profile} /></> },
+                { value: 'characters', label: 'Characters', content: <FittingRoom kinds={['character']} profile={profile} /> },
+                { value: 'clothes', label: 'Clothes', content: <FittingRoom kinds={['top', 'bottom']} profile={profile} /> },
+                { value: 'hats', label: 'Hats and glasses', content: <FittingRoom kinds={['hat', 'glasses']} profile={profile} /> },
                 { value: 'cues', label: 'Cues', content: <Cosmetics kind="cue" profile={profile} /> },
                 { value: 'cloths', label: 'Cloths', content: <Cosmetics kind="cloth" profile={profile} /> },
               ]}
@@ -343,37 +347,132 @@ function ItemCell({ item, profile }: { item: CatalogItem; profile: Profile }) {
 
 /* ---------------- Cosmetics ---------------- */
 
-const COSMETIC_COPY: Record<CosmeticKind, { note: string; use: string; used: string }> = {
-  hat: { note: 'Looks only. No hat has ever made a shot.', use: 'Wear', used: 'Wearing' },
+const COSMETIC_COPY: Record<CosmeticKind, { title?: string; note: string; use: string; used: string }> = {
+  character: { note: 'Looks only. A character comes with its clothes, and you can mix them with any others you own.', use: 'Play as', used: 'Playing' },
+  top: { title: 'Tops', note: 'Only what fits your character is shown.', use: 'Wear', used: 'Wearing' },
+  bottom: { title: 'Bottoms and shoes', note: 'Shoes come with them.', use: 'Wear', used: 'Wearing' },
+  glasses: { title: 'Glasses', note: 'They don’t help you aim.', use: 'Wear', used: 'Wearing' },
+  hat: { title: 'Hats', note: 'Looks only. No hat has ever made a shot.', use: 'Wear', used: 'Wearing' },
   cue: { note: 'Looks only. They all hit the same, even the gold one.', use: 'Use', used: 'In use' },
   cloth: { note: 'The color of the cloth when you play. Balls roll the same on all of them.', use: 'Use', used: 'On your table' },
 };
 
-/** Guests can't open the settings page, so this is where they pick their character. */
-function GuestCharacter() {
-  const user = useSession((s) => s.user);
-  const loading = useSession((s) => s.loading);
-  const { avatar } = useWardrobe();
-  if (user || loading) return null;
+/** Shelves of things to wear, next to your player wearing them. */
+function FittingRoom({ kinds, profile }: { kinds: CosmeticKind[]; profile: Profile }) {
+  const { avatar, wear, name } = useWardrobe();
+  const colorLabel = useId();
+  const [trying, setTrying] = useState<{ kind: CosmeticKind; id: string } | null>(null);
+  const { busy, feedback, run } = useAction();
+  const mirror = useRef<HTMLDivElement>(null);
+  const onTry = (kind: CosmeticKind, id: string | null) => {
+    setTrying(id ? { kind, id } : null);
+    // On a phone the player is above the shelves; on a wide screen they are already in view.
+    if (id) mirror.current?.scrollIntoView({ block: 'nearest' });
+  };
+  const tried = trying && COSMETICS[trying.kind].find((c) => c.id === trying.id);
+  const shown: AvatarData = trying ? { ...avatar, [trying.kind]: trying.id } : avatar;
+
   return (
-    <div className={styles.character}>
-      <CharacterPicker
-        value={resolveCharacter(avatar.character, 'You').id}
-        onChange={(character) => guestAvatar.set({ ...guestAvatar.get(), character })}
-      />
+    <div className={styles.fitting}>
+      <div className={styles.mirror} ref={mirror}>
+        <LookPreview avatar={shown} name={name ?? 'You'} />
+        <div className={styles.trying} role="status">
+          {tried ? (
+            <>
+              <span>Trying on: {tried.name}</span>
+              <Button size="sm" variant="secondary" onClick={() => setTrying(null)}>
+                Take off
+              </Button>
+            </>
+          ) : (
+            <span className={styles.hint}>Drag to turn around</span>
+          )}
+        </div>
+        <div>
+          <span className={styles.colorLabel} id={colorLabel}>
+            Outfit color
+          </span>
+          <ColorSwatchPicker
+            aria-labelledby={colorLabel}
+            swatches={AVATAR_COLORS}
+            value={avatar.color}
+            onChange={(color) => {
+              if (!busy)
+                void run(async () => {
+                  await wear({ color });
+                  return '';
+                });
+            }}
+          />
+          {feedback?.bad ? <p className={cx(styles.status, styles.bad)}>{feedback.text}</p> : null}
+        </div>
+      </div>
+      <div className={styles.rails}>
+        {kinds.map((kind) => (
+          <section key={kind}>
+            {COSMETIC_COPY[kind].title ? <h2 className={styles.shelfTitle}>{COSMETIC_COPY[kind].title}</h2> : null}
+            <Cosmetics kind={kind} profile={profile} trying={trying?.kind === kind ? trying.id : null} onTry={(id) => onTry(kind, id)} />
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
 
-function Cosmetics({ kind, profile }: { kind: CosmeticKind; profile: Profile }) {
-  const { avatar, equip, name } = useWardrobe();
+function Cosmetics({
+  kind,
+  profile,
+  trying,
+  onTry,
+}: {
+  kind: CosmeticKind;
+  profile: Profile;
+  trying?: string | null;
+  onTry?: (id: string | null) => void;
+}) {
+  const { avatar, wear, name } = useWardrobe();
+  const character = resolveCharacter(avatar.character, name ?? 'You');
+  const clothes = kind === 'top' || kind === 'bottom';
+  const worn = clothes ? resolveClothes(avatar, character)[kind] : kind === 'character' ? character.id : (avatar[kind] ?? 'none');
   return (
     <Shelf note={COSMETIC_COPY[kind].note} rack={kind === 'cue'}>
-      {COSMETICS[kind].map((c) => (
-        <CosmeticCell key={c.id} kind={kind} cosmetic={c} profile={profile} avatar={avatar} playerName={name} equip={equip} />
-      ))}
+      {COSMETICS[kind]
+        .filter((c) => !clothes || setOf(c.id) === character.set)
+        .map((c) => (
+          <CosmeticCell
+            key={c.id}
+            kind={kind}
+            cosmetic={c}
+            profile={profile}
+            avatar={avatar}
+            playerName={name}
+            worn={worn === c.id}
+            trying={trying === c.id}
+            onTry={onTry}
+            wear={wear}
+          />
+        ))}
     </Shelf>
   );
+}
+
+function cosmeticArt(kind: CosmeticKind, c: Cosmetic, avatar: AvatarData, name: string): ReactNode {
+  switch (kind) {
+    case 'hat':
+      return <Avatar avatar={{ ...avatar, hat: c.id as AvatarData['hat'] }} name={name} size={104} decorative />;
+    case 'cue':
+      return <CueArt cue={c.id as Cue} className={styles.cueArt} />;
+    case 'cloth':
+      return <ClothArt color={c.color ?? '#1D4E8F'} className={styles.clothArt} />;
+    case 'character':
+      return <Image src={characterPortrait(c.id)} alt="" width={120} height={140} unoptimized className={styles.bust} />;
+    default:
+      return c.id === 'none' ? (
+        <span className={styles.nothing} />
+      ) : (
+        <Image src={wardrobePicture(kind, c.id)} alt="" width={128} height={128} unoptimized className={styles.garment} />
+      );
+  }
 }
 
 function CosmeticCell({
@@ -382,14 +481,21 @@ function CosmeticCell({
   profile,
   avatar,
   playerName,
-  equip,
+  worn,
+  trying,
+  onTry,
+  wear,
 }: {
   kind: CosmeticKind;
   cosmetic: Cosmetic;
   profile: Profile;
   avatar: AvatarData;
   playerName: string | null;
-  equip: (kind: CosmeticKind, id: string) => Promise<void>;
+  worn: boolean;
+  trying?: boolean;
+  /** Shows it on the player next to the shelves. null takes it off again. */
+  onTry?: (id: string | null) => void;
+  wear: (change: Partial<AvatarData>) => Promise<void>;
 }) {
   const buy = useProfile((s) => s.buy);
   const { busy, feedback, run } = useAction();
@@ -397,22 +503,15 @@ function CosmeticCell({
   const owned = ownsCosmetic(profile, kind, c.id);
   const locked = !owned && profile.level < c.level;
   const short = c.price - profile.chips;
-  const wearing = owned && avatar[kind] === c.id;
-
-  const art =
-    kind === 'hat' ? (
-      <Avatar avatar={{ ...avatar, hat: c.id as AvatarData['hat'] }} name={playerName ?? 'You'} size={104} decorative />
-    ) : kind === 'cue' ? (
-      <CueArt cue={c.id as Cue} className={styles.cueArt} />
-    ) : (
-      <ClothArt color={c.color ?? '#1D4E8F'} className={styles.clothArt} />
-    );
+  const wearing = owned && worn;
+  const lower = c.name.toLowerCase();
 
   const act = () => {
     if (wearing) return;
     if (owned) {
       void run(async () => {
-        await equip(kind, c.id);
+        await wear({ [kind]: c.id });
+        onTry?.(null);
         return '';
       });
     } else if (short <= 0) {
@@ -427,29 +526,36 @@ function CosmeticCell({
     <Cell
       name={c.name}
       price={c.price}
-      art={art}
+      art={cosmeticArt(kind, c, avatar, playerName ?? 'You')}
       locked={locked}
       bad={feedback?.bad}
       corner={owned && c.price > 0 ? <Badge tone="chalk">Owned</Badge> : null}
       status={feedback?.text || (!owned && !locked && short > 0 ? `${formatChips(short)} chips short.` : null)}
       actions={
-        locked ? (
-          <LockedLine level={c.level} />
-        ) : (
-          <Button
-            size="sm"
-            className={styles.buy}
-            variant={owned ? 'secondary' : 'primary'}
-            icon={wearing ? <IconCheck size={16} /> : undefined}
-            aria-pressed={owned ? wearing : undefined}
-            aria-disabled={busy || (!owned && short > 0) || undefined}
-            aria-busy={busy || undefined}
-            aria-label={owned ? `${copy.use} ${c.name.toLowerCase()}` : `Buy ${c.name.toLowerCase()} for ${c.price} chips`}
-            onClick={act}
-          >
-            {!owned ? 'Buy' : wearing ? copy.used : copy.use}
-          </Button>
-        )
+        <>
+          {locked ? (
+            <LockedLine level={c.level} />
+          ) : (
+            <Button
+              size="sm"
+              className={styles.buy}
+              variant={owned ? 'secondary' : 'primary'}
+              icon={wearing ? <IconCheck size={16} /> : undefined}
+              aria-pressed={owned ? wearing : undefined}
+              aria-disabled={busy || (!owned && short > 0) || undefined}
+              aria-busy={busy || undefined}
+              aria-label={owned ? `${copy.use} ${lower}` : `Buy ${lower} for ${c.price} chips`}
+              onClick={act}
+            >
+              {!owned ? 'Buy' : wearing ? copy.used : copy.use}
+            </Button>
+          )}
+          {onTry && !owned ? (
+            <Button size="sm" variant="secondary" aria-pressed={!!trying} aria-label={`Try on ${lower}`} onClick={() => onTry(trying ? null : c.id)}>
+              {trying ? 'Trying on' : 'Try on'}
+            </Button>
+          ) : null}
+        </>
       }
     />
   );

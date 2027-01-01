@@ -29,12 +29,6 @@ fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
 }
 
-/// Empty (the default model) or 1 to 24 characters of `[a-z0-9-]`. The models live in the
-/// web app, so the id isn't checked against a list.
-fn is_character_id(s: &str) -> bool {
-    s.len() <= 24 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
 /// Checks every field against the catalog, not whether the player owns it. The color is normalized to uppercase.
 pub fn validate_avatar(a: &Avatar) -> Result<Avatar, &'static str> {
     if !is_hex_color(&a.color) {
@@ -49,8 +43,16 @@ pub fn validate_avatar(a: &Avatar) -> Result<Avatar, &'static str> {
     if CATALOG.cosmetic(CosmeticKind::Cloth, &a.cloth).is_none() {
         return Err("unknown cloth");
     }
-    if !is_character_id(&a.character) {
+    if CATALOG.cosmetic(CosmeticKind::Glasses, &a.glasses).is_none() {
+        return Err("unknown glasses");
+    }
+    // Empty is the default for these.
+    let known = |kind, id: &str| id.is_empty() || CATALOG.cosmetic(kind, id).is_some();
+    if !known(CosmeticKind::Character, &a.character) {
         return Err("unknown character");
+    }
+    if !known(CosmeticKind::Top, &a.top) || !known(CosmeticKind::Bottom, &a.bottom) {
+        return Err("unknown clothes");
     }
     Ok(Avatar { color: a.color.to_ascii_uppercase(), ..a.clone() })
 }
@@ -158,24 +160,19 @@ mod tests {
             Avatar { cue: "broom".into(), ..base.clone() },
             // A cue, not a hat.
             Avatar { hat: "carbon".into(), ..base.clone() },
-            Avatar { cloth: "plaid".into(), ..base },
+            Avatar { cloth: "plaid".into(), ..base.clone() },
+            Avatar { character: "robot-2".into(), ..base.clone() },
+            Avatar { top: "cape".into(), ..base.clone() },
+            Avatar { bottom: "../x".into(), ..base.clone() },
+            Avatar { glasses: String::new(), ..base },
         ];
         assert!(bad.iter().all(|a| validate_avatar(a).is_err()));
     }
 
     #[test]
-    fn validate_avatar_should_keep_a_valid_character() {
-        let ok = ["", "robot-2", &"a".repeat(24)];
-        for c in ok {
-            let a = Avatar { character: c.into(), ..Avatar::default() };
-            assert_eq!(validate_avatar(&a).map(|a| a.character), Ok(c.to_string()));
-        }
-    }
-
-    #[test]
-    fn validate_avatar_should_reject_bad_characters() {
-        let bad = ["Robot", "a b", "../x", "é", "a_b", &"a".repeat(25)];
-        assert!(bad.iter().all(|c| validate_avatar(&Avatar { character: c.to_string(), ..Avatar::default() }).is_err()));
+    fn validate_avatar_should_keep_a_valid_outfit() {
+        let a = Avatar { character: "casual-m".into(), top: "king-m".into(), glasses: "shades".into(), ..Avatar::default() };
+        assert_eq!(validate_avatar(&a), Ok(a));
     }
 
     #[test]

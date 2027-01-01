@@ -79,12 +79,14 @@ function cleanAvatar(raw: unknown, profile: Pick<Profile, 'cosmetics'>): Avatar 
   const pick = <T extends string>(kind: CosmeticKind, fallback: T): T =>
     typeof a[kind] === 'string' && ownsCosmetic(profile, kind, a[kind]) ? (a[kind] as T) : fallback;
   return {
-    // Free, and only the character code knows which ids exist.
-    ...(typeof a.character === 'string' ? { character: a.character } : null),
     color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : DEFAULT_GUEST_AVATAR.color,
     hat: pick<Hat>('hat', 'none'),
     cue: pick<Cue>('cue', 'walnut'),
     cloth: pick<Cloth>('cloth', 'blue'),
+    character: pick('character', ''),
+    top: pick('top', ''),
+    bottom: pick('bottom', ''),
+    glasses: pick('glasses', 'none'),
   };
 }
 

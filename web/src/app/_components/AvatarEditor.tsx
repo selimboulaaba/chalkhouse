@@ -1,14 +1,13 @@
 'use client';
 
-import Image from 'next/image';
 import { useEffect, useEffectEvent, useId } from 'react';
 import { AVATAR_COLORS, Avatar, ColorSwatchPicker } from '@/ui';
-import { characterPortrait, randomStarter, resolveCharacter } from '@/lib/characters';
+import { randomStarter, resolveCharacter, resolveClothes } from '@/lib/characters';
 import { cosmeticById } from '@/lib/economy';
 import { useSession } from '@/lib/session';
 import type { Avatar as AvatarData, Cloth, Cue, Hat } from '@/lib/types';
-import { CharacterPicker } from './CharacterPicker';
 import { CosmeticPicker } from './CosmeticPicker';
+import { LookPreview } from './LookPreview';
 import styles from './auth.module.css';
 
 export function AvatarPreview({ avatar, name }: { avatar: AvatarData; name: string }) {
@@ -16,8 +15,8 @@ export function AvatarPreview({ avatar, name }: { avatar: AvatarData; name: stri
   const character = resolveCharacter(avatar.character, name || 'You');
   return (
     <div className={styles.preview} aria-live="polite">
-      <div className={styles.stage} style={{ backgroundColor: avatar.color }}>
-        <Image src={characterPortrait(character.id)} alt="" width={288} height={336} unoptimized className={styles.portrait} />
+      <div className={styles.stage}>
+        <LookPreview avatar={avatar} name={name || 'You'} />
       </div>
       <div className={styles.previewId}>
         <Avatar avatar={avatar} name={name || '?'} size={64} decorative />
@@ -39,7 +38,7 @@ interface AvatarFieldsProps {
   freeOnly?: boolean;
 }
 
-/** Character, color, hat, cue and cloth pickers. */
+/** Character, color, clothes, cue and cloth pickers. */
 export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
   const colorLabel = useId();
   const username = useSession((s) => s.user?.username);
@@ -49,11 +48,16 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
   useEffect(() => {
     if (missing) pickStarter();
   }, [missing]);
+  const character = resolveCharacter(value.character, username ?? 'You');
+  const clothes = resolveClothes(value, character);
   return (
     <>
-      <CharacterPicker
-        value={value.character || (username ? resolveCharacter(undefined, username).id : '')}
-        onChange={(character) => onChange({ ...value, character })}
+      <CosmeticPicker
+        kind="character"
+        label="Character"
+        value={missing ? '' : character.id}
+        onChange={(id) => onChange({ ...value, character: id })}
+        freeOnly={freeOnly}
       />
       <div className={styles.group}>
         <span className={styles.groupLabel} id={colorLabel}>
@@ -66,6 +70,31 @@ export function AvatarFields({ value, onChange, freeOnly }: AvatarFieldsProps) {
           onChange={(color) => onChange({ ...value, color })}
         />
       </div>
+      {/* The first sign-in stays short; clothes wait in the settings and the shop. */}
+      {freeOnly ? null : (
+        <>
+          <CosmeticPicker
+            kind="top"
+            label="Top"
+            value={clothes.top}
+            onChange={(top) => onChange({ ...value, top })}
+            fits={character.set}
+          />
+          <CosmeticPicker
+            kind="bottom"
+            label="Bottoms and shoes"
+            value={clothes.bottom}
+            onChange={(bottom) => onChange({ ...value, bottom })}
+            fits={character.set}
+          />
+          <CosmeticPicker
+            kind="glasses"
+            label="Glasses"
+            value={value.glasses ?? 'none'}
+            onChange={(glasses) => onChange({ ...value, glasses })}
+          />
+        </>
+      )}
       <CosmeticPicker
         kind="hat"
         label="Hat"

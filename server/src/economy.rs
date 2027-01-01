@@ -17,7 +17,7 @@ use sqlx::{FromRow, PgExecutor, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
-use crate::catalog::{cosmetic_key, item_id, parse_item, Catalog, CosmeticKind, CATALOG};
+use crate::catalog::{cosmetic_key, item_id, owning_keys, parse_item, Catalog, CosmeticKind, CATALOG};
 use crate::db::Avatar;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -97,7 +97,8 @@ fn validate_loadout(catalog: &Catalog, ids: &[String]) -> Result<Vec<Item>, &'st
 #[derive(Debug, PartialEq)]
 enum Good {
     Item(Item),
-    Cosmetic(String),
+    /// Its key, and every key that already makes it yours.
+    Cosmetic { key: String, owned_by: Vec<String> },
 }
 
 #[derive(Debug, PartialEq)]
@@ -122,7 +123,7 @@ fn price_purchase(catalog: &Catalog, kind: &str, id: &str, qty: i64) -> Result<P
     if qty != 1 {
         return Err("invalid quantity");
     }
-    Ok(Purchase { good: Good::Cosmetic(cosmetic_key(kind, id)), qty: 1, cost: entry.price, level: entry.level, free: entry.is_free() })
+    Ok(Purchase { good: Good::Cosmetic { key: cosmetic_key(kind, id), owned_by: owning_keys(kind, id) }, qty: 1, cost: entry.price, level: entry.level, free: entry.is_free() })
 }
 
 /// Percent of the online payout for beating (or losing to) this bot.
@@ -331,24 +332,33 @@ pub async fn require_owned(db: &PgPool, user: Uuid, avatar: &Avatar) -> AppResul
     if bought.is_empty() {
         return Ok(());
     }
-    let owned: i64 = sqlx::query_scalar("SELECT count(*) FROM owned_cosmetics WHERE user_id = $1 AND cosmetic = ANY($2)")
+    let owned: Vec<String> = sqlx::query_scalar("SELECT cosmetic FROM owned_cosmetics WHERE user_id = $1 AND cosmetic = ANY($2)")
         .bind(user)
-        .bind(&bought)
-        .fetch_one(db)
+        .bind(bought.concat())
+        .fetch_all(db)
         .await?;
-    if usize::try_from(owned).ok() != Some(bought.len()) {
+    if !bought.iter().all(|keys| keys.iter().any(|k| owned.contains(k))) {
         return Err(AppError::forbidden("you don't own that yet, get it in the shop"));
     }
     Ok(())
 }
 
-/// Keys of the avatar parts that have to be bought.
-fn bought_parts(catalog: &Catalog, a: &Avatar) -> Vec<String> {
-    [(CosmeticKind::Hat, &a.hat), (CosmeticKind::Cue, &a.cue), (CosmeticKind::Cloth, &a.cloth)]
-        .into_iter()
-        .filter(|(kind, id)| !catalog.cosmetic(*kind, id).is_some_and(|c| c.is_free()))
-        .map(|(kind, id)| cosmetic_key(kind, id))
-        .collect()
+/// For each avatar part that has to be bought, the keys that each make it the player's.
+fn bought_parts(catalog: &Catalog, a: &Avatar) -> Vec<Vec<String>> {
+    [
+        (CosmeticKind::Hat, &a.hat),
+        (CosmeticKind::Cue, &a.cue),
+        (CosmeticKind::Cloth, &a.cloth),
+        (CosmeticKind::Character, &a.character),
+        (CosmeticKind::Top, &a.top),
+        (CosmeticKind::Bottom, &a.bottom),
+        (CosmeticKind::Glasses, &a.glasses),
+    ]
+    .into_iter()
+    .filter(|(_, id)| !id.is_empty())
+    .filter(|(kind, id)| !catalog.cosmetic(*kind, id).is_some_and(|c| c.is_free()))
+    .map(|(kind, id)| owning_keys(kind, id))
+    .collect()
 }
 
 // ---------- handlers ----------
@@ -426,12 +436,17 @@ pub async fn buy(State(state): State<AppState>, me: AuthUser, Json(body): Json<B
                 return Err(AppError::conflict(format!("you can hold {} of those at most", CATALOG.max_owned)));
             }
         }
-        Good::Cosmetic(key) => {
-            let added = sqlx::query("INSERT INTO owned_cosmetics (user_id, cosmetic) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-                .bind(me.user.id)
-                .bind(key)
-                .execute(&mut *tx)
-                .await?;
+        Good::Cosmetic { key, owned_by } => {
+            let added = sqlx::query(
+                "INSERT INTO owned_cosmetics (user_id, cosmetic) SELECT $1::uuid, $2::text \
+                 WHERE NOT EXISTS (SELECT 1 FROM owned_cosmetics WHERE user_id = $1 AND cosmetic = ANY($3)) \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(me.user.id)
+            .bind(key)
+            .bind(owned_by)
+            .execute(&mut *tx)
+            .await?;
             if added.rows_affected() == 0 {
                 return Err(AppError::conflict("you already have that"));
             }
@@ -537,7 +552,7 @@ mod tests {
         let gum = price_purchase(&CATALOG, "item", "gum", 3).unwrap();
         let hat = price_purchase(&CATALOG, "hat", "tophat", 1).unwrap();
         assert_eq!((gum.good, gum.cost), (Good::Item(Item::Gum), 90));
-        assert_eq!((hat.good, hat.cost, hat.level), (Good::Cosmetic("hat:tophat".into()), 700, 5));
+        assert_eq!((hat.good, hat.cost, hat.level), (Good::Cosmetic { key: "hat:tophat".into(), owned_by: vec!["hat:tophat".into()] }, 700, 5));
     }
 
     #[test]
@@ -633,8 +648,14 @@ mod tests {
     #[test]
     fn bought_parts_should_skip_free_cosmetics() {
         let a = Avatar { hat: "viking".into(), cloth: "green".into(), ..Avatar::default() };
-        assert_eq!(bought_parts(&CATALOG, &a), ["hat:viking", "cloth:green"]);
+        assert_eq!(bought_parts(&CATALOG, &a), [["hat:viking"], ["cloth:green"]]);
         assert!(bought_parts(&CATALOG, &Avatar::default()).is_empty());
+    }
+
+    #[test]
+    fn bought_parts_should_accept_clothes_through_their_character() {
+        let a = Avatar { character: "casual-m".into(), top: "king-m".into(), bottom: "beach-m".into(), ..Avatar::default() };
+        assert_eq!(bought_parts(&CATALOG, &a), [["top:king-m", "character:king-m"]]);
     }
 
     #[test]

@@ -8,7 +8,7 @@ import type { BotLevel, GameState } from "./pool";
 
 export type Mode = "bot" | "practice" | "online";
 export type Control = "loading" | "lobby" | "walk" | "placing" | "aim" | "shooting" | "over";
-export type AvatarLook = { color: string; hat: string; cue: string; cloth?: string; character?: string };
+export type AvatarLook = { color: string; hat: string; cue: string; cloth?: string; character?: string; top?: string; bottom?: string; glasses?: string };
 export type SeatInfo = { userId?: string; name: string; avatar: AvatarLook; isBot?: boolean; connected?: boolean };
 export type SeatStats = { shots: number; potted: number; fouls: number };
 export type Banner = { id: number; text: string; tone: "info" | "good" | "foul" | "win" | "lose" };

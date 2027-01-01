@@ -129,21 +129,6 @@
   gap: 16px;
 }
 
-/* Your color, your character. */
-.stage {
-  display: grid;
-  place-items: end center;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  overflow: hidden;
-  transition: background-color var(--dur-2) var(--ease-out);
-}
-
-.portrait {
-  width: 84%;
-  height: auto;
-}
-
 .previewId {
   display: flex;
   align-items: center;

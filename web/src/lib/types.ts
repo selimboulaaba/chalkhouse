@@ -14,8 +14,12 @@ export interface Avatar {
   cue: Cue;
   /** Table cloth you see at your own table. Missing on old accounts: blue. */
   cloth?: Cloth;
-  /** 3D character model id (lib/characters.ts). Missing or empty: the default one. */
+  /** 3D character model id (lib/characters.ts). Missing or empty: a free one. */
   character?: string;
+  /** Clothes, named after the character they come from. Missing or empty: the character's own. */
+  top?: string;
+  bottom?: string;
+  glasses?: string;
 }
 
 export interface User {

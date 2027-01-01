@@ -35,19 +35,30 @@ pub enum CosmeticKind {
     Hat,
     Cue,
     Cloth,
+    Character,
+    /// Clothes are named after the character they come from.
+    Top,
+    Bottom,
+    Glasses,
 }
 
 impl CosmeticKind {
+    const ALL: [Self; 7] = [Self::Hat, Self::Cue, Self::Cloth, Self::Character, Self::Top, Self::Bottom, Self::Glasses];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Hat => "hat",
             Self::Cue => "cue",
             Self::Cloth => "cloth",
+            Self::Character => "character",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Glasses => "glasses",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Hat, Self::Cue, Self::Cloth].into_iter().find(|k| k.as_str() == s)
+        Self::ALL.into_iter().find(|k| k.as_str() == s)
     }
 }
 
@@ -61,6 +72,10 @@ pub struct Catalog {
     hats: Vec<Cosmetic>,
     cues: Vec<Cosmetic>,
     cloths: Vec<Cosmetic>,
+    characters: Vec<Cosmetic>,
+    tops: Vec<Cosmetic>,
+    bottoms: Vec<Cosmetic>,
+    glasses: Vec<Cosmetic>,
 }
 
 impl Catalog {
@@ -68,13 +83,20 @@ impl Catalog {
         self.items.iter().find(|i| i.id == item)
     }
 
-    pub fn cosmetic(&self, kind: CosmeticKind, id: &str) -> Option<&Cosmetic> {
-        let list = match kind {
+    fn cosmetics(&self, kind: CosmeticKind) -> &[Cosmetic] {
+        match kind {
             CosmeticKind::Hat => &self.hats,
             CosmeticKind::Cue => &self.cues,
             CosmeticKind::Cloth => &self.cloths,
-        };
-        list.iter().find(|c| c.id == id)
+            CosmeticKind::Character => &self.characters,
+            CosmeticKind::Top => &self.tops,
+            CosmeticKind::Bottom => &self.bottoms,
+            CosmeticKind::Glasses => &self.glasses,
+        }
+    }
+
+    pub fn cosmetic(&self, kind: CosmeticKind, id: &str) -> Option<&Cosmetic> {
+        self.cosmetics(kind).iter().find(|c| c.id == id)
     }
 }
 
@@ -95,6 +117,15 @@ pub fn item_id(item: Item) -> String {
         // Unit variants always serialize to strings.
         _ => unreachable!("Item is not a string enum"),
     }
+}
+
+/// The keys that each make a cosmetic yours: its own, and for clothes the character they come with.
+pub fn owning_keys(kind: CosmeticKind, id: &str) -> Vec<String> {
+    let mut keys = vec![cosmetic_key(kind, id)];
+    if matches!(kind, CosmeticKind::Top | CosmeticKind::Bottom) {
+        keys.push(cosmetic_key(CosmeticKind::Character, id));
+    }
+    keys
 }
 
 /// How an owned cosmetic is stored and sent, e.g. "hat:tophat".
@@ -123,9 +154,21 @@ mod tests {
 
     #[test]
     fn prices_should_be_non_negative_and_fit_a_full_purchase() {
-        let cosmetics = CATALOG.hats.iter().chain(&CATALOG.cues).chain(&CATALOG.cloths);
+        let cosmetics = CosmeticKind::ALL.into_iter().flat_map(|k| CATALOG.cosmetics(k));
         assert!(cosmetics.map(|c| c.price).all(|p| p >= 0));
         assert!(CATALOG.items.iter().all(|i| i.price.checked_mul(CATALOG.max_owned).is_some()));
+    }
+
+    #[test]
+    fn clothes_should_come_from_a_character_and_be_free_with_a_free_one() {
+        for kind in [CosmeticKind::Top, CosmeticKind::Bottom] {
+            let clothes = CATALOG.cosmetics(kind);
+            assert_eq!(clothes.len(), CATALOG.characters.len());
+            for c in clothes {
+                let from = CATALOG.cosmetic(CosmeticKind::Character, &c.id).expect("no such character");
+                assert_eq!(c.is_free(), from.is_free(), "{}", c.id);
+            }
+        }
     }
 
     #[test]

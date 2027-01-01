@@ -5,29 +5,23 @@ import { useGLTF } from "@react-three/drei";
 import { createPortal, useFrame } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
-import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
-import { animationsUrl, characterUrl, resolveCharacter, type CharacterInfo } from "@/lib/characters";
+import { animationsUrl, characterUrl, resolveCharacter, resolveClothes, type CharacterInfo } from "@/lib/characters";
 import { GESTURES } from "../core/gestures";
 import type { AvatarRuntime } from "../core/runtime";
 import { rt } from "../core/runtime";
 import type { AvatarLook } from "../core/store";
-import { loseHead } from "./characters/firstPerson";
+import { buildModel, paintModel, SCALE } from "./characters/model";
 import { applyPose, eyeHeight, handOnCue, findBones, type PoseWeights } from "./characters/pose";
+import { Glasses } from "./Glasses";
 import { Hat } from "./Hats";
 
 type Props = { body: AvatarRuntime; look: AvatarLook; name?: string; showTag?: boolean };
 
-/** Both packs stand a little taller than the room was built for. */
-const SCALE = { m: 0.965, w: 0.935 };
 /** Ground speed of the walk and run clips at normal rate, meters per second. */
 const CLIP_SPEED = { m: { walk: 1.21, run: 2.42 }, w: { walk: 0.99, run: 2.0 } };
 
-/** Hats that leave the top of the hair in view. */
-const OPEN_HATS = new Set(["none", "crown", "party", "halo"]);
-
 const shadowGeo = new THREE.CircleGeometry(0.34, 32);
 const shadowMat = new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.3, depthWrite: false });
-const bakedMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: new THREE.Color().setScalar(1.4), roughness: 0.78 });
 
 /** Frame order: camera (Rig), cue, then bodies, then the characters whose hands go on the cue. */
 const ORDER = { body: -20, character: -10 };
@@ -98,27 +92,17 @@ function follow(body: AvatarRuntime, delta: number): void {
 }
 
 function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRuntime; look: AvatarLook }) {
-  const model = useGLTF(characterUrl(info.id), false, true);
+  const clothes = resolveClothes(look, info);
+  const model = useGLTF(characterUrl(info.id), false, true).scene;
+  const top = useGLTF(characterUrl(clothes.top), false, true).scene;
+  const bottom = useGLTF(characterUrl(clothes.bottom), false, true).scene;
   const clips = useGLTF(animationsUrl(info.set), false, true).animations;
 
   const mine = body === rt.me;
 
   const rig = useMemo(() => {
-    const scene = SkeletonUtils.clone(model.scene);
-    if (mine) loseHead(scene);
-    const tint = new THREE.MeshStandardMaterial({ roughness: 0.78 });
-    const gear: THREE.Object3D[] = [];
-    const hair: THREE.Object3D[] = [];
-    scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || o.name === "own-shadow") return;
-      const part = (o.material as THREE.Material).name;
-      o.castShadow = !mine; // yours is cast by the copy that still has a head
-      // The pose moves far from the bind pose the bounds are made from.
-      o.frustumCulled = false;
-      o.material = part === "tint" ? tint : bakedMat;
-      if (part === "gear") gear.push(o);
-      if (part === "hair") hair.push(o);
-    });
+    const built = buildModel(model, { top: top === model ? undefined : top, bottom: bottom === model ? undefined : bottom }, mine);
+    const { scene } = built;
     const clipOf = (n: string) => {
       const clip = clips.find((c) => c.name === n);
       if (!clip) throw new Error(`Missing "${n}" animation`);
@@ -136,8 +120,8 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
     scene.traverse((o) => {
       if (o instanceof THREE.Bone) clean.push({ bone: o, pos: o.position.clone(), quat: o.quaternion.clone() });
     });
-    return { scene, tint, gear, hair, bones, mixer, actions, clean, posed: false, measured: false };
-  }, [model.scene, clips, mine]);
+    return { ...built, bones, mixer, actions, clean, posed: false, measured: false };
+  }, [model, top, bottom, clips, mine]);
 
   useEffect(() => {
     // Started here too: React may run the cleanup and mount again with the same rig.
@@ -149,9 +133,7 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
   }, [rig]);
 
   useEffect(() => {
-    rig.tint.color.set(look.color);
-    for (const g of rig.gear) g.visible = look.hat === "none";
-    for (const h of rig.hair) h.visible = OPEN_HATS.has(look.hat);
+    paintModel(rig, { color: look.color, hat: look.hat });
   }, [rig, look.color, look.hat]);
 
   const pose = useRef<PoseWeights>({ lean: 0, carry: 0, both: 0, cue: 1, move: 0 });
@@ -215,6 +197,7 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
     <>
       <primitive object={rig.scene} scale={SCALE[info.set]} />
       {!mine && look.hat !== "none" && createPortal(<Hat id={look.hat} color={look.color} body={body} />, rig.bones.HatAt)}
+      {!mine && createPortal(<Glasses id={look.glasses} />, rig.bones.HatAt)}
     </>
   );
 }

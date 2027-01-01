@@ -12,4 +12,5 @@
   (https://creativecommons.org/licenses/by/3.0/), so keep this credit to Quaternius with them.
 
 Changes made: parts merged, colors baked into the mesh, normals smoothed, weapons and backpacks
-removed, unused animations dropped, files compressed.
+removed, unused animations dropped, files compressed. The pictures in `wardrobe/` are renders of single clothes
+from these models; the glasses in them are our own.

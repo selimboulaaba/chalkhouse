@@ -9,7 +9,7 @@ export type SabotageId =
   | 'smoke' | 'airhorn' | 'flash' | 'blackout' | 'butter'
   | 'towel' | 'bouncer';
 
-export type CosmeticKind = 'hat' | 'cue' | 'cloth';
+export type CosmeticKind = 'hat' | 'cue' | 'cloth' | 'character' | 'top' | 'bottom' | 'glasses';
 
 export type CatalogItem = {
   id: SabotageId;
@@ -29,7 +29,16 @@ export type CatalogItem = {
 export type Cosmetic = { id: string; name: string; price: number; level: number; color?: string };
 
 export const ITEMS = catalog.items as CatalogItem[];
-export const COSMETICS: Record<CosmeticKind, Cosmetic[]> = { hat: catalog.hats, cue: catalog.cues, cloth: catalog.cloths };
+export const COSMETICS: Record<CosmeticKind, Cosmetic[]> = {
+  hat: catalog.hats,
+  cue: catalog.cues,
+  cloth: catalog.cloths,
+  character: catalog.characters,
+  // Named after the character they come from, and included with it.
+  top: catalog.tops,
+  bottom: catalog.bottoms,
+  glasses: catalog.glasses,
+};
 export const LOADOUT_SLOTS = catalog.loadout_slots;
 export const MAX_OWNED = catalog.max_owned;
 export const STARTING_CHIPS = catalog.starting_chips;
@@ -83,8 +92,10 @@ export function levelProgress(xp: number): { level: number; into: number; span: 
 
 export const cosmeticById = (kind: CosmeticKind, id: string): Cosmetic | undefined => COSMETICS[kind].find((c) => c.id === id);
 
-/** Free cosmetics belong to everyone; the rest must be bought. */
+/** Free cosmetics belong to everyone; the rest must be bought. A character brings its clothes. */
 export function ownsCosmetic(profile: Pick<Profile, 'cosmetics'> | null, kind: CosmeticKind, id: string): boolean {
   const c = cosmeticById(kind, id);
-  return !!c && (c.price === 0 || !!profile?.cosmetics.includes(`${kind}:${id}`));
+  if (!c) return false;
+  const has = (key: string) => !!profile?.cosmetics.includes(key);
+  return c.price === 0 || has(`${kind}:${id}`) || ((kind === 'top' || kind === 'bottom') && has(`character:${id}`));
 }

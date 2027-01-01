@@ -1,16 +1,35 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { ClothArt, CueArt, HatGlyph, IconLock } from '@/ui';
 import { COSMETICS, ownsCosmetic, type CosmeticKind } from '@/lib/economy';
+import { characterPortrait, setOf, wardrobePicture, type CharacterSet } from '@/lib/characters';
 import { useProfile } from '@/lib/profile';
 import type { Cue, Hat } from '@/lib/types';
 import styles from './picker.module.css';
 
+/** The shop shelf each kind is on. */
+const SHELF: Record<CosmeticKind, string> = {
+  character: 'characters',
+  top: 'clothes',
+  bottom: 'clothes',
+  hat: 'hats',
+  glasses: 'hats',
+  cue: 'cues',
+  cloth: 'cloths',
+};
+
 function art(kind: CosmeticKind, id: string, color?: string): ReactNode {
   if (kind === 'cue') return <CueArt cue={id as Cue} butt className={styles.cue} />;
   if (kind === 'cloth') return <ClothArt color={color ?? '#1D4E8F'} className={styles.cloth} />;
+  if (kind === 'character') {
+    return <Image src={characterPortrait(id)} alt="" width={96} height={112} unoptimized className={styles.portrait} />;
+  }
+  if (kind !== 'hat' && id !== 'none') {
+    return <Image src={wardrobePicture(kind, id)} alt="" width={72} height={72} unoptimized className={styles.picture} />;
+  }
   return (
     <svg viewBox="-1 -5 66 36" className={styles.hat} aria-hidden="true">
       {id === 'none' ? (
@@ -22,26 +41,30 @@ function art(kind: CosmeticKind, id: string, color?: string): ReactNode {
   );
 }
 
-/** Choose a hat, cue or cloth you own. The ones you don't own link to the shop. */
+/** Choose a character, clothes, a cue or a cloth you own. The ones you don't own link to the shop. */
 export function CosmeticPicker({
   kind,
   label,
   value,
   onChange,
   freeOnly,
+  fits,
 }: {
   kind: CosmeticKind;
   label: string;
   value: string;
   onChange: (id: string) => void;
   freeOnly?: boolean;
+  /** Clothes: only list what this pack can wear. */
+  fits?: CharacterSet;
 }) {
   const labelId = useId();
   const profile = useProfile((s) => s.profile);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   // What is worn now is always listed, even before the profile has loaded.
-  const mine = COSMETICS[kind].filter((c) => c.price === 0 || (!freeOnly && (c.id === value || ownsCosmetic(profile, kind, c.id))));
-  const locked = freeOnly || !profile ? [] : COSMETICS[kind].filter((c) => !mine.includes(c));
+  const all = fits ? COSMETICS[kind].filter((c) => setOf(c.id) === fits) : COSMETICS[kind];
+  const mine = all.filter((c) => c.price === 0 || (!freeOnly && (c.id === value || ownsCosmetic(profile, kind, c.id))));
+  const locked = freeOnly || !profile ? [] : all.filter((c) => !mine.includes(c));
   const index = mine.findIndex((c) => c.id === value);
 
   const onKey = (e: KeyboardEvent, i: number) => {
@@ -78,7 +101,7 @@ export function CosmeticPicker({
             role="radio"
             aria-checked={i === index}
             tabIndex={i === index || (index === -1 && i === 0) ? 0 : -1}
-            className={styles.tile}
+            className={kind === 'character' ? `${styles.tile} ${styles.bust}` : styles.tile}
             onClick={() => onChange(c.id)}
             onKeyDown={(e) => onKey(e, i)}
           >
@@ -95,7 +118,7 @@ export function CosmeticPicker({
           <ul className={styles.lockedList} aria-labelledby={`${labelId}-shop`}>
             {locked.map((c) => (
               <li key={c.id}>
-                <Link href={`/shop?tab=${kind}s`} className={styles.lockedTile} aria-label={c.name} title={c.name}>
+                <Link href={`/shop?tab=${SHELF[kind]}`} className={styles.lockedTile} aria-label={c.name} title={c.name}>
                   <span className={styles.lockedArt}>{art(kind, c.id, c.color)}</span>
                   <IconLock size={12} className={styles.lock} />
                 </Link>
