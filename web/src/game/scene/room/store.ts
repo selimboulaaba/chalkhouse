@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { create } from "zustand";
 import { keep } from "../../core/keep";
 import type { SurfaceName } from "../../systems/impacts";
+import type { Song } from "../../systems/music";
 import type { PropKind } from "./layout";
 
 export type InteractTarget = { id: string; kind: "prop" | "jukebox"; label: string };
@@ -23,11 +24,12 @@ type RoomStore = {
   charge: number;
   binShots: number;
   toast: RoomToast | null;
-  musicOn: boolean;
+  /** What the jukebox is playing, or null. */
+  song: Song | null;
 };
 
 export const useRoom = keep("room-store", () =>
-  create<RoomStore>(() => ({ target: null, heldId: null, holding: null, chalking: false, charge: 0, binShots: 0, toast: null, musicOn: false })),
+  create<RoomStore>(() => ({ target: null, heldId: null, holding: null, chalking: false, charge: 0, binShots: 0, toast: null, song: null })),
 );
 
 let toastId = 0;

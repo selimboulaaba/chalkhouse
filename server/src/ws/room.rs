@@ -115,6 +115,8 @@ pub struct Room {
     /// Shot number `seq`, unless something else has happened since.
     pub rolling: Option<Rolling>,
     pub rematch: [bool; 2],
+    /// The song the jukebox is playing: what its notes are made from, and when it began.
+    pub music: Option<(u32, Instant)>,
     /// The seat whose player is missing from a running rack, and since when.
     absent: Option<(u8, Instant)>,
     /// Set when the last socket leaves; the hub drops the room 10 minutes later.
@@ -178,7 +180,7 @@ impl Room {
         game: Option<Game>,
         sabotage: bool,
     ) -> Self {
-        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], absent: None, empty_since: None, closed: false }
+        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], music: None, absent: None, empty_since: None, closed: false }
     }
 
     pub fn seat_of(&self, user_id: Uuid) -> Option<u8> {
@@ -343,6 +345,17 @@ impl Room {
             seq: self.seq,
             rematch: self.rematch,
         }
+    }
+
+    /// Switches the jukebox. Both players reaching for it at once want the same thing, so a song
+    /// that already plays carries on.
+    pub fn set_music(&mut self, on: bool, seed: u32, now: Instant) {
+        self.music = on.then(|| self.music.unwrap_or((seed, now)));
+    }
+
+    pub fn music_state(&self, now: Instant) -> ServerMsg {
+        let (seed, at) = self.music.map_or((0, 0.0), |(seed, began)| (seed, now.saturating_duration_since(began).as_secs_f64()));
+        ServerMsg::Jukebox { on: self.music.is_some(), seed, at }
     }
 
     /// Sends each connection its own `room_state` (they differ by `your_seat`).
@@ -697,5 +710,16 @@ mod tests {
         assert!(r.attach(Uuid::from_u128(1), Conn { id: 9, tx }));
         let now = Instant::now();
         assert!(r.detach(9, now) && r.empty_since == Some(now));
+    }
+
+    #[test]
+    fn jukebox_should_play_one_song_until_switched_off() {
+        let mut r = playing_room(0);
+        let t0 = Instant::now();
+        r.set_music(true, 7, t0);
+        r.set_music(true, 8, t0 + Duration::from_secs(1));
+        assert!(matches!(r.music_state(t0 + Duration::from_secs(3)), ServerMsg::Jukebox { on: true, seed: 7, at } if (at - 3.0).abs() < 1e-9));
+        r.set_music(false, 9, t0 + Duration::from_secs(4));
+        assert!(matches!(r.music_state(t0 + Duration::from_secs(5)), ServerMsg::Jukebox { on: false, .. }));
     }
 }

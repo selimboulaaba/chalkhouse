@@ -134,6 +134,7 @@ export type ClientMessage =
   | { t: 'place_cue'; x: number; z: number }
   | { t: 'use_item'; item: SabotageId; x: number; z: number }
   | { t: 'knock'; seq: number; knock: Knock; prop: string }
+  | { t: 'jukebox'; on: boolean }
   | { t: 'chalk' }
   | { t: 'chat'; text: string }
   | { t: 'ping' };
@@ -162,6 +163,7 @@ export type ServerMessage =
   | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
   | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }
   | { t: 'knocked'; seq: number; seat: number; prop: string; knocks: Knock[]; state: GameStateJson; outcome: ShotOutcomeJson }
+  | { t: 'jukebox'; on: boolean; seed: number; at: number }
   | {
       t: 'item_used';
       seq: number;

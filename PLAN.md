@@ -215,6 +215,8 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
   its `state_before` with all `knocks`; the frames before the new one are identical, so playback carries on from where it
   is. Props are simulated only by the player who throws them, so the server can't check the hit itself. It checks who and
   when, caps each push at 3 m/s and allows 8 per shot. A rack is closed and paid once its last shot stops rolling.
+- Client: `jukebox{on}`. Server to the room, and to whoever joins: `jukebox{on, seed, at}`. Every note follows from `seed`
+  and the beat, and `at` is how many seconds in the song is, so everyone hears the same music at the same point.
 - Client: `chalk`, sent on to the other player as `chalk{user_id}`: they are chalking their cue. Only for looks.
 - Server to one player: `profile{profile}` after a consumable is spent, `rewards{grant}` when a rack ends.
 - Shots and items are locked while either is still playing out (thrown items fly 0.55 s, then the shock runs).

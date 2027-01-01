@@ -158,6 +158,9 @@ class Director {
         // Its shot already played (or was never seen): only the state is news.
         else this.enqueue(() => this.settle(m.state));
       }),
+      net.on("jukebox", (m: { on: boolean; seed: number; at: number }) =>
+        useRoom.setState({ song: m.on ? { seed: m.seed, began: performance.now() / 1000 - m.at } : null }),
+      ),
       net.on("knocked", (m: KnockedMsg) => this.onKnocked(m)),
       net.on("item_used", (m: ItemUsedMsg) => this.onItemUsed(m)),
       net.on("profile", (m) => useProfile.getState().setProfile(m.profile)),
@@ -185,6 +188,7 @@ class Director {
     this.unsubs = [];
     if (this.net && this.matchId) this.net.send({ t: "leave_room" });
     this.net = null;
+    useRoom.setState({ song: null });
     this.matchId = null;
     this.sabotage = false;
     this.clearSteps();
@@ -393,6 +397,13 @@ class Director {
     rt.cue.visible = false;
     rt.placing.active = false;
     useGame.setState({ control: "walk", power: 0 });
+  }
+
+  /** Switches the jukebox. Online the server does it, so everyone hears the same song. */
+  toggleJukebox(): void {
+    const { song } = useRoom.getState();
+    if (this.net) this.net.send({ t: "jukebox", on: !song });
+    else useRoom.setState({ song: song ? null : { seed: (Math.random() * 0xffffffff) >>> 0, began: performance.now() / 1000 } });
   }
 
   /** Chalks your cue, for the other player to see too. The chalk has to be in your hand. */

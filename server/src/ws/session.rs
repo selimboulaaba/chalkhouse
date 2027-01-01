@@ -256,6 +256,15 @@ impl Session {
                 }
                 self.knock(seq, knock, prop).await
             }
+            ClientMsg::Jukebox { on } => {
+                let handle = self.current_room()?;
+                let mut room = handle.lock().await;
+                room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                let now = Instant::now();
+                room.set_music(on, rand::thread_rng().gen(), now);
+                room.broadcast(&room.music_state(now));
+                Ok(())
+            }
             ClientMsg::Rematch => self.rematch().await,
             ClientMsg::Chat { text } => {
                 let text = clean_chat(&text).ok_or(WsError::Msg("empty message"))?;
@@ -266,6 +275,10 @@ impl Session {
                 Ok(())
             }
         }
+    }
+
+    fn send_music(&self, room: &Room) {
+        self.send(&room.music_state(Instant::now()));
     }
 
     fn current_room(&self) -> Result<RoomHandle, WsError> {
@@ -308,6 +321,7 @@ impl Session {
             let room = h.lock().await;
             if room.match_id == match_id {
                 self.send(&room.state_for(room.seat_of(self.user.id)));
+                self.send_music(&room);
                 return Ok(());
             }
         }
@@ -346,6 +360,7 @@ impl Session {
                 self.persist_state(&room, Some(MatchStatus::Playing)).await;
             }
             room.broadcast_state();
+            self.send_music(&room);
             watch_absence(&self.state, &handle, &mut room);
             drop(room);
             self.room = Some(handle);

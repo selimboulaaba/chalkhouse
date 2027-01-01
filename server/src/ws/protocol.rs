@@ -38,6 +38,8 @@ pub enum ClientMsg {
     },
     /// Something thrown hit a ball of shot `seq` while it was rolling. `prop` is what it was.
     Knock { seq: u64, knock: Knock, prop: String },
+    /// Switches the music on or off for everyone.
+    Jukebox { on: bool },
     Rematch,
     Chat { text: String },
     Ping,
@@ -95,6 +97,9 @@ pub enum ServerMsg {
     /// Shot `seq` goes differently from here on: replay it with all of `knocks`. Replaces its
     /// `shot_result`. `seat` threw the last one.
     Knocked { seq: u64, seat: u8, prop: String, knocks: Vec<Knock>, state: Box<Game>, outcome: ShotOutcome },
+    /// What the jukebox plays. `seed` decides the notes and `at` is how far in it is (seconds),
+    /// so everyone hears the same thing.
+    Jukebox { on: bool, seed: u32, at: f64 },
     /// Like a shot: replay `use` from `state_before`, then snap to `state`.
     ItemUsed {
         seq: u64,
@@ -141,6 +146,7 @@ mod tests {
             ClientMsg::Shoot { shot: Shot { angle: 0.0, power: 0.8, spin_x: 0.0, spin_y: 0.0 } },
             ClientMsg::PlaceCue { x: -0.6, z: 0.0 },
             ClientMsg::Chalk,
+            ClientMsg::Jukebox { on: true },
             ClientMsg::UseItem { item: Item::Tv, x: 0.4, z: -0.1 },
             ClientMsg::Knock { seq: 3, knock: Knock { step: 700, ball: 4, dv: pool_core::V2::new(0.25, -0.5) }, prop: "bottle".into() },
             ClientMsg::Rematch,

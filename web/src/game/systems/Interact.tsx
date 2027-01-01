@@ -134,7 +134,7 @@ export function Interact() {
           if (p) startGesture(rt.me, twoHanded(p.kind) ? "lift" : "grab", { at: { ...p.body.translation() }, onRelease: () => onFoot() && !rt.held && pickUp(id) });
         } else {
           unlockAudio();
-          startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => useRoom.setState({ musicOn: jukebox.toggle() }) });
+          startGesture(rt.me, "grab", { at: JUKEBOX_FRONT, onRelease: () => director.toggleJukebox() });
         }
       } else if (isBound(keys, "chalk", e.code) && holdsChalk()) {
         e.preventDefault();
@@ -191,18 +191,18 @@ export function Interact() {
     };
   }, [camera, gl]);
 
-  // Leaving the room: empty hands, music off.
+  // Leaving the room: empty hands, silence.
   useEffect(
     () => () => {
       rt.held = null;
       rt.me.charge = 0;
       jukebox.stop();
-      useRoom.setState({ heldId: null, holding: null, target: null, charge: 0, musicOn: false });
+      useRoom.setState({ heldId: null, holding: null, target: null, charge: 0 });
     },
     [],
   );
 
-  useFrame((state) => {
+  useFrame(() => {
     const s = useGame.getState();
     const room = useRoom.getState();
     const foot = onFoot();
@@ -246,7 +246,7 @@ export function Interact() {
         return true;
       };
       if (consider(JUKEBOX_FRONT.x, JUKEBOX_FRONT.y, JUKEBOX_FRONT.z, JUKEBOX_REACH))
-        best = { id: "jukebox", kind: "jukebox", label: room.musicOn ? "Stop the music" : "Play music" };
+        best = { id: "jukebox", kind: "jukebox", label: room.song ? "Stop the music" : "Play music" };
       for (const p of roomProps.values()) {
         if (p.respawnIn >= 0) continue;
         const t = p.body.translation();
@@ -255,9 +255,9 @@ export function Interact() {
     }
     if (best?.id !== room.target?.id || best?.label !== room.target?.label) useRoom.setState({ target: best });
 
-    jukebox.update(Math.hypot(rt.me.pos.x - JUKEBOX_FRONT.x, rt.me.pos.z - JUKEBOX_FRONT.z), getSettings().musicVolume);
+    jukebox.update(room.song, Math.hypot(rt.me.pos.x - JUKEBOX_FRONT.x, rt.me.pos.z - JUKEBOX_FRONT.z), getSettings().musicVolume);
     const glow = roomMaterials().jukeGlow as THREE.MeshStandardMaterial;
-    glow.emissiveIntensity = room.musicOn ? 2.2 + Math.sin(state.clock.elapsedTime * Math.PI * 3) * 0.7 : 0.35;
+    glow.emissiveIntensity = room.song ? 2.2 + Math.sin((performance.now() / 1000 - room.song.began) * Math.PI * 3) * 0.7 : 0.35;
   });
 
   return null;
