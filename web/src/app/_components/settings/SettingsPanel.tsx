@@ -178,6 +178,13 @@ function ControlsTab() {
       </Group>
       <Group title="Interface">
         <Toggle
+          label="Show game instructions"
+          description="The rules before the break, which ball to hit on your turn, and a warning when you aim at the wrong one."
+          checked={s.showTips}
+          onChange={(showTips) => s.update({ showTips })}
+          alignEnd
+        />
+        <Toggle
           label="Show control hints"
           description="The key reminders in the bottom left corner."
           checked={s.showHints}

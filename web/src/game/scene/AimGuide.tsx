@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { TABLE_H } from "../core/tables";
 import { useTable } from "../core/useTable";
 import { rt } from "../core/runtime";
+import { legalTargets } from "../core/tips";
 import { useSettings } from "@/lib/settings";
 import { useGame } from "../core/store";
 import { cursed } from "./items/mood";
@@ -22,6 +23,33 @@ function setStrip(m: THREE.Mesh, ax: number, az: number, bx: number, bz: number,
   m.position.set((ax + bx) / 2, onCloth(), (az + bz) / 2);
   m.rotation.set(-Math.PI / 2, 0, -Math.atan2(dz, dx));
   m.scale.set(len, width, 1);
+}
+
+function setAimedBall(aimedBall: number | null): void {
+  if (useGame.getState().aimedBall !== aimedBall) useGame.setState({ aimedBall });
+}
+
+/** Marks the ball you have to hit, when there is only one. Part of the game instructions. */
+export function TargetRing() {
+  const { ballR } = useTable();
+  const ring = useRef<THREE.Mesh>(null);
+  const show = useSettings((s) => s.showTips);
+  const control = useGame((s) => s.control);
+  const game = useGame((s) => s.game);
+  const mine = useGame((s) => s.mode === "practice" || s.game?.turn === s.mySeat);
+  const on = show && mine && !!game && game.phase !== "over" && (control === "walk" || control === "aim" || control === "placing");
+  const targets = on ? legalTargets(game) : [];
+  const id = targets.length === 1 ? targets[0] : null;
+  useFrame(() => {
+    if (id !== null) ring.current?.position.set(rt.ballPos[id * 2], onCloth() + 0.0005, rt.ballPos[id * 2 + 1]);
+  });
+  if (id === null) return null;
+  return (
+    <mesh ref={ring} rotation-x={-Math.PI / 2} renderOrder={2}>
+      <ringGeometry args={[ballR * 1.35, ballR * 1.75, 48]} />
+      <meshBasicMaterial color="#FF5A43" transparent opacity={0.9} depthWrite={false} />
+    </mesh>
+  );
 }
 
 /** Aim line, ghost ball, and where the object and cue balls head after contact. */
@@ -65,9 +93,10 @@ export function AimGuide() {
     const cue = game?.balls[0];
     // Still seeing spots from a camera flash: no aim line for this shot.
     g.visible = mode !== "off" && control === "aim" && !!engine && !!cue?.on_table && !cursed("flash", "me");
-    if (!g.visible || !engine || !cue) return;
+    if (!g.visible || !engine || !cue) return setAimedBall(null);
 
     const pred = engine.predict(rt.cue.angle);
+    setAimedBall(pred.hit_ball);
     const c = cue.pos;
     ghost.current!.position.set(pred.ghost.x, onCloth() + 0.0005, pred.ghost.z);
     if (mode === "ghost") {

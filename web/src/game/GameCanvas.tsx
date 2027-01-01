@@ -9,7 +9,7 @@ import { isSnooker } from "@/lib/games";
 import { DEFAULT_SETTINGS, useSettings } from "@/lib/settings";
 import { rt } from "./core/runtime";
 import { useGame, type AvatarLook } from "./core/store";
-import { AimGuide, KitchenLine } from "./scene/AimGuide";
+import { AimGuide, KitchenLine, TargetRing } from "./scene/AimGuide";
 import { TableMarks } from "./scene/TableMarks";
 import { PocketFx } from "./scene/PocketFx";
 import { Avatar } from "./scene/Avatar";
@@ -106,6 +106,7 @@ export function GameCanvas() {
             <Balls />
             <Cue body={rt.me} cue={me?.avatar.cue} />
             {rival && <Cue body={rt.other} cue={rival.avatar.cue} />}
+            <TargetRing />
             <AimGuide />
             <KitchenLine />
             <PocketFx />

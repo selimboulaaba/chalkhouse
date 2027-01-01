@@ -124,7 +124,8 @@ Where you walk to matters: stepping up aims the cue from where you're standing.
 
 ## Rules
 
-Pick the game on the home page. It applies to bot games, practice and the tables you open. Rules are in
+Pick the game on the home page. It applies to bot games, practice and the tables you open. The game shows the rules
+before the break and which ball to hit on your turn; **Show game instructions** in Settings, Controls turns that off. Rules are in
 `crates/pool-core/src/rules.rs` and `snooker.rs`.
 
 ### 8-ball

@@ -18,6 +18,8 @@ type GameStore = {
   /** Which game this table plays. */
   rules: Rules;
   botLevel: BotLevel;
+  /** Ball the cue points at while aiming. Null with the aim guide off: then you judge it yourself. */
+  aimedBall: number | null;
   mySeat: number;
   seats: [SeatInfo | null, SeatInfo | null];
   control: Control;
@@ -54,6 +56,7 @@ const initial: GameStore = {
   mode: "bot",
   rules: "eight_ball",
   botLevel: "medium",
+  aimedBall: null,
   mySeat: 0,
   seats: [null, null],
   control: "loading",

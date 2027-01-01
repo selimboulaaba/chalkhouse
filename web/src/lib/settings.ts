@@ -135,6 +135,8 @@ export interface SettingsValues {
   invertY: boolean;
   aimGuide: AimGuide;
   showHints: boolean;
+  /** How to play the game on the table: rules before the break, what to hit on your turn. */
+  showTips: boolean;
   keys: KeyBindings;
 
   // ---- Graphics ----
@@ -194,6 +196,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   invertY: false,
   aimGuide: 'full',
   showHints: true,
+  showTips: true,
   keys: DEFAULT_KEYS,
   quality: 'high',
   ...GRAPHICS_PRESETS.high,
@@ -208,7 +211,7 @@ const SECTION_KEYS: Record<SettingsSection, (keyof SettingsValues)[]> = {
   sound: ['volume', 'ballVolume', 'tableVolume', 'musicVolume', 'muted', 'muteInBackground'],
   // Not `voice`: a reset doesn't switch a microphone on or off.
   voice: ['voiceMode', 'micId', 'outputId', 'micVolume', 'voiceVolume', 'echoCancellation', 'noiseSuppression', 'autoGain', 'hideIp'],
-  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints'],
+  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints', 'showTips'],
   graphics: ['quality', 'resolutionScale', 'shadows', 'antialias', 'fov', 'roomDetail', 'adaptiveResolution', 'showFps'],
 };
 
@@ -284,7 +287,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'ch-settings',
-      version: 10,
+      version: 11,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated on the client by <Providers> (avoids SSR/hydration mismatches).
       skipHydration: true,

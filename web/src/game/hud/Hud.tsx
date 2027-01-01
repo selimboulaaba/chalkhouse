@@ -33,6 +33,7 @@ import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import { useFps } from "../systems/fps";
 import styles from "./hud.module.css";
+import { RulesCard, ShotTip } from "./GameTips";
 import { InteractHud } from "./InteractHud";
 import { PlayerPlates } from "./PlayerPlates";
 import { CurseFx, CurseNotes } from "./CurseFx";
@@ -412,12 +413,16 @@ export function Hud() {
         <PlayerPlates />
         <Banner />
         <div className={styles.bottom}>
-          <Hints />
+          <div className={styles.bottomLeft}>
+            <RulesCard />
+            <Hints />
+          </div>
           <div className={styles.bottomCenter}>
             <VoiceHud />
             <InteractHud />
             <CurseNotes />
             <ItemBar />
+            <ShotTip />
             <Prompt />
           </div>
           <ShotPanel />
