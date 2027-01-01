@@ -29,7 +29,8 @@ export type KeyAction =
   | 'item2'
   | 'item3'
   | 'item4'
-  | 'item5';
+  | 'item5'
+  | 'talk';
 
 /** Two slots per action, as KeyboardEvent.code values (layout-independent). */
 export type KeyBindings = Record<KeyAction, [string | null, string | null]>;
@@ -55,6 +56,7 @@ export const DEFAULT_KEYS: KeyBindings = {
   item3: ['Digit3', null],
   item4: ['Digit4', null],
   item5: ['Digit5', null],
+  talk: ['KeyV', null],
 };
 
 /** Actions used while walking and while aiming can share keys (e.g. arrows walk and spin). */
@@ -79,6 +81,7 @@ export const KEY_CONTEXT: Record<KeyAction, 'walk' | 'aim' | 'both'> = {
   item3: 'walk',
   item4: 'walk',
   item5: 'walk',
+  talk: 'both',
 };
 
 /** Hotbar slots in order. */
@@ -101,6 +104,24 @@ export interface SettingsValues {
   muted: boolean;
   /** Silence the game while its tab is in the background. */
   muteInBackground: boolean;
+
+  // ---- Voice ----
+  /** "ask": not decided yet, so online matches offer it. Nothing listens before it is "on". */
+  voice: 'ask' | 'on' | 'off';
+  /** Microphone always on, or only while the talk key is held. */
+  voiceMode: 'open' | 'ptt';
+  /** Chosen devices, by browser device id. Empty: the system default. */
+  micId: string;
+  outputId: string;
+  /** Your microphone, 0..2 */
+  micVolume: number;
+  /** The other player's voice up close, 0..1 */
+  voiceVolume: number;
+  echoCancellation: boolean;
+  noiseSuppression: boolean;
+  autoGain: boolean;
+  /** Always go through the relay, so the other player can't see this computer's address. */
+  hideIp: boolean;
 
   // ---- Controls ----
   /** Look speed while walking, 0.2..3 (1 = default) */
@@ -156,6 +177,16 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   musicVolume: 0.5,
   muted: false,
   muteInBackground: true,
+  voice: 'ask',
+  voiceMode: 'open',
+  micId: '',
+  outputId: '',
+  micVolume: 1,
+  voiceVolume: 1,
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGain: true,
+  hideIp: false,
   cameraSensitivity: 1,
   aimSensitivity: 1,
   fineAimFactor: 0.2,
@@ -171,10 +202,12 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   showFps: false,
 };
 
-export type SettingsSection = 'sound' | 'controls' | 'graphics';
+export type SettingsSection = 'sound' | 'voice' | 'controls' | 'graphics';
 
 const SECTION_KEYS: Record<SettingsSection, (keyof SettingsValues)[]> = {
   sound: ['volume', 'ballVolume', 'tableVolume', 'musicVolume', 'muted', 'muteInBackground'],
+  // Not `voice`: a reset doesn't switch a microphone on or off.
+  voice: ['voiceMode', 'micId', 'outputId', 'micVolume', 'voiceVolume', 'echoCancellation', 'noiseSuppression', 'autoGain', 'hideIp'],
   controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints'],
   graphics: ['quality', 'resolutionScale', 'shadows', 'antialias', 'fov', 'roomDetail', 'adaptiveResolution', 'showFps'],
 };
@@ -203,6 +236,8 @@ function sanitize(p: Partial<SettingsValues>): Partial<SettingsValues> {
   num('ballVolume', 0, 1);
   num('tableVolume', 0, 1);
   num('musicVolume', 0, 1);
+  num('micVolume', 0, 2);
+  num('voiceVolume', 0, 1);
   num('cameraSensitivity', 0.2, 3);
   num('aimSensitivity', 0.2, 3);
   num('fineAimFactor', 0.05, 0.5);
@@ -249,7 +284,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'ch-settings',
-      version: 9,
+      version: 10,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated on the client by <Providers> (avoids SSR/hydration mismatches).
       skipHydration: true,

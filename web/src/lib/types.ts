@@ -142,6 +142,13 @@ export type PropEvent = {
   v?: number;
 };
 
+/** WebRTC setup between two browsers. The server passes it on without looking. */
+export type VoiceSignal =
+  | { sdp: { type: 'offer' | 'answer'; sdp: string } }
+  | { ice: RTCIceCandidateInit }
+  /** The side that can't make offers asks for a new attempt. */
+  | { restart: true };
+
 export type ClientMessage =
   | { t: 'join_room'; match_id: string }
   | { t: 'leave_room' }
@@ -155,6 +162,8 @@ export type ClientMessage =
   | { t: 'jukebox'; on: boolean }
   | { t: 'chalk' }
   | { t: 'chat'; text: string }
+  | { t: 'voice_state'; on: boolean; id: string; muted?: boolean; claim?: boolean }
+  | { t: 'voice_signal'; from: string; to: string; data: VoiceSignal }
   | { t: 'ping' };
 
 export type ServerMessage =
@@ -173,6 +182,8 @@ export type ServerMessage =
       status: 'waiting' | 'playing' | 'finished';
       seq: number;
       rematch: [boolean, boolean];
+      /** The server relays voice messages. Missing on older ones. */
+      voice?: boolean;
     }
   | { t: 'cue_placed'; x: number; z: number }
   | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
@@ -195,6 +206,8 @@ export type ServerMessage =
   | { t: 'rewards'; grant: RewardGrant }
   | { t: 'game_over'; winner_seat: number; winner_user_id: string }
   | { t: 'chat'; user_id: string; text: string; at?: string }
+  | { t: 'voice_state'; seat: number; on: boolean; id: string; muted: boolean }
+  | { t: 'voice_signal'; from: string; to: string; data: VoiceSignal }
   | { t: 'error'; msg: string }
   | { t: 'pong' };
 

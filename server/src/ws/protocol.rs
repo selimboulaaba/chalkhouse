@@ -3,6 +3,7 @@
 use chrono::{DateTime, Utc};
 use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Shot, ShotOutcome};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::props::PropEvent;
@@ -45,6 +46,18 @@ pub enum ClientMsg {
     Jukebox { on: bool },
     Rematch,
     Chat { text: String },
+    /// Voice chat on or off. `id` names this browser tab's connection. `claim`: the player has just
+    /// switched it on here, which ends it in their other tabs.
+    VoiceState {
+        on: bool,
+        id: String,
+        #[serde(default)]
+        muted: bool,
+        #[serde(default)]
+        claim: bool,
+    },
+    /// WebRTC connection setup from voice `from` to voice `to`. The server doesn't look inside.
+    VoiceSignal { from: String, to: String, data: Value },
     Ping,
 }
 
@@ -82,6 +95,9 @@ pub enum ServerMsg {
         seq: u64,
         /// Which seats have asked for a rematch.
         rematch: [bool; 2],
+        /// This server relays voice messages. Browsers stay quiet towards one that doesn't say so.
+        #[serde(default)]
+        voice: bool,
     },
     Avatar {
         user_id: Uuid,
@@ -121,6 +137,9 @@ pub enum ServerMsg {
     GameOver { winner_seat: u8, winner_user_id: Uuid },
     RematchRequested { seat: u8 },
     Chat { user_id: Uuid, text: String },
+    /// The other player's voice chat. On your own seat, with another `id`: a different tab has it now.
+    VoiceState { seat: u8, on: bool, id: String, muted: bool },
+    VoiceSignal { from: String, to: String, data: Value },
     Error { msg: String },
     Pong,
 }
@@ -157,6 +176,8 @@ mod tests {
             ClientMsg::Knock { seq: 3, knock: Knock { step: 700, ball: 4, dv: pool_core::V2::new(0.25, -0.5) }, prop: "bottle".into() },
             ClientMsg::Rematch,
             ClientMsg::Chat { text: "nice".into() },
+            ClientMsg::VoiceState { on: true, id: "a1".into(), muted: false, claim: true },
+            ClientMsg::VoiceSignal { from: "a1".into(), to: "b2".into(), data: serde_json::json!({ "restart": true }) },
             ClientMsg::Ping,
         ];
         for m in msgs {
@@ -236,6 +257,7 @@ mod tests {
             status: "playing".into(),
             seq: 0,
             rematch: [false, false],
+            voice: true,
         };
         let json = serde_json::to_string(&m).unwrap();
         assert!(json.starts_with(r#"{"t":"room_state""#));

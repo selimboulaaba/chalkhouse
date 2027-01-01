@@ -49,6 +49,7 @@ browsers don't send cookies to another site.
 | `DATABASE_URL` | Neon direct connection string |
 | `WEB_ORIGIN` | Your Vercel URL, e.g. `https://chalkhouse.vercel.app` (comma-separate several) |
 | `MAIL_SCRIPT_URL`, `MAIL_SCRIPT_SECRET` | From the mail script, see [Email](#email) |
+| `TURNIX_API_TOKEN` | Voice chat relay, see [Voice chat](#voice-chat) |
 
 Free instances sleep after 15 minutes idle; the first request after that takes about a minute.
 
@@ -80,6 +81,16 @@ Google limits this to 100 recipients a day on a personal account, 1,500 on paid 
 To use an SMTP server instead, leave the `MAIL_SCRIPT_*` variables empty and set `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`.
 
+## Voice chat
+
+In online matches the two players can talk. It's off until a player presses V or turns it on in Settings, Voice. Voices
+get quieter with distance, down to a tenth across the hall, never silent.
+
+The audio goes straight from browser to browser (WebRTC), so it costs the servers nothing. Some networks block that;
+those calls go through a relay by [Turnix](https://turnix.io) (free plan: 10 GB a month, no credit card). Create a
+project there, then an API token, and set it as `TURNIX_API_TOKEN` on the server. Without it, or once the month's traffic
+is used up, direct connections still work. Browsers only allow the microphone on HTTPS or localhost.
+
 ## Storage
 
 Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avatars are built from presets
@@ -93,6 +104,7 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 | Mouse | Look around (click the game to capture the mouse) |
 | 1 to 5 | Take out a sabotage item on your opponent's turn. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
+| V | Voice chat in online matches: turn it on, then mute and unmute, or hold to talk |
 | R | Chalk your cue, with a chalk in your hand (there's one on the drink rail and one at the cue rack) |
 | E | Step up to the shot when it's your turn and you're at the table |
 | Esc | Menu |
@@ -147,6 +159,7 @@ Prices and levels are in `web/src/lib/catalog.json` (also compiled into the serv
 | `POST /api/shop/buy` | `{kind, id, qty?}` |
 | `POST /api/rewards/solo` | `{level, game}`: claim a bot rack |
 | `POST /api/matches` | `{sabotage?}`: `false` opens a clean table |
+| `POST /api/voice/ice` | `{match_id}`: servers for a voice connection |
 
 ## Development
 

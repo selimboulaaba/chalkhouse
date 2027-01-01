@@ -144,6 +144,29 @@
   padding-top: 0;
 }
 
+/* ---- Microphone test ---- */
+.micTest {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.level {
+  flex: 1;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--well);
+}
+
+.level > span {
+  display: block;
+  height: 100%;
+  background: var(--pick);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
 /* ---- Key bindings ---- */
 .bindings {
   display: grid;

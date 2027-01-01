@@ -1,8 +1,9 @@
 'use client';
 
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, cx, IconCamera, IconCue, IconSun, IconVolume, Kbd, SegmentedControl, Select, Slider, Toggle } from '@/ui';
+import { Button, cx, IconCamera, IconCue, IconMic, IconSun, IconVolume, Kbd, SegmentedControl, Select, Slider, Toggle } from '@/ui';
 import { KeyBindings } from './KeyBindings';
+import { VoiceTab } from './VoiceTab';
 import {
   useSettings,
   type AimGuide,
@@ -309,6 +310,7 @@ type Section = SettingsSection | 'keys' | 'look';
 const SECTIONS: { value: Section; label: string; icon: ReactNode; render: () => ReactNode }[] = [
   { value: 'look', label: 'Appearance', icon: <IconSun size={18} />, render: () => <LookTab /> },
   { value: 'sound', label: 'Sound', icon: <IconVolume size={18} />, render: () => <SoundTab /> },
+  { value: 'voice', label: 'Voice', icon: <IconMic size={18} />, render: () => <VoiceTab /> },
   { value: 'controls', label: 'Controls', icon: <IconCue size={18} />, render: () => <ControlsTab /> },
   {
     value: 'keys',

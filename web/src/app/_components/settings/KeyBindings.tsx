@@ -32,6 +32,10 @@ const GROUPS: { title: string; actions: [KeyAction, string][] }[] = [
     ],
   },
   {
+    title: 'Voice chat',
+    actions: [['talk', 'Mute, or push to talk']],
+  },
+  {
     title: 'At the table',
     actions: [
       ['moveTip', 'Move hit point with mouse (hold)'],

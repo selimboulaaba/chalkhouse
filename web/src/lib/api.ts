@@ -124,6 +124,10 @@ export const api = {
   shop: {
     buy: (kind: 'item' | CosmeticKind, id: string, qty = 1) => request<Profile>('POST', '/api/shop/buy', { kind, id, qty }),
   },
+  voice: {
+    /** Servers for a voice connection. `relay`: one that works where direct connections don't is included. */
+    ice: (matchId: string) => request<{ iceServers: RTCIceServer[]; relay: boolean }>('POST', '/api/voice/ice', { match_id: matchId }),
+  },
   rewards: {
     solo: (level: 'easy' | 'medium' | 'hard', game: unknown) => request<RewardGrant>('POST', '/api/rewards/solo', { level, game }),
   },

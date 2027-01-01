@@ -11,6 +11,7 @@ mod invites;
 mod mail;
 mod matches;
 mod users;
+mod voice;
 mod ws;
 
 use std::net::SocketAddr;
@@ -42,6 +43,7 @@ pub struct AppState {
     pub hub: Arc<Hub>,
     pub table: Arc<Table>,
     pub tickets: Arc<ws::ticket::Tickets>,
+    pub voice: Arc<voice::Relay>,
 }
 
 fn router(state: AppState) -> Result<Router> {
@@ -77,6 +79,7 @@ fn router(state: AppState) -> Result<Router> {
         .route("/matches", post(matches::create))
         .route("/matches/join/{code}", post(matches::join_by_code))
         .route("/matches/history", get(matches::history))
+        .route("/voice/ice", post(voice::ice))
         .route("/invites", get(invites::list).post(invites::create))
         .route("/invites/{id}/accept", post(invites::accept))
         .route("/invites/{id}/decline", post(invites::decline));
@@ -113,7 +116,8 @@ async fn main() -> Result<()> {
     let port = cfg.port;
     let tickets = Arc::new(ws::ticket::Tickets::default());
     ws::ticket::spawn_sweeper(tickets.clone(), Duration::from_secs(60));
-    let state = AppState { db, cfg: Arc::new(cfg), mailer: Arc::new(mailer), hub, table: Arc::new(Table::standard()), tickets };
+    let voice = Arc::new(voice::Relay::new(cfg.turnix_token.clone())?);
+    let state = AppState { db, cfg: Arc::new(cfg), mailer: Arc::new(mailer), hub, table: Arc::new(Table::standard()), tickets, voice };
     let app = router(state)?;
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));

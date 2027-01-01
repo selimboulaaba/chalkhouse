@@ -152,6 +152,20 @@ export const IconVolume = (p: IconProps) => (
   </Icon>
 );
 
+export const IconMic = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3" />
+  </Icon>
+);
+
+export const IconMicOff = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 9.5V11a3 3 0 004.6 2.5M15 10.5V6a3 3 0 00-5.6-1.5" />
+    <path d="M5.5 11.5a6.5 6.5 0 009.6 5.7M18.5 11.5a6.5 6.5 0 01-.9 3.3M12 18v3M4 4l16 16" />
+  </Icon>
+);
+
 export const IconCamera = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="3" />

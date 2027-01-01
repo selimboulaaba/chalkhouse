@@ -68,6 +68,7 @@ struct Limits {
     avatar: Bucket,
     aim: Bucket,
     props: Bucket,
+    voice: Bucket,
     other: Bucket,
 }
 
@@ -119,6 +120,8 @@ pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
             aim: Bucket::new(20.0, 5.0, now),
             // A lost one leaves a thing in the wrong place, so a bad connection may catch up.
             props: Bucket::new(20.0, 60.0, now),
+            // Setting up a call takes a burst of messages, then none.
+            voice: Bucket::new(10.0, 80.0, now),
             other: Bucket::new(10.0, 20.0, now),
         },
     };
@@ -178,6 +181,10 @@ fn valid_anim(anim: &str) -> bool {
     !anim.is_empty() && anim.len() <= ANIM_MAX_LEN && anim.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+fn valid_voice_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 /// Trims and cuts chat text to `CHAT_MAX_CHARS` characters (not bytes). Control characters are dropped.
 pub fn clean_chat(text: &str) -> Option<String> {
     let s: String = text.trim().chars().filter(|c| !c.is_control()).take(CHAT_MAX_CHARS).collect();
@@ -205,6 +212,7 @@ impl Session {
             ClientMsg::Avatar { .. } => self.limits.avatar.allow(now),
             ClientMsg::Aim { .. } => self.limits.aim.allow(now),
             ClientMsg::Props { .. } => self.limits.props.allow(now),
+            ClientMsg::VoiceState { .. } | ClientMsg::VoiceSignal { .. } => self.limits.voice.allow(now),
             _ => self.limits.other.allow(now),
         };
         if !allowed {
@@ -277,6 +285,31 @@ impl Session {
                 let now = Instant::now();
                 room.set_music(on, rand::thread_rng().gen(), now);
                 room.broadcast(&room.music_state(now));
+                Ok(())
+            }
+            ClientMsg::VoiceState { on, id, muted, claim } => {
+                if !valid_voice_id(&id) {
+                    return Err(WsError::Msg("invalid voice id"));
+                }
+                let handle = self.current_room()?;
+                let mut room = handle.lock().await;
+                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                match room.set_voice(seat, on, id, muted, claim) {
+                    // The player's other tabs only hear of a takeover. Anything else would look like one.
+                    Ok(msg) if on && claim => room.broadcast(&msg),
+                    Ok(msg) => room.send_others(seat, &msg),
+                    Err(id) => self.send(&ServerMsg::VoiceState { seat, on: true, id, muted: false }),
+                }
+                Ok(())
+            }
+            ClientMsg::VoiceSignal { from, to, data } => {
+                let handle = self.current_room()?;
+                let room = handle.lock().await;
+                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
+                // Late ones, for a tab that has switched off or been replaced, go nowhere.
+                if room.has_voice(seat, &from) && room.has_voice(1 - seat, &to) {
+                    room.send_others(seat, &ServerMsg::VoiceSignal { from, to, data });
+                }
                 Ok(())
             }
             ClientMsg::Rematch => self.rematch().await,

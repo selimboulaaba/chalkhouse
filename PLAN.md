@@ -225,3 +225,21 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
 - Client: `chalk`, sent on to the other player as `chalk{user_id}`: they are chalking their cue. Only for looks.
 - Server to one player: `profile{profile}` after a consumable is spent, `rewards{grant}` when a rack ends.
 - Shots and items are locked while either is still playing out (thrown items fly 0.55 s, then the shock runs).
+
+---
+
+## 10. Voice chat
+
+Two players per room, so the audio is peer to peer (WebRTC) and only the setup goes through the server. Code:
+`web/src/game/systems/{voice,mic,voiceStore}.ts`, `server/src/voice.rs`.
+
+- `room_state.voice: true`: this server relays voice messages. The browser sends none to a server that doesn't say so.
+- Client: `voice_state{on, id, muted, claim}`. `id` is random per tab and session. A player has voice on in one tab;
+  `claim` (just switched on here) takes it over. Server to the other seat, and after a claim to both:
+  `voice_state{seat, on, id, muted}`. A tab that sees another `id` on its own seat switches off.
+- Client: `voice_signal{from, to, data}`, passed on when `from` and `to` are the current ids of the two seats. `data` is
+  `{sdp}`, `{ice}` or `{restart: true}`. Seat 0 makes every offer; seat 1 asks for a new one with `restart`.
+- An unknown `id` means a new connection, and is answered with one's own `voice_state`.
+- `POST /api/voice/ice {match_id}` -> `{iceServers, relay}`, players of the match only. One-hour Turnix credentials, reused
+  per player and address; STUN only when Turnix refuses or `TURNIX_API_TOKEN` is unset.
+- Volume: full within 2 m, then falling evenly in dB to 10 % at 12.4 m (the length of the hall) and never below.

@@ -5,6 +5,7 @@ import { BALL_COLORS } from "../core/constants";
 import type { GameState, Group } from "../core/pool";
 import { useGame, type SeatInfo } from "../core/store";
 import styles from "./hud.module.css";
+import { VoiceBadge } from "./VoiceHud";
 import { PottedBalls, usePotted } from "./PottedTray";
 
 const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
@@ -54,6 +55,7 @@ function Plate({ seat, info, game, right }: { seat: number; info: SeatInfo | nul
         <span className={styles.plateMeta}>{meta}</span>
         <MiniRack group={group} game={game} />
       </div>
+      <VoiceBadge mine={!right} />
     </div>
   );
 }

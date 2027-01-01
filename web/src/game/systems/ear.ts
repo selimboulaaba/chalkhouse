@@ -10,6 +10,15 @@ export function setEar(c: THREE.Camera | null): void {
   camera = c;
 }
 
+/** How far away a point is (m), and how far to the side: -1 left, 1 right. */
+export function bearing(x: number, y: number, z: number): { dist: number; pan: number } {
+  if (!camera) return { dist: 0, pan: 0 };
+  p.set(x, y, z);
+  const dist = p.distanceTo(camera.position);
+  p.applyMatrix4(camera.matrixWorldInverse);
+  return { dist, pan: (0.7 * p.x) / Math.max(dist, 0.5) };
+}
+
 /** How a sound at this point of the room reaches the player, `delay` seconds from now. */
 export function heardAt(x: number, y: number, z: number, delay = 0): SoundSpot {
   if (!camera) return { delay, pan: 0, gain: 1 };

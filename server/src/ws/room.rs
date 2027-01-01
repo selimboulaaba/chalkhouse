@@ -119,6 +119,8 @@ pub struct Room {
     pub props: PropLog,
     /// The song the jukebox is playing: what its notes are made from, and when it began.
     pub music: Option<(u32, Instant)>,
+    /// Per seat, the id of the browser tab that has voice chat on.
+    voice: [Option<String>; 2],
     /// The seat whose player is missing from a running rack, and since when.
     absent: Option<(u8, Instant)>,
     /// Set when the last socket leaves; the hub drops the room 10 minutes later.
@@ -182,7 +184,7 @@ impl Room {
         game: Option<Game>,
         sabotage: bool,
     ) -> Self {
-        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], props: PropLog::default(), music: None, absent: None, empty_since: None, closed: false }
+        Self { match_id, code, status, seats, game, sabotage, seq: 0, busy_until: None, rolling: None, rematch: [false; 2], props: PropLog::default(), music: None, voice: [None, None], absent: None, empty_since: None, closed: false }
     }
 
     pub fn seat_of(&self, user_id: Uuid) -> Option<u8> {
@@ -346,7 +348,23 @@ impl Room {
             status: self.status.as_str().to_string(),
             seq: self.seq,
             rematch: self.rematch,
+            voice: true,
         }
+    }
+
+    /// Switches voice chat for the tab `id` of `seat`. Returns what to tell everyone, or the id of
+    /// the tab that has it instead. Each player has it on in one tab, and only a `claim` takes over.
+    pub fn set_voice(&mut self, seat: u8, on: bool, id: String, muted: bool, claim: bool) -> Result<ServerMsg, String> {
+        let owner = &mut self.voice[usize::from(seat)];
+        match owner {
+            Some(other) if *other != id && !(on && claim) => return Err(other.clone()),
+            _ => *owner = on.then(|| id.clone()),
+        }
+        Ok(ServerMsg::VoiceState { seat, on, id, muted })
+    }
+
+    pub fn has_voice(&self, seat: u8, id: &str) -> bool {
+        self.voice[usize::from(seat)].as_deref() == Some(id)
     }
 
     /// Switches the jukebox. Both players reaching for it at once want the same thing, so a song
@@ -712,6 +730,18 @@ mod tests {
         assert!(r.attach(Uuid::from_u128(1), Conn { id: 9, tx }));
         let now = Instant::now();
         assert!(r.detach(9, now) && r.empty_since == Some(now));
+    }
+
+    #[test]
+    fn voice_should_stay_with_one_tab_until_another_claims_it() {
+        let mut r = playing_room(0);
+        assert!(r.set_voice(0, true, "a".into(), false, true).is_ok());
+        assert_eq!(r.set_voice(0, true, "b".into(), false, false).unwrap_err(), "a");
+        assert!(r.set_voice(0, true, "b".into(), false, true).is_ok());
+        assert!(r.has_voice(0, "b") && !r.has_voice(0, "a") && !r.has_voice(1, "b"));
+        assert!(r.set_voice(0, false, "a".into(), false, false).is_err(), "the replaced tab can't switch it off");
+        assert!(r.set_voice(0, false, "b".into(), false, false).is_ok());
+        assert!(!r.has_voice(0, "b"));
     }
 
     #[test]

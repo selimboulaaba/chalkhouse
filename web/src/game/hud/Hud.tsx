@@ -38,6 +38,7 @@ import { CurseFx, CurseNotes } from "./CurseFx";
 import { ItemBar } from "./ItemBar";
 import { RewardSummary } from "./RewardSummary";
 import { SpinPicker } from "./SpinPicker";
+import { MuteOpponent, VoiceHud } from "./VoiceHud";
 
 const BANNER_MS = 3600;
 /** The turn capsule already says whose shot it is. */
@@ -225,6 +226,7 @@ function PauseMenu() {
           <Button variant="ghost" icon={<IconHome />} onClick={() => router.push("/home")}>
             Leave table
           </Button>
+          <MuteOpponent />
           {mode !== "online" && (
             <Button variant="secondary" icon={<IconRefresh />} onClick={() => (director.rematch(), close())}>
               Rerack
@@ -399,6 +401,7 @@ export function Hud() {
         <div className={styles.bottom}>
           <Hints />
           <div className={styles.bottomCenter}>
+            <VoiceHud />
             <InteractHud />
             <CurseNotes />
             <ItemBar />
