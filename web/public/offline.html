@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Offline | Chalkhouse</title>
+    <!-- Shown by sw.js without a connection, so everything it needs is in this file. Colors are from globals.css. -->
+    <script>
+      (function () {
+        var t;
+        try { t = JSON.parse(localStorage.getItem("ch-settings")).state.theme; } catch (e) {}
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = t;
+      })();
+      // Same address, so this opens the page the player wanted.
+      addEventListener("online", function () { location.reload(); });
+    </script>
+    <style>
+      :root { color-scheme: dark; --page: #111113; --text: #f5f5f6; --text-2: #b8b8c0; --solid: #ff6b55; --on-solid: #1a0603; }
+      [data-theme="light"] { color-scheme: light; --page: #f1f1f2; --text: #141416; --text-2: #505057; --solid: #d2301a; --on-solid: #ffffff; }
+      body {
+        box-sizing: border-box; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 24px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+        background: var(--page); color: var(--text); font: 400 17px/1.5 Onest, system-ui, sans-serif;
+      }
+      h1 { margin: 28px 0 0; font-size: 32px; line-height: 1.1; }
+      p { max-width: 36ch; margin: 12px 0 28px; color: var(--text-2); }
+      button {
+        min-height: 52px; padding: 0 28px; border: 0; border-radius: 999px; cursor: pointer;
+        background: var(--solid); color: var(--on-solid); font: inherit; font-weight: 700;
+      }
+      button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Chalkhouse" width="120" aria-hidden="true"><path fill="#FF5A43" d="M53.92 216A112 112 0 1 1 202.08 216H178V134A50 50 0 0 0 78 134V216Z"/><path fill="currentColor" d="M88 176a40 40 0 1 0 80 0a40 40 0 1 0 -80 0Z"/></svg>
+    <h1>You&rsquo;re offline</h1>
+    <p>Chalkhouse needs the internet. It opens by itself when you&rsquo;re connected again.</p>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </body>
+</html>

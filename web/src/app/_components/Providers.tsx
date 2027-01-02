@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { ToastProvider } from '@/ui';
+import { watchInstall } from '@/lib/install';
 import { useProfile } from '@/lib/profile';
 import { useSession } from '@/lib/session';
 import { hydrateSettings, useSettings } from '@/lib/settings';
@@ -15,6 +16,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <ToastProvider>
       <SessionBootstrap />
       <ThemeSync />
+      <AppInstall />
       <RealtimeBridge />
       {children}
     </ToastProvider>
@@ -40,6 +42,20 @@ function ThemeSync() {
       offChange();
       device.removeEventListener('change', apply);
     };
+  }, []);
+  return null;
+}
+
+/** Makes the site installable, and registers the worker behind the offline page. */
+function AppInstall() {
+  useEffect(() => {
+    // Not in development: a worker stays in the browser and would sit in front of whatever runs on this port next.
+    if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        // Only the offline page is missing then.
+      });
+    }
+    return watchInstall();
   }, []);
   return null;
 }

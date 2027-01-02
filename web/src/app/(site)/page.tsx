@@ -4,6 +4,7 @@ import { Avatar, Button, ItemIcon, Kbd, LinkButton, Logo } from "@/ui";
 import { Ways } from "../_components/GamePicker";
 import { HeroTable } from "../_components/HeroTable";
 import { PlayBotLink, SabotageSwitch } from "../_components/SabotageSwitch";
+import { InstallCard } from "../_components/InstallCard";
 import { LandingRedirect } from "../_components/LandingRedirect";
 import styles from "../_components/landing.module.css";
 import aimShot from "../_components/shots/aim.webp";
@@ -170,6 +171,8 @@ export default function LandingPage() {
           </h2>
           <Ways />
         </section>
+
+        <InstallCard />
       </main>
       <footer className={styles.footer}>
         <p>Pool with friends, in the browser. New here? Signing in with your email creates your account. The bot doesn&apos;t need one.</p>

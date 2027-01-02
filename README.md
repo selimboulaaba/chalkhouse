@@ -97,6 +97,17 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 (a character, clothes and their colors, a cue and a cloth) and stored as JSON on the user row. What each color changes is in
 `web/src/lib/dyes.ts`.
 
+## Install as an app
+
+Players can install Chalkhouse on a phone or computer. The offer is on the home page, in Settings and at the bottom of
+the landing page, and only where the browser can do it:
+
+- **Chrome, Edge, Samsung Internet**: an Install button.
+- **iPhone and iPad, Safari on a Mac**: the steps, because Apple only allows it from the browser's own menu.
+
+It needs HTTPS or localhost. `web/public/sw.js` only keeps the page shown without a connection (`offline.html`), and
+isn't used by `npm run dev`. The name, colors and icons are in `web/src/app/manifest.ts`.
+
 ## Controls
 
 | Walking | |
