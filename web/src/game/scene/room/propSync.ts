@@ -1,5 +1,5 @@
 // The things in the room, online. Whoever touched one last owns it: their browser simulates it
-// and streams where it is, the other one plays that back a moment later. `rev` goes up each time
+// and streams where it is, the others play that back a moment later. `rev` goes up each time
 // a thing changes hands, so late news about its previous owner is recognized and dropped.
 
 import * as THREE from "three";
@@ -8,22 +8,23 @@ import { keep } from "../../core/keep";
 import { GESTURES, startGesture, throwOf } from "../../core/gestures";
 import { twoHanded } from "../../core/hands";
 import { rt } from "../../core/runtime";
-import { useGame } from "../../core/store";
+import { bodyOfSlot } from "../../core/sides";
+import { mayTouch, nameById } from "../../core/hallStore";
 import { heardAt } from "../../systems/ear";
 import { impactSound, isSurface, sound } from "../../systems/impacts";
-import { mood, STARTLE_TIME } from "../items/mood";
+import { STARTLE_TIME } from "../items/mood";
 import { dartScore } from "./darts";
 import { BIN } from "./layout";
 import { layProp, mountProp, removeProp, respawnProp, roomProps, roomToast, unmountProp, useRoom, type PropEntry } from "./store";
 
 type Net = { send(msg: { t: "props"; ev: PropEvent[] }): void };
-type PropsMsg = { seat: number; sync: boolean; ev: PropEvent[] };
+type PropsMsg = { slot: number; sync: boolean; ev: PropEvent[] };
 type Placing = Exclude<PropEvent["st"], "grab" | "wind" | "slack" | "throw">;
 
 /** Seconds between two places of something that moves, and between two messages. */
 const SAMPLE = 0.05;
 const FLUSH = 0.08;
-/** How far behind the other player's actions are shown: a message's worth, plus an uneven connection. */
+/** How far behind the others' actions are shown: a message's worth, plus an uneven connection. */
 const DELAY = 0.16;
 export const PROP_DELAY = DELAY;
 /** The other clock jumped (seconds): a reloaded page, or a connection that hung. */
@@ -47,12 +48,14 @@ const TV_WAIT = 0.8;
 
 type Track = {
   rev: number;
+  /** Slot of whoever touched it last. */
+  by: number;
   mine: boolean;
   /** Newest event sent or received. */
   last: PropEvent | null;
-  /** Newest event of the other player that is on screen. */
+  /** Newest event of another player that is on screen. */
   shown: PropEvent | null;
-  /** Following the other player's stream, from `shown` to the next place. */
+  /** Following their stream, from `shown` to the next place. */
   moving: boolean;
   sentAt: number;
   still: number;
@@ -60,6 +63,19 @@ type Track = {
   /** The prop was (re)created or its place came with the room: put it there. */
   fresh: boolean;
 };
+
+/** What one of the others sends. */
+type Sender = {
+  queue: PropEvent[];
+  /** Our clock minus theirs, including the quickest trip a message made lately. */
+  offset: number | null;
+  /** They draw back their arm since then, or -1. */
+  windingSince: number;
+};
+
+/** `on` of a prop that hit this person. */
+export const hitOn = (slot: number): string => `${HIT}${slot}`;
+const HIT = "you-";
 
 const clock = () => performance.now() / 1000;
 const round = (x: number, k: number) => Math.round(x * k) / k;
@@ -84,10 +100,9 @@ class PropSync {
   private tracks = new Map<string, Track>();
   private out: PropEvent[] = [];
   private flushedAt = 0;
-  private queue: PropEvent[] = [];
-  /** Our clock minus theirs, including the quickest trip a message made lately. */
-  private offset: number | null = null;
-  private windingSince = -1;
+  private senders = new Map<number, Sender>();
+  /** Slots of everybody who is connected, and of those who may touch things. */
+  private here = new Set<number>();
 
   get online(): boolean {
     return this.net !== null;
@@ -104,17 +119,35 @@ class PropSync {
     this.ready = false;
     this.tracks.clear();
     this.out = [];
-    this.queue = [];
-    this.offset = null;
-    this.windingSince = -1;
-    rt.other.charge = 0;
-    useRoom.setState({ otherHeldId: null, touched: {} });
+    this.senders.clear();
+    this.here.clear();
+    useRoom.setState({ othersHold: {}, touched: {} });
+  }
+
+  private sender(slot: number): Sender {
+    let s = this.senders.get(slot);
+    if (!s) this.senders.set(slot, (s = { queue: [], offset: null, windingSince: -1 }));
+    return s;
+  }
+
+  /** What someone holds, as others see it. */
+  private hold(slot: number, id: string | null): void {
+    useRoom.setState((s) => {
+      // In one hand at a time.
+      const rest = Object.entries(s.othersHold).filter(([who, what]) => Number(who) !== slot && what !== id);
+      return { othersHold: Object.fromEntries(id ? [...rest, [slot, id]] : rest) };
+    });
+  }
+
+  private letGo(id: string): void {
+    const held = Object.entries(useRoom.getState().othersHold).find(([, what]) => what === id);
+    if (held) this.hold(Number(held[0]), null);
   }
 
   private track(id: string): Track {
     let t = this.tracks.get(id);
     if (!t) {
-      t = { rev: 0, mine: false, last: null, shown: null, moving: false, sentAt: 0, still: 0, drift: 0, fresh: false };
+      t = { rev: 0, by: -1, mine: false, last: null, shown: null, moving: false, sentAt: 0, still: 0, drift: 0, fresh: false };
       this.tracks.set(id, t);
       useRoom.setState((s) => ({ touched: { ...s.touched, [id]: true } }));
     }
@@ -128,26 +161,26 @@ class PropSync {
     return this.tracks.get(id)?.mine ?? false;
   }
 
-  /** The other player touched it last, so their browser says where it is. */
+  /** Somebody else touched it last, so their browser says where it is. */
   follows(id: string): boolean {
     const t = this.tracks.get(id);
     return !!t && !t.mine;
   }
 
-  /** In the other player's hand, even if you don't see it there yet. */
+  /** In somebody else's hand, even if you don't see it there yet. */
   inOtherHand(id: string): boolean {
     return this.follows(id) && this.tracks.get(id)?.last?.st === "held";
   }
 
   /** You touched `p`: from now on it is simulated here. */
   claim(p: PropEntry): void {
-    if (!this.net) return;
+    if (!this.net || this.owns(p.id) || !mayTouch()) return;
     const t = this.track(p.id);
-    if (t.mine) return;
-    Object.assign(t, { rev: t.rev + 1, mine: true, last: null, shown: null, moving: false, sentAt: 0, still: 0, fresh: false });
+    this.letGo(p.id);
+    Object.assign(t, { rev: t.rev + 1, by: rt.me.slot, mine: true, last: null, shown: null, moving: false, sentAt: 0, still: 0, fresh: false });
   }
 
-  /** Tells the other player where `p` is, if it's yours. */
+  /** Tells the others where `p` is, if it's yours. */
   note(p: PropEntry, st: Placing, extra: { on?: string; v?: number } = {}): void {
     const track = this.tracks.get(p.id);
     if (!track?.mine) return;
@@ -169,7 +202,7 @@ class PropSync {
     this.push(e);
   }
 
-  /** Shows the other player what your arm does with the prop `id`. */
+  /** Shows the others what your arm does with the prop `id`. */
   arm(st: "grab" | "wind" | "slack" | "throw", id: string, { at, v }: { at?: { x: number; y: number; z: number }; v?: number } = {}): void {
     if (!this.net) return;
     const e: PropEvent = { t: clock(), id, rev: 0, st };
@@ -182,48 +215,51 @@ class PropSync {
     if (this.ready) this.out.push(e); // else everything is sent when the server says hello
   }
 
-  // ---- What the other player does -------------------------------------------
+  // ---- What the others do -------------------------------------------
 
   receive(m: PropsMsg): void {
     if (!this.net) return;
-    const own = m.seat === useGame.getState().mySeat;
+    const own = m.slot === rt.me.slot;
+    const from = this.sender(m.slot);
     if (m.sync) {
-      if (!own) this.playAll();
+      if (!own) this.playAll(m.slot);
       for (const e of m.ev) {
-        if (!this.accept(e, m.seat, own)) continue;
+        if (!this.accept(e, m.slot, own)) continue;
         const t = this.track(e.id);
         t.shown = own ? null : e;
         t.fresh = true;
       }
+      // Yours comes last.
+      if (!own) return;
       this.ready = true;
       // The server may have missed some of it, or restarted.
-      if (own) this.announce();
-      if (!rt.other.visible) this.adopt();
+      this.announce();
+      this.adoptLost();
       return;
     }
     if (own || m.ev.length === 0) return;
     const off = clock() - m.ev[m.ev.length - 1].t;
-    if (this.offset !== null && Math.abs(off - this.offset) > JUMP) {
-      this.playAll();
-      this.offset = null;
+    if (from.offset !== null && Math.abs(off - from.offset) > JUMP) {
+      this.playAll(m.slot);
+      from.offset = null;
     }
     // Follows a slower connection bit by bit, a faster one at once.
-    this.offset = this.offset === null ? off : Math.min(this.offset + 0.01, off);
-    for (const e of m.ev) if (e.rev === 0 || this.accept(e, m.seat, false)) this.queue.push(e);
-    if (this.queue.length > 1000) this.playAll(); // nobody is watching
+    from.offset = from.offset === null ? off : Math.min(from.offset + 0.01, off);
+    for (const e of m.ev) if (e.rev === 0 || this.accept(e, m.slot, false)) from.queue.push(e);
+    if (from.queue.length > 1000) this.playAll(m.slot); // nobody is watching
   }
 
   /** Is this news? The same rule as in server/src/ws/props.rs. */
-  private accept(e: PropEvent, seat: number, own: boolean): boolean {
+  private accept(e: PropEvent, slot: number, own: boolean): boolean {
     const t = this.track(e.id);
     if (e.rev < t.rev) return false;
     if (e.rev === t.rev) {
-      if (own === t.mine) {
+      if (slot === t.by) {
         if (own || (t.last && e.t <= t.last.t)) return false;
-      } else if (seat > (own ? 1 - seat : useGame.getState().mySeat)) return false;
+      } else if (t.by >= 0 && slot > t.by) return false;
     }
     const lost = t.mine && !own;
-    Object.assign(t, { rev: e.rev, mine: own, last: e });
+    Object.assign(t, { rev: e.rev, by: slot, mine: own, last: e });
     if (lost) {
       t.shown = null;
       if (rt.held === e.id) {
@@ -248,17 +284,30 @@ class PropSync {
     }
   }
 
-  /** The other player left: what they held goes back, what they threw is yours to finish. */
-  adopt(): void {
-    if (!this.net) return;
-    this.playAll();
-    this.windingSince = -1;
+  /** Who is in the room now. */
+  people(people: readonly { slot: number; connected: boolean }[], you: number): void {
+    this.here = new Set(people.filter((p) => p.connected && p.slot !== you).map((p) => p.slot));
+    for (const slot of [...this.senders.keys()]) if (slot !== you && !this.here.has(slot)) this.playAll(slot);
+    if (this.ready) this.adoptLost();
+  }
+
+  /** Somebody left: what they held goes back, and what they threw is for one of you to finish. */
+  private adoptLost(): void {
+    const first = ![...this.here].some((slot) => slot < rt.me.slot);
     for (const [id, t] of this.tracks) {
       const st = t.last?.st;
-      if (t.mine || (st !== "held" && st !== "move" && st !== "gone")) continue;
-      if (st === "held" && useRoom.getState().otherHeldId === id) useRoom.setState({ otherHeldId: null });
+      if (t.mine || this.here.has(t.by) || (st !== "held" && st !== "move" && st !== "gone")) continue;
+      this.letGo(id);
       const p = roomProps.get(id);
-      if (!p) continue;
+      if (!p || p.held && rt.held === id) continue;
+      if (!first || !mayTouch()) {
+        // Somebody else says where it goes. Until then it isn't in the hand of a ghost.
+        if (st === "held" && p.held) {
+          this.bringBack(p);
+          respawnProp(p);
+        }
+        continue;
+      }
       this.claim(p);
       if (st === "held") {
         this.bringBack(p);
@@ -272,7 +321,7 @@ class PropSync {
     }
   }
 
-  /** The other player threw the room's TV, and it's on its way or just came down. */
+  /** Somebody threw the room's TV, and it's on its way or just came down. */
   tvThrown(): boolean {
     for (const [id, t] of this.tracks) if (isTv(id) && !t.mine && (t.last?.st === "move" || t.last?.st === "gone")) return true;
     return false;
@@ -293,20 +342,24 @@ class PropSync {
     if (t) t.fresh = true;
   }
 
-  /** Per frame: plays what the other player did, and sends what you did. */
+  /** Per frame: plays what the others did, and sends what you did. */
   frame(dt: number): void {
     if (!this.net) return;
     const now = clock();
     for (const [id, t] of this.tracks) if (t.fresh) this.restore(id, t);
 
-    if (this.offset !== null) {
-      const head = now - this.offset - DELAY;
-      while (this.queue.length > 0 && this.queue[0].t <= head) this.play(this.queue.shift()!, head);
-      for (const [id, t] of this.tracks) if (t.moving) this.glide(id, t, head);
+    for (const [slot, from] of this.senders) {
+      if (from.offset === null) continue;
+      const head = now - from.offset - DELAY;
+      while (from.queue.length > 0 && from.queue[0].t <= head) this.play(from.queue.shift()!, head, slot);
+      for (const [id, t] of this.tracks) if (t.moving && t.by === slot) this.glide(id, t, head);
     }
 
-    const { otherHeldId } = useRoom.getState();
-    rt.other.charge = this.windingSince >= 0 && otherHeldId ? Math.min(1, (now - this.windingSince) / WIND_UP) : Math.max(0, rt.other.charge - 0.08);
+    const { othersHold } = useRoom.getState();
+    for (const b of rt.people) {
+      const since = this.senders.get(b.slot)?.windingSince ?? -1;
+      b.charge = since >= 0 && othersHold[b.slot] ? Math.min(1, (now - since) / WIND_UP) : Math.max(0, b.charge - 0.08);
+    }
 
     for (const [id, t] of this.tracks) {
       const p = roomProps.get(id);
@@ -344,36 +397,39 @@ class PropSync {
     layProp(p, pos, rot);
   }
 
-  private play(e: PropEvent, head: number): void {
-    const other = rt.other;
+  private play(e: PropEvent, head: number, slot: number): void {
+    const from = this.sender(slot);
     switch (e.st) {
       case "wind":
-        this.windingSince = clock();
+        from.windingSince = clock();
         return;
       case "slack":
-        this.windingSince = -1;
+        from.windingSince = -1;
         return;
       case "grab":
       case "throw": {
-        this.windingSince = -1;
-        if (other.gesture?.item || head - e.t > STALE) return;
-        other.charge = 0;
+        from.windingSince = -1;
+        const who = bodyOfSlot(slot);
+        if (!who || who.gesture?.item || head - e.t > STALE) return;
+        who.charge = 0;
         const what = roomProps.get(e.id)?.kind ?? null;
-        if (e.st === "grab") startGesture(other, twoHanded(what) ? "lift" : "grab", { at: e.p ? { x: e.p[0], y: e.p[1], z: e.p[2] } : null });
+        if (e.st === "grab") startGesture(who, twoHanded(what) ? "lift" : "grab", { at: e.p ? { x: e.p[0], y: e.p[1], z: e.p[2] } : null });
         else {
           const kind = throwOf(what);
-          startGesture(other, kind, { t: THREE.MathUtils.clamp(e.v ?? 0, 0, GESTURES[kind].cocked) });
+          startGesture(who, kind, { t: THREE.MathUtils.clamp(e.v ?? 0, 0, GESTURES[kind].cocked) });
         }
         return;
       }
     }
     const t = this.track(e.id);
-    if (!t.mine && e.rev === t.rev) this.show(e, head - e.t > STALE);
+    if (!t.mine && e.rev === t.rev && t.by === slot) this.show(e, head - e.t > STALE);
   }
 
-  /** Catches up with everything received, without a sound. */
-  private playAll(): void {
-    for (const e of this.queue.splice(0)) this.play(e, Infinity);
+  /** Catches up with everything received from this player, without a sound. */
+  private playAll(slot: number): void {
+    const from = this.sender(slot);
+    for (const e of from.queue.splice(0)) this.play(e, Infinity, slot);
+    from.windingSince = -1;
   }
 
   /** Visible, solid and in nobody's hand. */
@@ -390,9 +446,9 @@ class PropSync {
     t.shown = e;
     t.moving = e.st === "move";
     t.drift = 0;
-    const room = useRoom.getState();
+    const { othersHold } = useRoom.getState();
     if (e.st === "held") {
-      if (room.otherHeldId !== e.id) useRoom.setState({ otherHeldId: e.id });
+      if (othersHold[t.by] !== e.id) this.hold(t.by, e.id);
       if (!p) return;
       this.bringBack(p);
       unmountProp(p);
@@ -400,7 +456,7 @@ class PropSync {
       p.body.setEnabled(false);
       return;
     }
-    if (room.otherHeldId === e.id) useRoom.setState({ otherHeldId: null });
+    this.letGo(e.id);
     if (!p) return;
     this.bringBack(p);
     load(e, p, pos, rot);
@@ -409,13 +465,12 @@ class PropSync {
     else if (e.st === "mount") mountProp(p, pos, rot);
     else if (e.st === "home") respawnProp(p);
     else removeProp(p, e.v ?? 0);
-    if (!silent && e.on) this.hear(p, e.on, e.v ?? 0);
+    if (!silent && e.on) this.hear(p, e.on, e.v ?? 0, t.by);
   }
 
-  private hear(p: PropEntry, on: string, speed: number): void {
+  private hear(p: PropEntry, on: string, speed: number, slot: number): void {
     const at = heardAt(pos.x, pos.y, pos.z);
-    const { seats, mySeat } = useGame.getState();
-    const who = seats[1 - mySeat]?.name ?? "Your friend";
+    const who = nameById(bodyOfSlot(slot)?.userId);
     if (on === "score") {
       roomToast(`${who} hit the bin!`);
       return sound("bin", 0.6, heardAt(BIN.x, BIN.h, BIN.z));
@@ -424,8 +479,9 @@ class PropSync {
       roomToast(`${who}: ${dartScore(pos.x, pos.y)}`);
       return sound("board", 0.9, at);
     }
-    if (on === "you") {
-      if (speed > FLINCH) mood.startle.me = Math.max(mood.startle.me, STARTLE_TIME * 0.7);
+    if (on.startsWith(HIT)) {
+      const victim = bodyOfSlot(Number(on.slice(HIT.length)));
+      if (victim && speed > FLINCH) victim.startle = Math.max(victim.startle, STARTLE_TIME * 0.7);
       impactSound(p.kind, "body", speed, at);
     } else if (isSurface(on)) impactSound(p.kind, on, speed, at);
   }
@@ -443,7 +499,7 @@ class PropSync {
   private glide(id: string, t: Track, head: number): void {
     const p = roomProps.get(id);
     const a = t.shown;
-    const b = this.queue.find((e) => e.id === id && e.rev === t.rev && e.p && e.st !== "home" && e.st !== "gone");
+    const b = this.sender(t.by).queue.find((e) => e.id === id && e.rev === t.rev && e.p && e.st !== "home" && e.st !== "gone");
     if (!p || !a || !b) return;
     load(a, p, pos, rot);
     load(b, p, nextPos, nextRot);

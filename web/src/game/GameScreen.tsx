@@ -29,8 +29,8 @@ export function GameScreen() {
   // Dev-only hook for scripted playtests; stripped from production builds.
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
-    void Promise.all([import("./core/director"), import("./core/runtime")]).then(([d, r]) => {
-      (window as unknown as Record<string, unknown>).__chalkhouse = { director: d.director, rt: r.rt, game: useGame };
+    void Promise.all([import("./core/director"), import("./core/runtime"), import("./core/hall"), import("./core/hallStore"), import("./systems/voiceStore"), import("./scene/room/store")]).then(([d, r, h, s, v, p]) => {
+      (window as unknown as Record<string, unknown>).__chalkhouse = { director: d.director, rt: r.rt, game: useGame, hall: h.hall, room: s.useHall, voice: v.useVoice, props: p.useRoom };
     });
   }, []);
 

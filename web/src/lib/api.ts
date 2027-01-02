@@ -2,15 +2,14 @@
 // Base is '' because next.config.ts rewrites /api/* to the Rust server.
 
 import type { CosmeticKind, Profile, RewardGrant, SabotageId } from './economy';
-import type { Rules } from './games';
 import type {
   Avatar,
-  CreateMatchResponse,
+  CreateRoomResponse,
   FriendsResponse,
   Invite,
-  JoinMatchResponse,
   MatchSummary,
   PublicUser,
+  RoomSummary,
   User,
   VerifyResponse,
 } from './types';
@@ -108,10 +107,14 @@ export const api = {
       (r) => (Array.isArray(r) ? r : r?.users ?? []),
     ),
   },
+  rooms: {
+    /** Three tables. Private unless `public`; without a name it is called after you. */
+    create: (opts: { name?: string; public?: boolean } = {}) => request<CreateRoomResponse>('POST', '/api/rooms', opts),
+    join: (code: string) => request<{ room_id: string }>('POST', `/api/rooms/join/${enc(code)}`),
+    /** The public ones. */
+    list: () => request<{ rooms: RoomSummary[] }>('GET', '/api/rooms').then((r) => r?.rooms ?? []),
+  },
   matches: {
-    /** `sabotage: false` opens a clean game. Defaults to on, and to 8-ball. */
-    create: (opts: { sabotage?: boolean; rules?: Rules } = {}) => request<CreateMatchResponse>('POST', '/api/matches', opts),
-    join: (code: string) => request<JoinMatchResponse>('POST', `/api/matches/join/${enc(code)}`),
     history: () =>
       request<MatchSummary[] | { matches: MatchSummary[] }>('GET', '/api/matches/history').then((r) =>
         Array.isArray(r) ? r : r?.matches ?? [],
@@ -127,7 +130,7 @@ export const api = {
   },
   voice: {
     /** Servers for a voice connection. `relay`: one that works where direct connections don't is included. */
-    ice: (matchId: string) => request<{ iceServers: RTCIceServer[]; relay: boolean }>('POST', '/api/voice/ice', { match_id: matchId }),
+    ice: (roomId: string) => request<{ iceServers: RTCIceServer[]; relay: boolean }>('POST', '/api/voice/ice', { room_id: roomId }),
   },
   rewards: {
     solo: (level: 'easy' | 'medium' | 'hard', game: unknown) => request<RewardGrant>('POST', '/api/rewards/solo', { level, game }),
@@ -135,10 +138,10 @@ export const api = {
   invites: {
     list: () =>
       request<Invite[] | { invites: Invite[] }>('GET', '/api/invites').then((r) => (Array.isArray(r) ? r : r?.invites ?? [])),
-    send: (friendId: string, matchId: string) =>
-      request<{ invite: Invite; delivered: boolean }>('POST', '/api/invites', { friend_id: friendId, match_id: matchId }),
+    send: (friendId: string, roomId: string) =>
+      request<{ invite: Invite; delivered: boolean }>('POST', '/api/invites', { friend_id: friendId, room_id: roomId }),
     accept: (inviteId: string) =>
-      request<{ match_id?: string } | void>('POST', `/api/invites/${enc(inviteId)}/accept`),
+      request<{ room_id: string }>('POST', `/api/invites/${enc(inviteId)}/accept`),
     decline: (inviteId: string) => request<void>('POST', `/api/invites/${enc(inviteId)}/decline`),
   },
 } as const;

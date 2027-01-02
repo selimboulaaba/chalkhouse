@@ -5,7 +5,7 @@ import { useSettings } from "@/lib/settings";
 import { gameName } from "@/lib/games";
 import { Button } from "@/ui";
 import { HOW_TO_PLAY, placeTip, shotTip, wrongBall } from "../core/tips";
-import { useGame } from "../core/store";
+import { myTurn, useGame } from "../core/store";
 import { useTouch } from "../core/touch";
 import styles from "./hud.module.css";
 
@@ -14,7 +14,7 @@ export function RulesCard() {
   const show = useSettings((s) => s.showTips);
   const rules = useGame((s) => s.rules);
   const control = useGame((s) => s.control);
-  const before = useGame((s) => s.game?.phase === "break" && s.game.shot_number === 0);
+  const before = useGame((s) => s.mySeat >= 0 && s.game?.phase === "break" && s.game.shot_number === 0);
   const touch = useTouch((s) => s.on);
   const [read, setRead] = useState(false);
   if (!show || !before || control !== "walk" || (touch && read)) return null;
@@ -41,7 +41,7 @@ export function ShotTip() {
   const game = useGame((s) => s.game);
   const control = useGame((s) => s.control);
   const aimedBall = useGame((s) => s.aimedBall);
-  const mine = useGame((s) => s.mode === "practice" || s.game?.turn === s.mySeat);
+  const mine = useGame(myTurn);
   if (!show || !game || !mine || game.phase === "over") return null;
   if (control !== "walk" && control !== "aim" && control !== "placing") return null;
   const warning = control === "aim" ? wrongBall(game, aimedBall) : null;

@@ -389,3 +389,24 @@ fn snooker_pockets_are_tighter() {
         assert!(snooker.1 < pool.1 && snooker.1 > 15.0);
     }
 }
+
+#[test]
+fn a_passed_turn_should_leave_the_balls_and_the_score() {
+    let mut g = Game::rack(Rules::EightBall, false).broken_by(0);
+    let before = g.clone();
+    g.pass_turn();
+    assert_eq!((g.turn, g.phase, &g.balls), (1, before.phase, &before.balls));
+    g.phase = Phase::Over;
+    g.pass_turn();
+    assert_eq!(g.turn, 1, "nothing to pass once it's over");
+}
+
+#[test]
+fn a_passed_snooker_visit_should_start_on_a_red_again() {
+    let mut g = Game::rack(Rules::SnookerSix, false).broken_by(0);
+    let s = g.snooker.as_mut().unwrap();
+    (s.on, s.scores) = (BallOn::Colour, [1, 0]);
+    g.pass_turn();
+    let s = g.snooker.as_ref().unwrap();
+    assert_eq!((g.turn, s.on, s.scores), (1, BallOn::Red, [1, 0]));
+}

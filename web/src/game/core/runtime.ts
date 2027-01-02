@@ -7,6 +7,7 @@ import { keep } from "./keep";
 import type { SabotageId } from "@/lib/economy";
 import type { Gesture, Holding } from "./gestures";
 import type { PoolEngine, SimEvent } from "./pool";
+import { PLAYER_BOUNDS } from "../scene/room/layout";
 
 export type AvatarAnim = "idle" | "walk" | "jog" | "aim";
 
@@ -20,11 +21,20 @@ export const JOINTS = [
 export type Joint = (typeof JOINTS)[number];
 
 export type AvatarRuntime = {
+  /** Names them in messages and for the things they hold. Yours is 0 outside of shared rooms. */
+  slot: number;
+  userId: string | null;
+  /** The table they have a place at (-1: none), their side there, and whether they are the one of it who shoots next. */
+  table: number;
+  side: number;
+  up: boolean;
+  /** Seconds left of a jump scare. */
+  startle: number;
   pos: THREE.Vector3;
   yaw: number;
   speed: number;
   anim: AvatarAnim;
-  /** Where the bot walks to (botWalk.ts), or where the remote player was last seen. */
+  /** Where the bot walks to (botWalk.ts), or where a player somewhere else was last seen. */
   target: THREE.Vector3 | null;
   targetYaw: number | null;
   visible: boolean;
@@ -117,7 +127,7 @@ export type Playback = {
   shift: Float32Array;
 };
 
-/** A thrown item in flight. The director adds and removes them; Projectiles.tsx draws them. */
+/** A thrown item in flight, in room coordinates. The director adds and removes them; Projectiles.tsx draws them. */
 export type Projectile = { id: number; item: SabotageId; from: THREE.Vector3; to: THREE.Vector3; /** How it sat in the hand. */ rot: THREE.Quaternion; t: number };
 
 export type CueRuntime = {
@@ -130,14 +140,22 @@ export type CueRuntime = {
   /** Slope of your cue, butt up (radians). Steeper when the ball is near the rail. */
   lift: number;
   visible: boolean;
-  owner: "me" | "other";
+  owner: AvatarRuntime | null;
 };
+
+export const newCue = (): CueRuntime => ({ angle: 0, pull: 0, strike: -1, lift: 0.07, visible: false, owner: null });
 
 /** Where the left hand holds the cue while walking, meters from the tip. */
 export const CARRY_GRIP = 0.86;
 
-function avatar(x: number, z: number, yaw: number): AvatarRuntime {
+export function newBody(slot: number, x = 0, z = 0, yaw = 0): AvatarRuntime {
   return {
+    slot,
+    userId: null,
+    table: -1,
+    side: 0,
+    up: false,
+    startle: 0,
     pos: new THREE.Vector3(x, 0, z),
     yaw,
     speed: 0,
@@ -170,14 +188,18 @@ function avatar(x: number, z: number, yaw: number): AvatarRuntime {
 
 export const rt = keep("rt", () => ({
   engine: null as PoolEngine | null,
-  me: avatar(-2.3, 0.9, Math.PI * 0.5),
-  other: avatar(2.4, -1.4, -Math.PI * 0.5),
+  me: newBody(0, -2.3, 0.9, Math.PI * 0.5),
+  /** The bot. */
+  other: newBody(1, 2.4, -1.4, -Math.PI * 0.5),
+  /** Everybody else in the room: the bot, or the people you share it with. */
+  people: [] as AvatarRuntime[],
   /** Where you look: yaw, pitch (positive = down), and how far upright you are over a shot. */
   cam: { yaw: -Math.PI * 0.55, pitch: 0.22, aimPitch: 0.2 },
   eye: { pos: new THREE.Vector3(-2.3, 1.6, 0.9), yaw: 0, pitch: 0, height: 1.6, crouched: 1.05, lean: 0, mouth: new THREE.Vector3(), quat: new THREE.Quaternion() } as EyeRuntime,
-  cue: { angle: 0, pull: 0, strike: -1, lift: 0.07, visible: false, owner: "me" } as CueRuntime,
+  /** The cue on the ball of the table you are at, whoever holds it. */
+  cue: newCue(),
   playback: null as Playback | null,
-  /** Cue-ball preview position while placing ball in hand. */
+  /** Cue-ball preview position while placing ball in hand, measured from the table like everything about its balls. */
   placing: { x: 0, z: 0, valid: false, active: false },
   keys: new Set<string>(),
   /** The thumb stick on touch screens, -1..1: x to the right, y forward. */
@@ -195,15 +217,15 @@ export const rt = keep("rt", () => ({
   /** Id of the room prop the player is holding, or null. Set by the interaction system. */
   held: null as string | null,
   projectiles: [] as Projectile[],
-  /** Where the selected throwable would land; `valid` when it's on the table. */
+  /** Where the selected throwable would land, measured from the table; `valid` when it's on it. */
   throwAim: { x: 0, z: 0, valid: false, active: false },
 }));
 
-export function resetRuntime(): void {
+/** Into the small room, where the table is right in front of you, or through the door of the hall. */
+export function resetRuntime(hall = false): void {
   rt.playback = null;
-  rt.cue.visible = false;
-  rt.cue.strike = -1;
-  rt.cue.pull = 0;
+  Object.assign(rt.cue, newCue(), { owner: rt.me });
+  rt.people = [];
   rt.placing.active = false;
   rt.projectiles.length = 0;
   rt.throwAim.active = false;
@@ -226,11 +248,23 @@ export function resetRuntime(): void {
     body.cue.reach = 0;
     body.cue.chalk = 0;
     body.cigarette = null;
+    body.startle = 0;
+    body.userId = null;
   }
-  rt.me.pos.set(-2.3, 0, 0.9);
-  rt.cam.yaw = -Math.PI * 0.55;
+  // Both have the small table to themselves; in the hall the server says who sits where.
+  Object.assign(rt.me, { slot: 0, table: hall ? -1 : 0, side: 0, up: !hall });
+  Object.assign(rt.other, { slot: 1, table: 0, side: 1, up: true });
   rt.cam.pitch = 0.22;
-  rt.me.yaw = Math.PI * 0.5;
+  if (hall) {
+    // Just inside the door, each a little further along.
+    rt.me.pos.set(3.4 - Math.random() * 2.2, 0, PLAYER_BOUNDS.maxZ - 0.5 - Math.random() * 0.5);
+    rt.me.yaw = Math.PI;
+    rt.cam.yaw = 0;
+  } else {
+    rt.me.pos.set(-2.3, 0, 0.9);
+    rt.me.yaw = Math.PI * 0.5;
+    rt.cam.yaw = -Math.PI * 0.55;
+  }
   rt.other.pos.set(2.4, 0, -1.4);
   rt.other.target = null;
   rt.other.visible = true;

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useKeyLabel } from "@/lib/keys";
 import { useSettings } from "@/lib/settings";
-import { Button, IconMic, IconMicOff, IconVolume, Kbd } from "@/ui";
+import { Button, IconMic, IconMicOff, Kbd } from "@/ui";
+import { useHall } from "../core/hallStore";
 import { useGame } from "../core/store";
 import { press, useTouch } from "../core/touch";
 import { useVoice } from "../systems/voiceStore";
@@ -30,7 +31,7 @@ export function VoiceHud() {
   const keys = useSettings((s) => s.keys.talk);
   const label = useKeyLabel();
   const touch = useTouch((s) => s.on);
-  const waiting = useGame((s) => s.control === "lobby" || s.control === "loading");
+  const waiting = useGame((s) => s.control === "loading");
   return (
     <div role="status" aria-live="polite">
       {notice ? (
@@ -60,11 +61,13 @@ export function VoiceHud() {
 }
 
 /** Next to a player's name: whether they can be heard, and lit while they speak. */
-export function VoiceBadge({ mine }: { mine: boolean }) {
+export function VoiceBadge({ userId }: { userId: string | undefined }) {
+  const mine = useHall((s) => s.myId === userId);
   const ptt = useSettings((s) => s.voiceMode === "ptt");
-  const on = useVoice((s) => (mine ? s.status !== "off" : s.status === "connected"));
-  const muted = useVoice((s) => (mine ? s.muted || (s.mic !== "live" && s.mic !== "opening") : s.peerMuted || s.silenced));
-  const speaking = useVoice((s) => (mine ? s.speaking : s.peerSpeaking));
+  const on = useVoice((s) => (mine ? s.on : !!userId && s.peers[userId]?.status === "connected"));
+  const silenced = useHall((s) => !!userId && s.silenced.includes(userId));
+  const muted = useVoice((s) => (mine ? s.muted || (s.mic !== "live" && s.mic !== "opening") : silenced || (!!userId && s.peers[userId]?.muted)));
+  const speaking = useVoice((s) => (mine ? s.speaking : !!userId && s.peers[userId]?.speaking));
   if (!on) return null;
   const text = muted ? "Microphone off" : speaking ? "Speaking" : mine && ptt ? "Push to talk" : "Microphone on";
   const MicIcon = muted ? IconMicOff : IconMic;
@@ -72,17 +75,5 @@ export function VoiceBadge({ mine }: { mine: boolean }) {
     <span className={styles.badge} data-speaking={(speaking && !muted) || undefined} data-muted={muted || undefined}>
       <MicIcon size={16} title={text} />
     </span>
-  );
-}
-
-/** In the menu: stop hearing the other player for the rest of this match. */
-export function MuteOpponent() {
-  const on = useVoice((s) => s.status !== "off");
-  const silenced = useVoice((s) => s.silenced);
-  if (!on) return null;
-  return (
-    <Button variant="secondary" icon={<IconVolume />} aria-pressed={silenced} onClick={() => useVoice.setState({ silenced: !silenced })}>
-      {silenced ? "Unmute opponent" : "Mute opponent"}
-    </Button>
   );
 }

@@ -16,8 +16,8 @@ type RoomStore = {
   target: InteractTarget | null;
   /** Id of the held prop, or null (mirrors rt.held for React). */
   heldId: string | null;
-  /** Id of the prop the other player holds (online), or null. */
-  otherHeldId: string | null;
+  /** Ids of the props others hold (online), by their slot. */
+  othersHold: Readonly<Record<number, string>>;
   /** Props somebody has touched online: shown even when room detail is off. */
   touched: Record<string, true>;
   /** Label of the held prop, or null. */
@@ -39,7 +39,7 @@ type RoomStore = {
 };
 
 export const useRoom = keep("room-store", () =>
-  create<RoomStore>(() => ({ target: null, heldId: null, otherHeldId: null, touched: {}, holding: null, chalking: false, charge: 0, binShots: 0, sips: {}, tipsy: false, smoking: false, toast: null, song: null })),
+  create<RoomStore>(() => ({ target: null, heldId: null, othersHold: {}, touched: {}, holding: null, chalking: false, charge: 0, binShots: 0, sips: {}, tipsy: false, smoking: false, toast: null, song: null })),
 );
 
 let toastId = 0;

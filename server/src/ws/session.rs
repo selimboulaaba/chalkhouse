@@ -1,22 +1,21 @@
 //! One WebSocket connection: reads client messages, validates them, and drives rooms.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use futures_util::{SinkExt, StreamExt};
-use pool_core::economy::rewards;
-use pool_core::{Game, Item, ItemUse, Knock, Rules, ShotOutcome, SimResult, V2};
+use pool_core::{Game, Item, ItemUse, Knock, ShotOutcome, SimResult};
 use rand::Rng;
-use sqlx::types::Json as SqlJson;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::hub::{encode, push, RoomHandle, Tx};
-use super::protocol::{ClientMsg, ServerMsg};
-use super::room::{animation_block, item_block, sanitize_shot, Conn, Forfeit, MatchStatus, Rolling, Room, RoomError, Seat};
-use crate::db::{match_by_id, user_by_id, MatchRow, User, UserRow};
-use crate::{economy, friends, matches, AppState};
+use super::protocol::{ClientMsg, ServerMsg, PROTOCOL};
+use super::room::{Conn, Room};
+use super::table::{item_block, sanitize_shot, Rolling, RoomError};
+use crate::db::{User, UserRow};
+use crate::error::AppError;
+use crate::{economy, friends, rooms, AppState};
 
 const SEND_QUEUE: usize = 256;
 const PING_EVERY: Duration = Duration::from_secs(25);
@@ -24,7 +23,7 @@ const PING_EVERY: Duration = Duration::from_secs(25);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(70);
 const CHAT_MAX_CHARS: usize = 200;
 const ANIM_MAX_LEN: usize = 24;
-/// Positions are on a ~12 x 9 m floor; anything far outside is junk.
+/// Positions are on a ~12 x 18 m floor; anything far outside is junk.
 const WORLD_LIMIT: f64 = 50.0;
 
 #[derive(Debug, thiserror::Error)]
@@ -33,8 +32,20 @@ enum WsError {
     Room(#[from] RoomError),
     #[error("{0}")]
     Msg(&'static str),
+    /// Why they can't come in.
+    #[error("{0}")]
+    Door(AppError),
     #[error("server error")]
     Db(#[from] sqlx::Error),
+}
+
+impl From<AppError> for WsError {
+    fn from(e: AppError) -> Self {
+        match e {
+            AppError::Db(e) => Self::Db(e),
+            e => Self::Door(e),
+        }
+    }
 }
 
 /// Token bucket: `rate` messages per second with bursts up to `burst`.
@@ -70,6 +81,7 @@ struct Limits {
     props: Bucket,
     voice: Bucket,
     emote: Bucket,
+    chat: Bucket,
     other: Bucket,
 }
 
@@ -125,6 +137,7 @@ pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
             voice: Bucket::new(10.0, 80.0, now),
             // A move takes a second or more.
             emote: Bucket::new(1.0, 4.0, now),
+            chat: Bucket::new(0.7, 5.0, now),
             other: Bucket::new(10.0, 20.0, now),
         },
     };
@@ -145,7 +158,7 @@ pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
         }
     }
 
-    session.leave_room().await;
+    session.leave_room(false).await;
     let user_id = session.user.id;
     if state.hub.disconnect(user_id, conn_id) {
         announce_presence(&state, user_id, false, true, &session.tx).await;
@@ -216,6 +229,7 @@ impl Session {
             ClientMsg::Aim { .. } => self.limits.aim.allow(now),
             ClientMsg::Props { .. } => self.limits.props.allow(now),
             ClientMsg::Emote { .. } => self.limits.emote.allow(now),
+            ClientMsg::Chat { .. } => self.limits.chat.allow(now),
             ClientMsg::VoiceState { .. } | ClientMsg::VoiceSignal { .. } => self.limits.voice.allow(now),
             _ => self.limits.other.allow(now),
         };
@@ -237,34 +251,54 @@ impl Session {
                 self.send(&ServerMsg::Pong);
                 Ok(())
             }
-            ClientMsg::JoinRoom { match_id } => self.join_room(match_id).await,
+            ClientMsg::JoinRoom { v, .. } if v < PROTOCOL => Err(WsError::Msg("Chalkhouse was updated. Reload the page to play on.")),
+            ClientMsg::JoinRoom { room_id, .. } => self.join_room(room_id).await,
             ClientMsg::LeaveRoom => {
-                self.leave_room().await;
+                self.leave_room(true).await;
                 Ok(())
             }
             ClientMsg::Avatar { x, z, yaw, anim, item } => {
                 if !finite(&[x, z, yaw]) || x.abs() > WORLD_LIMIT || z.abs() > WORLD_LIMIT || !valid_anim(&anim) {
                     return Err(WsError::Msg("invalid avatar update"));
                 }
-                let user_id = self.user.id;
-                self.relay(ServerMsg::Avatar { user_id, x, z, yaw, anim, item }).await
+                self.quiet(|room, me| room.set_pose(me, x, z, yaw, anim, item)).await
             }
             ClientMsg::Aim { angle, power, spin_x, spin_y } => {
                 if !finite(&[angle, power, spin_x, spin_y]) {
                     return Err(WsError::Msg("invalid aim update"));
                 }
-                let msg = ServerMsg::Aim {
-                    user_id: self.user.id,
-                    angle,
-                    power: power.clamp(0.0, 1.0),
-                    spin_x: spin_x.clamp(-1.0, 1.0),
-                    spin_y: spin_y.clamp(-1.0, 1.0),
-                };
-                self.relay(msg).await
+                let cue = [angle, power.clamp(0.0, 1.0), spin_x.clamp(-1.0, 1.0), spin_y.clamp(-1.0, 1.0)];
+                self.quiet(|room, me| room.set_aim(me, cue)).await
             }
+            ClientMsg::TableOpen { table, setup } => self.act(|room, me, now| room.open_table(me, table, setup, now)).await,
+            ClientMsg::TableSit { table, side } => self.act(|room, me, now| room.sit(me, table, side, now)).await,
+            ClientMsg::TableQueue { table, on } => self.act(|room, me, now| room.line_up(me, table, on, now)).await,
+            ClientMsg::TableAnswer { user_id, yes } => self.act(|room, me, now| room.answer(me, user_id, yes, now)).await,
+            ClientMsg::TableReady => self.act(|room, me, now| room.my_table(me)?.ready(me, now)).await,
+            ClientMsg::TableLeave => {
+                self.act(|room, me, now| {
+                    room.my_table(me)?.leave(me, now);
+                    Ok(())
+                })
+                .await
+            }
+            ClientMsg::Kick { user_id, ban } => self.act(|room, me, now| room.kick(me, user_id, ban, now)).await,
+            ClientMsg::RoomPublic { on } => self.act(|room, me, now| room.set_public(me, on, now)).await,
             ClientMsg::Chalk => self.relay(ServerMsg::Chalk { user_id: self.user.id }).await,
             ClientMsg::Emote { name } => self.relay(ServerMsg::Emote { user_id: self.user.id, name }).await,
-            ClientMsg::PlaceCue { x, z } => self.place_cue(x, z).await,
+            ClientMsg::PlaceCue { x, z } => {
+                if !finite(&[x, z]) {
+                    return Err(WsError::Msg("invalid position"));
+                }
+                self.act(|room, me, now| {
+                    let table = room.my_table(me)?;
+                    table.place_cue(me, x, z, now)?;
+                    let table = table.no;
+                    room.broadcast(&ServerMsg::CuePlaced { table, x, z });
+                    Ok(())
+                })
+                .await
+            }
             ClientMsg::Shoot { shot } => self.shoot(shot).await,
             ClientMsg::UseItem { item, x, z } => self.use_item(item, x, z).await,
             ClientMsg::Knock { seq, knock, prop } => {
@@ -274,23 +308,27 @@ impl Session {
                 self.knock(seq, knock, prop).await
             }
             ClientMsg::Props { ev } => {
-                let handle = self.current_room()?;
-                let mut room = handle.lock().await;
-                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
-                let ev = room.props.accept(seat, ev);
-                if !ev.is_empty() {
-                    room.send_others(seat, &ServerMsg::Props { seat, sync: false, ev });
-                }
-                Ok(())
+                self.quiet(|room, me| {
+                    let slot = room.person(me)?.slot;
+                    if room.may_touch(me) {
+                        let ev = room.props.accept(slot, ev);
+                        if !ev.is_empty() {
+                            room.send_others(me, &ServerMsg::Props { slot, sync: false, ev });
+                        }
+                    }
+                    Ok(())
+                })
+                .await
             }
             ClientMsg::Jukebox { on } => {
-                let handle = self.current_room()?;
-                let mut room = handle.lock().await;
-                room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
-                let now = Instant::now();
-                room.set_music(on, rand::thread_rng().gen(), now);
-                room.broadcast(&room.music_state(now));
-                Ok(())
+                let seed = rand::thread_rng().gen();
+                self.act(|room, me, now| {
+                    room.person(me)?;
+                    room.set_music(on, seed, now);
+                    room.broadcast(&room.music_state(now));
+                    Ok(())
+                })
+                .await
             }
             ClientMsg::VoiceState { on, id, muted, claim } => {
                 if !valid_voice_id(&id) {
@@ -298,43 +336,34 @@ impl Session {
                 }
                 let handle = self.current_room()?;
                 let mut room = handle.lock().await;
-                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
-                match room.set_voice(seat, on, id, muted, claim) {
-                    // The player's other tabs only hear of a takeover. Anything else would look like one.
+                let me = self.user.id;
+                let slot = room.person(me)?.slot;
+                match room.set_voice(me, on, id, muted, claim)? {
+                    // Their own other tabs only hear of a takeover. Anything else would look like one.
                     Ok(msg) if on && claim => room.broadcast(&msg),
-                    Ok(msg) => room.send_others(seat, &msg),
-                    Err(id) => self.send(&ServerMsg::VoiceState { seat, on: true, id, muted: false }),
+                    Ok(msg) => room.send_others(me, &msg),
+                    Err(id) => self.send(&ServerMsg::VoiceState { slot, on: true, id, muted: false }),
                 }
                 Ok(())
             }
             ClientMsg::VoiceSignal { from, to, data } => {
                 let handle = self.current_room()?;
                 let room = handle.lock().await;
-                let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
                 // Late ones, for a tab that has switched off or been replaced, go nowhere.
-                if room.has_voice(seat, &from) && room.has_voice(1 - seat, &to) {
-                    room.send_others(seat, &ServerMsg::VoiceSignal { from, to, data });
+                if let Some(slot) = room.voice_peer(self.user.id, &from, &to).map(|p| p.slot) {
+                    room.send_where(&ServerMsg::VoiceSignal { from, to, data }, |p| p.slot == slot);
                 }
                 Ok(())
             }
-            ClientMsg::Rematch => self.rematch().await,
             ClientMsg::Chat { text } => {
                 let text = clean_chat(&text).ok_or(WsError::Msg("empty message"))?;
-                let handle = self.current_room()?;
-                let room = handle.lock().await;
-                room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
-                room.broadcast(&ServerMsg::Chat { user_id: self.user.id, text });
-                Ok(())
+                self.quiet(|room, me| {
+                    room.person(me)?;
+                    room.broadcast(&ServerMsg::Chat { user_id: me, text });
+                    Ok(())
+                })
+                .await
             }
-        }
-    }
-
-    /// The music, and where the things in the room are. Sent even when nothing was touched: it tells the
-    /// browser that this server relays them.
-    fn send_props(&self, room: &Room) {
-        self.send(&room.music_state(Instant::now()));
-        for seat in 0..2 {
-            self.send(&ServerMsg::Props { seat, sync: true, ev: room.props.by_seat(seat) });
         }
     }
 
@@ -342,173 +371,129 @@ impl Session {
         self.room.clone().ok_or(WsError::Msg("join a room first"))
     }
 
-    /// Avatar, aim, chalk and emotes go to the other seat only.
-    async fn relay(&self, msg: ServerMsg) -> Result<(), WsError> {
+    /// Does something in the room, then tells everybody what came of it.
+    async fn act(&self, f: impl FnOnce(&mut Room, Uuid, Instant) -> Result<(), RoomError>) -> Result<(), WsError> {
         let handle = self.current_room()?;
-        let room = handle.lock().await;
-        let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
-        room.send_others(seat, &msg);
+        let mut room = handle.lock().await;
+        let now = Instant::now();
+        let done = f(&mut room, self.user.id, now);
+        room.flush(now);
+        Ok(done?)
+    }
+
+    /// The same for the many small things. Nobody needs to hear that they came too late: a
+    /// position sent while the host was kicking them, or an aim after the shot.
+    async fn quiet(&self, f: impl FnOnce(&mut Room, Uuid) -> Result<(), RoomError>) -> Result<(), WsError> {
+        let Some(handle) = &self.room else { return Ok(()) };
+        let mut room = handle.lock().await;
+        let _ = f(&mut room, self.user.id);
         Ok(())
     }
 
-    async fn build_room(&self, row: &MatchRow) -> Result<Room, WsError> {
-        let p1 = user_by_id(&self.state.db, row.p1).await?.ok_or(WsError::Msg("match player not found"))?;
-        let p2 = match row.p2 {
-            Some(id) => user_by_id(&self.state.db, id).await?,
-            None => None,
+    async fn relay(&self, msg: ServerMsg) -> Result<(), WsError> {
+        self.quiet(|room, me| {
+            room.person(me)?;
+            room.send_others(me, &msg);
+            Ok(())
+        })
+        .await
+    }
+
+    async fn join_room(&mut self, room_id: Uuid) -> Result<(), WsError> {
+        let again = match &self.room {
+            Some(h) => h.lock().await.id == room_id,
+            None => false,
         };
-        let status = MatchStatus::parse(&row.status);
-        let game = row.state.clone().and_then(|v| serde_json::from_value::<Game>(v).ok());
-        let mut room = Room::new(
-            row.id,
-            row.code.clone(),
-            status,
-            [Some(Seat::new(User::from(&p1))), p2.as_ref().map(|u| Seat::new(User::from(u)))],
-            game,
-            row.sabotage,
-            Rules::parse(&row.rules),
-        );
-        if status == MatchStatus::Playing && room.game.is_none() {
-            room.start_game(rand::thread_rng().gen_range(0..2));
+        if !again {
+            self.leave_room(true).await;
         }
-        Ok(room)
+        let row = rooms::open_room(&self.state.db, room_id).await?;
+        rooms::check_access(&self.state.db, &row, self.user.id).await?;
+
+        let handle = rooms::live_room(&self.state, &row).await?;
+        let mut room = handle.lock().await;
+        if room.closed {
+            return Err(WsError::Msg("that room has closed"));
+        }
+        if room.is_banned(self.user.id) {
+            return Err(WsError::Msg("the host has banned you from this room"));
+        }
+        let known = room.person(self.user.id).is_ok_and(|p| !p.conns.is_empty());
+        if !room.enter(self.user.clone(), Conn { id: self.conn_id, tx: self.tx.clone() }) {
+            return Err(WsError::Msg("this room is full"));
+        }
+        let now = Instant::now();
+        let slot = room.person(self.user.id)?.slot;
+        for msg in room.welcome(slot, now) {
+            self.send(&msg);
+        }
+        if !known {
+            room.broadcast_room();
+        }
+        drop(room);
+        self.room = Some(handle);
+        Ok(())
     }
 
-    async fn join_room(&mut self, match_id: Uuid) -> Result<(), WsError> {
-        if let Some(h) = &self.room {
-            let room = h.lock().await;
-            if room.match_id == match_id {
-                self.send(&room.state_for(room.seat_of(self.user.id)));
-                self.send_props(&room);
-                return Ok(());
-            }
-        }
-        self.leave_room().await;
-
-        let row = match_by_id(&self.state.db, match_id).await?.ok_or(WsError::Msg("match not found"))?;
-        if !row.has_player(self.user.id) {
-            return Err(WsError::Msg("you are not in this match"));
-        }
-
-        // Retry if the janitor closed the room between lookup and lock.
-        for _ in 0..3 {
-            let handle = match self.state.hub.room(match_id) {
-                Some(h) => h,
-                None => {
-                    let built = self.build_room(&row).await?;
-                    self.state.hub.room_or_insert(match_id, || built)
-                }
-            };
-            let mut room = handle.lock().await;
-            if room.closed {
-                continue;
-            }
-            if room.seats[1].is_none() {
-                if let Some(p2) = row.p2 {
-                    if let Some(u) = user_by_id(&self.state.db, p2).await? {
-                        room.seats[1] = Some(Seat::new(User::from(&u)));
-                    }
-                }
-            }
-            if !room.attach(self.user.id, Conn { id: self.conn_id, tx: self.tx.clone() }) {
-                return Err(WsError::Msg("you are not in this match"));
-            }
-            if room.status == MatchStatus::Waiting && room.both_seated() {
-                room.start_game(rand::thread_rng().gen_range(0..2));
-                self.persist_state(&room, Some(MatchStatus::Playing)).await;
-            }
-            room.broadcast_state();
-            self.send_props(&room);
-            watch_absence(&self.state, &handle, &mut room);
-            drop(room);
-            self.room = Some(handle);
-            return Ok(());
-        }
-        Err(WsError::Msg("room is restarting, try again"))
-    }
-
-    async fn leave_room(&mut self) {
+    /// `left`: on purpose, so nobody has to wait for them.
+    async fn leave_room(&mut self, left: bool) {
         let Some(handle) = self.room.take() else { return };
         let mut room = handle.lock().await;
-        if room.detach(self.conn_id, Instant::now()) {
-            room.broadcast_state();
-        }
-        watch_absence(&self.state, &handle, &mut room);
-    }
-
-    /// Saves the game (and optionally a new status) so a restart can restore the room.
-    async fn persist_state(&self, room: &Room, status: Option<MatchStatus>) {
-        let state = room.game.as_ref().and_then(|g| serde_json::to_value(g).ok());
-        let res = sqlx::query("UPDATE matches SET state = $2, status = COALESCE($3, status) WHERE id = $1")
-            .bind(room.match_id)
-            .bind(state.map(SqlJson))
-            .bind(status.map(MatchStatus::as_str))
-            .execute(&self.state.db)
-            .await;
-        if let Err(e) = res {
-            tracing::warn!(error = %e, match_id = %room.match_id, "could not persist room state");
-        }
-    }
-
-    async fn place_cue(&mut self, x: f64, z: f64) -> Result<(), WsError> {
-        if !finite(&[x, z]) {
-            return Err(WsError::Msg("invalid position"));
-        }
-        let handle = self.current_room()?;
-        let mut room = handle.lock().await;
-        let seat = room.seat_of(self.user.id);
-        room.check_turn(seat, Instant::now())?;
-        let game = room.game.as_mut().ok_or(RoomError::NotPlaying)?;
-        game.place_cue(V2::new(x, z)).map_err(RoomError::from)?;
-        room.broadcast(&ServerMsg::CuePlaced { x, z });
-        Ok(())
+        let now = Instant::now();
+        room.drop_conn(self.conn_id, left, now);
+        room.flush(now);
     }
 
     async fn shoot(&mut self, shot: pool_core::Shot) -> Result<(), WsError> {
         let shot = sanitize_shot(&shot)?;
         let handle = self.current_room()?;
         let mut room = handle.lock().await;
-        let seat = room.seat_of(self.user.id);
-        let before = room.check_turn(seat, Instant::now())?.clone();
+        let me = self.user.id;
+        let rolling = room.my_table(me)?.strike(me, shot, Instant::now())?;
 
         // On a rule error pool-core leaves the game untouched, and so do we.
-        let (sim, outcome, state_after) = self.run_shot(before.clone(), shot, Vec::new()).await?;
+        let (sim, outcome, after) = self.run_shot(&rolling).await?;
 
-        let started = Instant::now();
-        room.game = Some(state_after.clone());
-        room.seq += 1;
-        room.busy_until = Some(started + animation_block(sim.duration));
-        room.rolling = Some(Rolling { before: before.clone(), shot, knocks: Vec::new(), started });
-        let seq = room.seq;
+        let now = Instant::now();
+        let before = Box::new(rolling.before.clone());
         let shooter = outcome.shooter;
-        room.broadcast(&ServerMsg::Shot { shot, seq, shooter, state_before: Box::new(before) });
-        room.broadcast(&ServerMsg::ShotResult { seq, state: Box::new(state_after), outcome });
-        self.after_shot(&handle, &mut room).await;
+        let t = room.my_table(me)?;
+        t.apply(rolling, after, sim.duration, now);
+        let (table, seq, up, clock) = (t.no, t.seq, t.up(), t.clock_left(now));
+        let Some(state) = t.game.clone().map(Box::new) else { return Ok(()) };
+        room.broadcast(&ServerMsg::Shot { table, shot, seq, shooter, by: me, state_before: before });
+        room.broadcast(&ServerMsg::ShotResult { table, seq, state, outcome, up, clock });
+        room.flush(now);
         Ok(())
     }
 
-    /// Something the opponent threw hit a rolling ball: the shot is run again with it.
+    /// Something a player threw hit a rolling ball: the shot is run again with it.
     async fn knock(&mut self, seq: u64, knock: Knock, prop: String) -> Result<(), WsError> {
         let handle = self.current_room()?;
         let mut room = handle.lock().await;
-        let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
-        let Some(rolling) = room.with_knock(seat, seq, knock, Instant::now()) else {
-            tracing::debug!(user = %self.user.id, seq, "knock ignored");
+        let me = self.user.id;
+        // Spectators throw things too. Their browser shows a hit, and that's all it is.
+        let Ok(t) = room.my_table(me) else { return Ok(()) };
+        let Some(rolling) = t.with_knock(me, seq, knock, Instant::now()) else {
+            tracing::debug!(user = %me, seq, "knock ignored");
             return Ok(());
         };
-        let (sim, outcome, state) = self.run_shot(rolling.before.clone(), rolling.shot, rolling.knocks.clone()).await?;
-        room.game = Some(state.clone());
-        room.busy_until = Some(rolling.started + animation_block(sim.duration));
-        room.broadcast(&ServerMsg::Knocked { seq, seat, prop, knocks: rolling.knocks.clone(), state: Box::new(state), outcome });
-        room.rolling = Some(rolling);
-        self.after_shot(&handle, &mut room).await;
+        let (sim, outcome, after) = self.run_shot(&rolling).await?;
+        let now = Instant::now();
+        let knocks = rolling.knocks.clone();
+        let t = room.my_table(me)?;
+        t.apply(rolling, after, sim.duration, now);
+        let (table, up, clock) = (t.no, t.up(), t.clock_left(now));
+        let Some(state) = t.game.clone().map(Box::new) else { return Ok(()) };
+        room.broadcast(&ServerMsg::Knocked { table, seq, by: me, prop, knocks, state, outcome, up, clock });
+        room.flush(now);
         Ok(())
     }
 
     /// The sim is CPU-bound (a few ms); keep it off the async workers.
-    async fn run_shot(&self, before: Game, shot: pool_core::Shot, knocks: Vec<Knock>) -> Result<(SimResult, ShotOutcome, Game), WsError> {
+    async fn run_shot(&self, rolling: &Rolling) -> Result<(SimResult, ShotOutcome, Game), WsError> {
+        let (mut game, shot, knocks) = (rolling.before.clone(), rolling.shot, rolling.knocks.clone());
         let (applied, game) = tokio::task::spawn_blocking(move || {
-            let mut game = before;
             let applied = game.apply_shot_knocked(&shot, &knocks, false);
             (applied, game)
         })
@@ -518,28 +503,17 @@ impl Session {
         Ok((sim, outcome, game))
     }
 
-    /// Saves the state after a shot, or, if it ended the rack, closes the match once the balls
-    /// stop: until then a knock can still change the result. Nothing is saved meanwhile, so a
-    /// restart in those seconds goes back to before the shot.
-    async fn after_shot(&self, handle: &RoomHandle, room: &mut Room) {
-        if room.check_finish(room.seq, Instant::now()).is_some() {
-            tokio::spawn(finish_when_still(self.state.clone(), Arc::clone(handle), room.seq));
-        } else {
-            self.persist_state(room, None).await;
-        }
-        // The break may have been played with the other seat empty.
-        watch_absence(&self.state, handle, room);
-    }
-
     async fn use_item(&mut self, item: Item, x: f64, z: f64) -> Result<(), WsError> {
         if !finite(&[x, z]) {
             return Err(WsError::Msg("invalid position"));
         }
         let (x, z) = if item.needs_target() { (x, z) } else { (0.0, 0.0) };
         let handle = self.current_room()?;
+        let me = self.user.id;
         let mut room = handle.lock().await;
-        let (seat, before) = room.check_item(room.seat_of(self.user.id), item, Instant::now())?;
-        let before = before.clone();
+        let t = room.my_table(me)?;
+        let (seat, before) = t.check_item(me, item, Instant::now())?;
+        let (before, seq, table) = (before.clone(), t.seq, t.no);
         let item_use = ItemUse { item, seat, x, z, seed: rand::thread_rng().gen() };
 
         // A thrown TV is a full simulation, so it runs where shots do.
@@ -553,163 +527,43 @@ impl Session {
         .map_err(|_| WsError::Msg("server error"))?;
         let (sim, outcome) = applied.map_err(RoomError::from)?;
 
-        // Paid for only once the throw is known to count, and before anyone sees it.
-        if !item.is_free() && !economy::spend_item(&self.state.db, self.user.id, item, true).await? {
-            return Err(RoomError::NotCarried.into());
+        // Paid for only once the throw is known to count, and before anyone sees it. This table
+        // stands still meanwhile; the others don't.
+        if !item.is_free() {
+            room.table(table)?.paying = true;
+            drop(room);
+            let paid = economy::spend_item(&self.state.db, me, item, true).await;
+            room = handle.lock().await;
+            let t = room.table(table)?;
+            t.paying = false;
+            if !paid? {
+                return Err(RoomError::NotCarried.into());
+            }
+            if t.seq != seq || t.side_of(me) != Some(seat) {
+                // They left the table meanwhile.
+                drop(room);
+                economy::give_back(&self.state.db, me, item).await?;
+                return Ok(());
+            }
         }
 
-        room.game = Some(state_after.clone());
-        room.seq += 1;
-        room.rolling = None;
-        room.busy_until = Some(Instant::now() + item_block(item, sim.duration));
-        room.broadcast(&ServerMsg::ItemUsed {
-            seq: room.seq,
-            item_use,
-            state_before: Box::new(before),
-            state: Box::new(state_after),
-            outcome,
-        });
-        self.persist_state(&room, None).await;
+        let now = Instant::now();
+        let t = room.table(table)?;
+        t.apply_item(state_after.clone(), item_block(item, sim.duration), now);
+        let seq = t.seq;
+        room.broadcast(&ServerMsg::ItemUsed { table, by: me, seq, item_use, state_before: Box::new(before), state: Box::new(state_after), outcome });
+        room.flush(now);
         drop(room);
 
         if !item.is_free() {
-            match economy::load_profile(&self.state.db, self.user.id).await {
+            match economy::load_profile(&self.state.db, me).await {
                 Ok(profile) => {
-                    self.state.hub.send_to_user(self.user.id, &ServerMsg::Profile { profile });
+                    self.state.hub.send_to_user(me, &ServerMsg::Profile { profile });
                 }
                 Err(e) => tracing::warn!(error = %e, "could not load the profile after an item use"),
             }
         }
         Ok(())
-    }
-
-    async fn rematch(&mut self) -> Result<(), WsError> {
-        let handle = self.current_room()?;
-        let mut room = handle.lock().await;
-        let seat = room.seat_of(self.user.id).ok_or(RoomError::NotSeated)?;
-        if room.status != MatchStatus::Finished {
-            return Err(WsError::Msg("the game is still going"));
-        }
-        room.rematch[usize::from(seat)] = true;
-        room.broadcast(&ServerMsg::RematchRequested { seat });
-        if room.rematch != [true, true] {
-            return Ok(());
-        }
-
-        // Each game is its own match row so history keeps every result.
-        let (Some(p1), Some(p2)) = (room.user_at(0).map(|u| u.id), room.user_at(1).map(|u| u.id)) else {
-            return Err(WsError::Msg("both players are needed for a rematch"));
-        };
-        let (new_id, code) = matches::insert_match(&self.state.db, p1, Some(p2), MatchStatus::Playing, room.sabotage, room.rules).await?;
-        let old_id = room.match_id;
-        room.match_id = new_id;
-        room.code = code;
-        room.seq = 0;
-        room.start_next_game();
-        self.state.hub.rekey_room(old_id, new_id);
-        self.persist_state(&room, None).await;
-        room.broadcast_state();
-        Ok(())
-    }
-}
-
-/// Closes the match that shot `seq` ended, records it and pays both players. A knock may start
-/// a second one of these; whichever comes first closes the match and the other finds nothing.
-async fn finish_when_still(state: AppState, handle: RoomHandle, seq: u64) {
-    loop {
-        let mut room = handle.lock().await;
-        let Some(wait) = room.check_finish(seq, Instant::now()) else { return };
-        if !wait.is_zero() {
-            drop(room);
-            tokio::time::sleep(wait).await;
-            continue;
-        }
-        let Some((game, winner)) = room.game.clone().and_then(|g| g.winner.map(|w| (g, w))) else { return };
-        room.status = MatchStatus::Finished;
-        room.rolling = None;
-        record_result(&state, &room, winner).await;
-        let finished = FinishedRack::of(&room, game);
-        // The payouts don't touch the room, so don't hold up a rematch.
-        drop(room);
-        tokio::join!(finished.pay(&state, 0), finished.pay(&state, 1));
-        return;
-    }
-}
-
-/// Saves the finished rack and tells the room who won.
-async fn record_result(state: &AppState, room: &Room, winner_seat: u8) {
-    let Some(winner_user_id) = room.user_at(winner_seat).map(|u| u.id) else { return };
-    let res = sqlx::query("UPDATE matches SET status = 'finished', winner = $2, ended_at = now(), state = $3 WHERE id = $1")
-        .bind(room.match_id)
-        .bind(winner_user_id)
-        .bind(room.game.as_ref().map(SqlJson))
-        .execute(&state.db)
-        .await;
-    if let Err(e) = res {
-        tracing::error!(error = %e, "could not record the match result");
-    }
-    room.broadcast(&ServerMsg::GameOver { winner_seat, winner_user_id });
-}
-
-/// What the payouts need, copied so the room can be unlocked (and rematched) meanwhile.
-struct FinishedRack {
-    match_id: Uuid,
-    players: [Option<Uuid>; 2],
-    game: Game,
-}
-
-impl FinishedRack {
-    fn of(room: &Room, game: Game) -> Self {
-        Self { match_id: room.match_id, players: [0, 1].map(|seat| room.user_at(seat).map(|u| u.id)), game }
-    }
-
-    /// Pays one seat and tells that player.
-    async fn pay(&self, state: &AppState, seat: u8) {
-        let [p1, p2] = self.players;
-        let (user, opponent) = if seat == 0 { (p1, p2) } else { (p2, p1) };
-        let Some(user_id) = user else { return };
-        let match_id = self.match_id;
-        match economy::grant_match(&state.db, user_id, opponent, match_id, rewards(&self.game, seat, 100)).await {
-            Ok(Some(grant)) => {
-                state.hub.send_to_user(user_id, &ServerMsg::Rewards { grant: Box::new(grant) });
-            }
-            Ok(None) => tracing::warn!(%user_id, %match_id, "this match was already paid"),
-            Err(e) => tracing::error!(error = %e, %user_id, %match_id, "could not pay the match rewards"),
-        }
-    }
-}
-
-/// Starts a forfeit timer if a player just went missing from a running rack.
-fn watch_absence(state: &AppState, handle: &RoomHandle, room: &mut Room) {
-    if let Some(since) = room.track_absence(Instant::now()) {
-        tokio::spawn(forfeit_when_due(state.clone(), Arc::clone(handle), since));
-    }
-}
-
-/// Ends the rack if the absence that began at `since` lasts too long. Everything is decided
-/// under the room lock, so a reconnect or a shot at the deadline lands before or after it.
-async fn forfeit_when_due(state: AppState, handle: RoomHandle, since: Instant) {
-    let after = state.cfg.forfeit_after;
-    let mut wait = after;
-    loop {
-        tokio::time::sleep(wait).await;
-        let mut room = handle.lock().await;
-        let winner = match room.check_forfeit(since, after, Instant::now()) {
-            Forfeit::Off => return,
-            Forfeit::Wait(left) => {
-                wait = left;
-                continue;
-            }
-            Forfeit::WonBy(seat) => seat,
-        };
-        room.end_by_forfeit(winner);
-        let Some(game) = room.game.clone() else { return };
-        room.broadcast_state();
-        record_result(&state, &room, winner).await;
-        let finished = FinishedRack::of(&room, game);
-        drop(room);
-        finished.pay(&state, winner).await;
-        return;
     }
 }
 

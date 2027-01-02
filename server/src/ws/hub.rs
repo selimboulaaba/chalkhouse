@@ -1,23 +1,20 @@
-//! In-memory registry of live sockets (presence, pushes) and match rooms.
+//! In-memory registry of live sockets (presence, pushes) and rooms.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axum::extract::ws::Utf8Bytes;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::protocol::ServerMsg;
-use super::room::Room;
+use super::room::{Room, TICK};
 
 /// Outgoing queue of one socket. Bounded so a stuck client cannot grow memory.
 pub type Tx = mpsc::Sender<Utf8Bytes>;
 pub type RoomHandle = Arc<tokio::sync::Mutex<Room>>;
-
-/// Rooms with nobody connected are dropped after this long.
-pub const ROOM_IDLE_TTL: Duration = Duration::from_secs(600);
 
 pub fn encode(msg: &ServerMsg) -> Option<Utf8Bytes> {
     match serde_json::to_string(msg) {
@@ -94,44 +91,43 @@ impl Hub {
         true
     }
 
-    pub fn room(&self, match_id: Uuid) -> Option<RoomHandle> {
-        lock(&self.rooms).get(&match_id).cloned()
+    pub fn room(&self, id: Uuid) -> Option<RoomHandle> {
+        lock(&self.rooms).get(&id).cloned()
     }
 
-    /// Returns the existing room, or inserts the one built by `make`.
-    pub fn room_or_insert(&self, match_id: Uuid, make: impl FnOnce() -> Room) -> RoomHandle {
-        lock(&self.rooms).entry(match_id).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(make()))).clone()
+    pub fn rooms(&self) -> Vec<RoomHandle> {
+        lock(&self.rooms).values().cloned().collect()
     }
 
-    /// Moves a room to a new match id (rematches get a fresh match row).
-    pub fn rekey_room(&self, old: Uuid, new: Uuid) {
-        let mut rooms = lock(&self.rooms);
-        if let Some(room) = rooms.remove(&old) {
-            rooms.insert(new, room);
-        }
+    pub fn room_ids(&self) -> Vec<Uuid> {
+        lock(&self.rooms).keys().copied().collect()
     }
 
-    /// Drops rooms that have been empty for longer than `ROOM_IDLE_TTL`.
-    pub fn spawn_janitor(self: &Arc<Self>) {
-        let hub = Arc::clone(self);
+    /// Returns the existing room, or puts in `room`. True if it is the new one.
+    pub fn room_or_insert(&self, id: Uuid, room: Room) -> (RoomHandle, bool) {
+        let mut new = false;
+        let handle = lock(&self.rooms)
+            .entry(id)
+            .or_insert_with(|| {
+                new = true;
+                Arc::new(tokio::sync::Mutex::new(room))
+            })
+            .clone();
+        (handle, new)
+    }
+
+    /// Keeps a room going (clocks, positions) until it has been empty for a while.
+    pub fn run_room(self: &Arc<Self>, id: Uuid, room: &RoomHandle) {
+        let (hub, room) = (Arc::clone(self), Arc::clone(room));
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(60));
+            let mut tick = tokio::time::interval(TICK);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tick.tick().await;
-                let rooms: Vec<(Uuid, RoomHandle)> =
-                    lock(&hub.rooms).iter().map(|(id, r)| (*id, Arc::clone(r))).collect();
-                let now = Instant::now();
-                for (id, room) in rooms {
-                    // Skip rooms that are busy right now; they are clearly alive.
-                    let Ok(mut r) = room.try_lock() else { continue };
-                    if r.empty_since.is_some_and(|t| now.duration_since(t) > ROOM_IDLE_TTL) {
-                        r.closed = true;
-                        let mut rooms = lock(&hub.rooms);
-                        if rooms.get(&id).is_some_and(|cur| Arc::ptr_eq(cur, &room)) {
-                            rooms.remove(&id);
-                        }
-                        tracing::debug!(%id, "dropped idle room");
-                    }
+                if room.lock().await.tick(Instant::now()) {
+                    lock(&hub.rooms).remove(&id);
+                    tracing::debug!(%id, "closed an empty room");
+                    return;
                 }
             }
         });

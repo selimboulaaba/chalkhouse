@@ -2,31 +2,33 @@
 /* eslint-disable react-hooks/immutability -- the render loop mutates shared cue materials and refs by design. */
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { GESTURES, isEmote } from "../core/gestures";
 import { AIM, SHOT } from "../core/constants";
-import { BALL_R, BALL_Y, CUSHION_DEPTH, HX, HZ, RAIL_Y } from "../core/tables";
+import { shotOf } from "../core/sides";
+import type { TableSpec } from "../core/tables";
 import { bus } from "../core/events";
 import { CARRY_GRIP, rt, type AvatarRuntime } from "../core/runtime";
 import { useGame } from "../core/store";
+import { DETAIL_RANGE } from "./detail";
 import { eyeFrame, makeFrame, toDir, toPoint } from "./characters/frame";
 import { cueLook } from "./cueLooks";
-import { cursed, type Side } from "./items/mood";
+import { cursed } from "./items/mood";
 
 const CUE_LEN = 1.47;
 /** Butt raised over the rail (radians): at least this much, more when the ball is close to it. */
 const ELEVATION = { min: 0.07, max: 0.42 };
 /** Height the middle of the cue needs to pass over the wood, above the center of the ball. */
-const railClearance = () => RAIL_Y + 0.022 - BALL_Y;
+const railClearance = (t: TableSpec) => t.railTop + 0.022 - t.ballR;
 
 /** How steep the cue has to be to clear the rail behind a ball at (x, z), shooting along `a`. */
-function elevation(x: number, z: number, a: number): number {
+function elevation(t: TableSpec, x: number, z: number, a: number): number {
   const bx = -Math.cos(a);
   const bz = -Math.sin(a);
-  const dx = Math.abs(bx) < 1e-4 ? Infinity : (Math.sign(bx) * (HX + CUSHION_DEPTH) - x) / bx;
-  const dz = Math.abs(bz) < 1e-4 ? Infinity : (Math.sign(bz) * (HZ + CUSHION_DEPTH) - z) / bz;
-  return THREE.MathUtils.clamp(Math.atan2(railClearance(), Math.max(0.05, Math.min(dx, dz))), ELEVATION.min, ELEVATION.max);
+  const dx = Math.abs(bx) < 1e-4 ? Infinity : (Math.sign(bx) * (t.hx + t.cushionWidth) - x) / bx;
+  const dz = Math.abs(bz) < 1e-4 ? Infinity : (Math.sign(bz) * (t.hz + t.cushionWidth) - z) / bz;
+  return THREE.MathUtils.clamp(Math.atan2(railClearance(t), Math.max(0.05, Math.min(dx, dz))), ELEVATION.min, ELEVATION.max);
 }
 /** Carried in the left hand while walking: where the hand is, and where the tip points (right, up, forward of the eyes). */
 const CARRY = { grip: [-0.29, -0.34, 0.38], up: [-0.02, 0.95, 0.3] } as const;
@@ -145,10 +147,13 @@ function butterGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** Every cue has the same shape. */
+let shared: { parts: ReturnType<typeof cueParts>; butter: THREE.BufferGeometry } | null = null;
+
 /** One player's cue: in their left hand while they walk, on the ball when it's their shot. */
 export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?: string }) {
   const group = useRef<THREE.Group>(null);
-  const parts = useMemo(() => cueParts(), []);
+  const { parts, butter } = (shared ??= { parts: cueParts(), butter: butterGeometry() });
   const mats = useMemo(() => {
     return {
       tip: new THREE.MeshStandardMaterial({ color: "#2F6DB5", roughness: 0.9 }),
@@ -159,8 +164,9 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
       butter: new THREE.MeshPhysicalMaterial({ color: "#F7C93B", roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.05, emissive: "#7A5200", emissiveIntensity: 0.3, transparent: true, opacity: 0 }),
     };
   }, []);
-  const butter = useMemo(() => butterGeometry(), []);
+  useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
   const coat = useRef<THREE.Mesh>(null);
+  const small = useRef<THREE.Group>(null);
   const swing = useRef(0);
   const lastGap = useRef(0.012);
   const aimTip = useRef(new THREE.Vector3());
@@ -170,16 +176,17 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
     const g = group.current;
     if (!g) return;
     const delta = Math.min(rawDelta, 0.05);
-    const side: Side = body === rt.me ? "me" : "other";
-    const { control, game } = useGame.getState();
-    const ball = game?.balls[0];
+    const mine = body === rt.me;
+    const { control } = useGame.getState();
+    const shot = shotOf(body);
+    const ball = shot?.game?.balls[0];
 
     const c = body.cue;
     c.shown = body.visible;
     // Both hands needed: the cue goes on the back until they're free again.
     const needed = body.both || body.gesture?.kind === "lift" || body.gesture?.kind === "heave" || body.gesture?.kind === "clap";
     c.sling = THREE.MathUtils.clamp(c.sling + (needed ? delta / SLING_TIME.up : -delta / SLING_TIME.down), 0, 1);
-    const shooting = rt.cue.visible && rt.cue.owner === side && !!ball?.on_table && (side === "other" || control === "aim" || control === "shooting");
+    const shooting = !!shot?.cue.visible && !!ball?.on_table && (!mine || control === "aim" || control === "shooting");
     // Seen from here they are on their shot already.
     if (shooting && (body.gesture?.kind === "chalk" || isEmote(body.gesture?.kind))) body.gesture = null;
     chalkUp(body, delta);
@@ -189,35 +196,37 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
     c.aim = THREE.MathUtils.smootherstep(swing.current, 0, 1);
 
     // Gap between tip and ball: pull-back, or the quick forward stroke when striking.
-    if (rt.cue.owner === side) {
-      let gap = 0.012 + rt.cue.pull * AIM.maxPullback;
-      if (rt.cue.strike >= 0) {
-        rt.cue.strike += delta;
+    if (shot) {
+      const { cue, spec } = shot;
+      let gap = 0.012 + cue.pull * AIM.maxPullback;
+      if (cue.strike >= 0) {
+        cue.strike += delta;
         // Accelerates into the ball, then the arm brakes past it.
-        const k = Math.min(rt.cue.strike / SHOT.strikeTime, 1);
-        const through = 1 - Math.exp(-Math.max(0, rt.cue.strike - SHOT.strikeTime) * 16);
-        gap = gap * (1 - k * k) - BALL_R * 0.5 * k * k - (0.05 + rt.cue.pull * 0.09) * through;
-        if (rt.cue.strike > SHOT.strikeTime + SHOT.followThrough) {
-          rt.cue.strike = -1;
-          rt.cue.pull = 0;
-          rt.cue.visible = false;
+        const k = Math.min(cue.strike / SHOT.strikeTime, 1);
+        const through = 1 - Math.exp(-Math.max(0, cue.strike - SHOT.strikeTime) * 16);
+        gap = gap * (1 - k * k) - spec.ballR * 0.5 * k * k - (0.05 + cue.pull * 0.09) * through;
+        if (cue.strike > SHOT.strikeTime + SHOT.followThrough) {
+          cue.strike = -1;
+          cue.pull = 0;
+          cue.visible = false;
         }
       }
       lastGap.current = gap;
     }
-    if (shooting && ball) {
+    if (shooting && shot && ball) {
+      const { spec } = shot;
       // The ball has left by the time the follow-through gets there, so its old spot will do.
-      const a = rt.cue.angle;
-      const back = BALL_R + lastGap.current;
-      const lift = elevation(ball.pos.x, ball.pos.z, a);
+      const a = shot.cue.angle;
+      const back = spec.ballR + lastGap.current;
+      const lift = elevation(spec, ball.pos.x, ball.pos.z, a);
       const level = Math.cos(lift);
       aimDir.current.set(-Math.cos(a) * level, Math.sin(lift), -Math.sin(a) * level);
-      aimTip.current.set(ball.pos.x, BALL_Y, ball.pos.z).addScaledVector(aimDir.current, back);
-      if (side === "me") {
+      aimTip.current.set(ball.pos.x, spec.height + spec.ballR, shot.z + ball.pos.z).addScaledVector(aimDir.current, back);
+      if (mine) {
         rt.cue.lift = lift;
         // Hit the ball where the spin says.
         const { spinX, spinY } = useGame.getState();
-        const off = cursed("butter", "me") ? 0 : BALL_R * 0.5;
+        const off = cursed("butter", body) ? 0 : spec.ballR * 0.5;
         aimTip.current.x -= Math.sin(a) * spinX * off;
         aimTip.current.z += Math.cos(a) * spinX * off;
         aimTip.current.y += Math.max(-0.4, spinY) * off;
@@ -229,14 +238,20 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
 
     g.visible = c.shown && !body.blocking;
     if (!c.shown) return;
-    const greasy = cursed("butter", side);
+    const greasy = cursed("butter", body);
     mats.butter.opacity += ((greasy ? 0.9 : 0) - mats.butter.opacity) * (1 - Math.exp(-6 * delta));
     if (coat.current) coat.current.visible = mats.butter.opacity > 0.02;
   }, ORDER);
 
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const g = group.current;
     if (!g) return;
+    const near = body === rt.me || camera.position.distanceTo(body.cue.tip) < DETAIL_RANGE;
+    if (small.current && small.current.visible !== near) {
+      small.current.visible = near;
+      // The thick parts, which are the ones that cast a shadow.
+      for (const o of g.children) if (o instanceof THREE.Mesh && o !== coat.current) o.castShadow = near;
+    }
     // Local +x points from tip to butt.
     g.position.copy(body.cue.tip);
     g.quaternion.setFromUnitVectors(X, body.cue.dir);
@@ -244,11 +259,13 @@ export function Cue({ body, cue: cueId = "walnut" }: { body: AvatarRuntime; cue?
 
   const look = cueLook(cueId);
   return (
-    <group ref={group} visible={false}>
-      <mesh geometry={parts.tip} material={mats.tip} />
-      <mesh geometry={parts.ferrule} material={mats.ferrule} />
+    <group ref={group} visible={false} dispose={null}>
+      <group ref={small}>
+        <mesh geometry={parts.tip} material={mats.tip} />
+        <mesh geometry={parts.ferrule} material={mats.ferrule} />
+        <mesh geometry={parts.joint} material={look.joint ?? mats.joint} />
+      </group>
       <mesh geometry={parts.shaft} material={look.shaft ?? mats.shaft} castShadow />
-      <mesh geometry={parts.joint} material={look.joint ?? mats.joint} />
       <mesh geometry={parts.forearm} material={look.butt} castShadow />
       <mesh geometry={parts.wrap} material={look.wrap ?? mats.wrap} castShadow />
       <mesh geometry={parts.butt} material={look.butt} castShadow />

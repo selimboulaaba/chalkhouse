@@ -4,7 +4,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { TABLE_H } from "../core/tables";
+import { TABLE_H, TABLE_Z } from "../core/tables";
 import { ballColor, ballName } from "../core/ballset";
 import { useGame } from "../core/store";
 import { bus } from "../core/events";
@@ -38,12 +38,13 @@ export function PocketFx() {
 
   useEffect(
     () =>
-      bus.on("ball:pocket", ({ ball, pocket }) => {
+      bus.on("ball:pocket", ({ ball, pocket, table }) => {
+        if (table !== useGame.getState().table) return;
         const pk = rt.engine?.table(useGame.getState().rules).pockets[pocket];
         if (!pk) return;
         const list = bursts.current;
         if (list.length >= MAX) list.shift();
-        list.push({ age: 0, x: pk.center.x, z: pk.center.z, color: new THREE.Color(pocketColor(ball)) });
+        list.push({ age: 0, x: pk.center.x, z: TABLE_Z + pk.center.z, color: new THREE.Color(pocketColor(ball)) });
       }),
     [],
   );

@@ -110,6 +110,30 @@
   color: var(--text-2);
 }
 
+.create {
+  display: grid;
+  gap: 12px;
+}
+
+.createNote {
+  color: var(--text-2);
+  font-size: var(--fs-0);
+}
+
+.rooms {
+  margin-top: 16px;
+}
+
+.room {
+  flex-wrap: wrap;
+}
+
+.roomCount {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .join {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

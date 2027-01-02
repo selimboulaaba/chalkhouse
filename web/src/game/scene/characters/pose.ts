@@ -7,7 +7,7 @@ import { between, bodyMotion, GESTURES, HOLD, HOLD_BOTH, throwOf, type Fingers, 
 import { holdOf, twoHanded } from "../../core/hands";
 import { JOINTS, rt, type AvatarRuntime } from "../../core/runtime";
 import { useGame } from "../../core/store";
-import { mood, sideOf, STARTLE_TIME } from "../items/mood";
+import { STARTLE_TIME } from "../items/mood";
 import { aimHand, face, place, reach, turn } from "./bones";
 import { eyeFrame, makeFrame, toDir, toPoint } from "./frame";
 
@@ -248,7 +248,7 @@ export function crouchedEyeHeight(b: Bones, body: AvatarRuntime): number {
 /** Torso and head of a gesture, and the flinch when an air horn goes off. */
 function torsoPose(b: Bones, body: AvatarRuntime): void {
   const m = bodyMotion(body);
-  const scare = Math.sin(Math.min(1, mood.startle[sideOf(body)] / STARTLE_TIME) * Math.PI);
+  const scare = Math.sin(Math.min(1, body.startle / STARTLE_TIME) * Math.PI);
   if (m.twist !== 0) {
     turn(b.Abdomen, q.setFromAxisAngle(UP, m.twist * 0.45));
     turn(b.Chest, q.setFromAxisAngle(UP, m.twist * 0.55));

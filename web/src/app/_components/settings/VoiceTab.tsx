@@ -117,7 +117,7 @@ export function VoiceTab() {
       <Group title="Voice chat">
         <Toggle
           label="Voice chat"
-          description="Talk with the other player in online matches. Voices get quieter with distance."
+          description="Talk with the people at your table in private rooms. Voices get quieter with distance."
           checked={s.voice === 'on'}
           onChange={(on) => s.update({ voice: on ? 'on' : 'off' })}
           alignEnd
@@ -169,7 +169,7 @@ export function VoiceTab() {
         </div>
         <Toggle
           label="Echo cancellation"
-          description="Keeps the game and the other player out of your microphone. Leave it on without headphones."
+          description="Keeps the game and the other players out of your microphone. Leave it on without headphones."
           checked={s.echoCancellation}
           onChange={(echoCancellation) => s.update({ echoCancellation })}
           alignEnd
@@ -192,7 +192,7 @@ export function VoiceTab() {
       <Group title="Listening">
         <Slider
           label="Voice volume"
-          hint="How loud the other player is when they stand next to you."
+          hint="How loud others are when they stand next to you."
           min={0}
           max={1}
           step={0.05}
@@ -215,7 +215,7 @@ export function VoiceTab() {
       <Group title="Privacy">
         <Toggle
           label="Hide my IP address"
-          description="Voice normally goes straight to the other player, whose computer can then see your IP address. This sends it through a relay instead."
+          description="Voice normally goes straight to the other players, whose computers can then see your IP address. This sends it through a relay instead."
           checked={s.hideIp}
           onChange={(hideIp) => s.update({ hideIp })}
           alignEnd

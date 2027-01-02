@@ -1,4 +1,4 @@
-//! Things lying around the room. The player who touched one last simulates it and streams it; the
+//! Things lying around the room. Whoever touched one last simulates it and streams it; the
 //! server settles who that is, and remembers where everything is for whoever joins later.
 
 use std::collections::HashMap;
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 const MAX_PROPS: usize = 64;
 const MAX_EVENTS: usize = 128;
 const NAME_MAX_LEN: usize = 16;
-/// Meters. The room is about 12 x 9 m.
+/// Meters. The room is about 12 x 18 m.
 const WORLD_LIMIT: f64 = 50.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,18 +71,18 @@ impl PropEvent {
     }
 }
 
-/// The last thing heard about every prop that was touched, and the seat it came from.
+/// The last thing heard about every prop that was touched, and the slot of the person it came from.
 #[derive(Debug, Default)]
 pub struct PropLog(HashMap<String, (u8, PropEvent)>);
 
 impl PropLog {
-    /// Keeps the events that count. When both players grab something at once the lower seat gets
+    /// Keeps the events that count. When two people grab something at once the lower slot gets
     /// it; the browsers decide the same way, so they agree without asking.
-    pub fn accept(&mut self, seat: u8, events: Vec<PropEvent>) -> Vec<PropEvent> {
-        events.into_iter().take(MAX_EVENTS).filter(|e| self.accept_one(seat, e)).collect()
+    pub fn accept(&mut self, slot: u8, events: Vec<PropEvent>) -> Vec<PropEvent> {
+        events.into_iter().take(MAX_EVENTS).filter(|e| self.accept_one(slot, e)).collect()
     }
 
-    fn accept_one(&mut self, seat: u8, e: &PropEvent) -> bool {
+    fn accept_one(&mut self, slot: u8, e: &PropEvent) -> bool {
         if !e.is_valid() {
             return false;
         }
@@ -92,23 +92,23 @@ impl PropLog {
         let full = self.0.len() >= MAX_PROPS;
         match self.0.get_mut(&e.id) {
             Some((by, last)) => {
-                if e.rev < last.rev || (e.rev == last.rev && seat > *by) {
+                if e.rev < last.rev || (e.rev == last.rev && slot > *by) {
                     return false;
                 }
-                *by = seat;
+                *by = slot;
                 last.clone_from(e);
             }
             None if !full => {
-                self.0.insert(e.id.clone(), (seat, e.clone()));
+                self.0.insert(e.id.clone(), (slot, e.clone()));
             }
             None => return false,
         }
         true
     }
 
-    /// Everything known about the things `seat` touched last.
-    pub fn by_seat(&self, seat: u8) -> Vec<PropEvent> {
-        self.0.values().filter(|(by, _)| *by == seat).map(|(_, e)| e.clone()).collect()
+    /// Everything known about the things `slot` touched last.
+    pub fn by_slot(&self, slot: u8) -> Vec<PropEvent> {
+        self.0.values().filter(|(by, _)| *by == slot).map(|(_, e)| e.clone()).collect()
     }
 }
 
@@ -132,16 +132,16 @@ mod tests {
         assert_eq!(log.accept(0, vec![ev("bottle-1", 1, PropState::Move)]).len(), 1);
         assert_eq!(log.accept(1, vec![ev("bottle-1", 2, PropState::Held)]).len(), 1);
         assert!(log.accept(0, vec![ev("bottle-1", 1, PropState::Rest)]).is_empty());
-        assert_eq!((log.by_seat(0).len(), log.by_seat(1)), (0, vec![ev("bottle-1", 2, PropState::Held)]));
+        assert_eq!((log.by_slot(0).len(), log.by_slot(1)), (0, vec![ev("bottle-1", 2, PropState::Held)]));
     }
 
     #[test]
-    fn grabbing_at_once_should_go_to_the_lower_seat_in_either_order() {
+    fn grabbing_at_once_should_go_to_the_lower_slot_in_either_order() {
         for first in [0, 1] {
             let mut log = PropLog::default();
             log.accept(first, vec![ev("dart-1", 1, PropState::Held)]);
             log.accept(1 - first, vec![ev("dart-1", 1, PropState::Held)]);
-            assert_eq!((log.by_seat(0).len(), log.by_seat(1).len()), (1, 0), "seat {first} first");
+            assert_eq!((log.by_slot(0).len(), log.by_slot(1).len()), (1, 0), "slot {first} first");
         }
     }
 
@@ -149,7 +149,7 @@ mod tests {
     fn arm_moves_should_pass_without_being_remembered() {
         let mut log = PropLog::default();
         assert_eq!(log.accept(1, vec![ev("tv-1", 0, PropState::Throw)]).len(), 1);
-        assert!(log.by_seat(1).is_empty());
+        assert!(log.by_slot(1).is_empty());
     }
 
     #[test]

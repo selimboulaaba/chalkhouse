@@ -18,16 +18,16 @@ function Joiner({ code }: { code: string }) {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   // One join request per attempt, even if the effect runs twice (Strict Mode / Activity).
-  const inflight = useRef<{ attempt: number; promise: Promise<{ match_id: string }> } | null>(null);
+  const inflight = useRef<{ attempt: number; promise: Promise<{ room_id: string }> } | null>(null);
 
   useEffect(() => {
     if (!inflight.current || inflight.current.attempt !== attempt) {
-      inflight.current = { attempt, promise: api.matches.join(code) };
+      inflight.current = { attempt, promise: api.rooms.join(code) };
     }
     let cancelled = false;
     inflight.current.promise
-      .then(({ match_id }) => {
-        if (!cancelled) router.replace(`/play/online/${match_id}`);
+      .then(({ room_id }) => {
+        if (!cancelled) router.replace(`/play/online/${room_id}`);
       })
       .catch((err) => {
         if (!cancelled) setError(errorMessage(err));
@@ -40,7 +40,7 @@ function Joiner({ code }: { code: string }) {
   if (!error) {
     return (
       <div className={site.gate}>
-        <Spinner size={28} label="Joining the table" />
+        <Spinner size={28} label="Entering the room" />
       </div>
     );
   }
@@ -48,7 +48,7 @@ function Joiner({ code }: { code: string }) {
   return (
     <div className={site.gate}>
       <Panel padding="lg" className={site.gatePanel}>
-        <h1 className={site.gateTitle}>Couldn&rsquo;t join that table</h1>
+        <h1 className={site.gateTitle}>Couldn&rsquo;t enter that room</h1>
         <p className={site.gateText}>{error}</p>
         <p className={site.gateText}>Check the link with your friend, or ask them for a new one.</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>

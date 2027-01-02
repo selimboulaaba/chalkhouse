@@ -1,16 +1,21 @@
 //! WebSocket message types. Every message is a JSON object tagged by `"t"`.
 
 use chrono::{DateTime, Utc};
-use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Rules, Shot, ShotOutcome};
+use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Shot, ShotOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::props::PropEvent;
+use super::table::{Setup, TableView};
 use crate::db::User;
 use crate::economy::{Profile, RewardGrant};
 
-/// Gestures, a smoke, a drink: shown to the other player, with no effect on the game.
+/// Goes up when old browser tabs can't follow anymore. They are told to reload. Same as `PROTOCOL`
+/// in web/src/lib/types.ts.
+pub const PROTOCOL: u32 = 2;
+
+/// Gestures, a smoke, a drink: shown to the others, with no effect on the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Emote {
@@ -30,8 +35,36 @@ pub enum Emote {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ClientMsg {
-    JoinRoom { match_id: Uuid },
+    JoinRoom {
+        /// Tabs from before rooms had tables send `match_id`, and no version.
+        #[serde(alias = "match_id")]
+        room_id: Uuid,
+        #[serde(default)]
+        v: u32,
+    },
     LeaveRoom,
+    /// Takes a free table, or changes the game at your own one.
+    TableOpen {
+        table: u8,
+        #[serde(flatten)]
+        setup: Setup,
+    },
+    /// Takes a place at a table that waits for players. `side`: 0, 1, or wherever one is free.
+    TableSit {
+        table: u8,
+        #[serde(default)]
+        side: Option<u8>,
+    },
+    /// Waits for the next rack, or asks somebody who practices there for a game.
+    TableQueue { table: u8, on: bool },
+    /// Lets somebody who asked join you, or doesn't.
+    TableAnswer { user_id: Uuid, yes: bool },
+    /// Ready for the next rack.
+    TableReady,
+    TableLeave,
+    /// For the host only, like `RoomPublic`.
+    Kick { user_id: Uuid, ban: bool },
+    RoomPublic { on: bool },
     Avatar {
         x: f64,
         z: f64,
@@ -61,7 +94,6 @@ pub enum ClientMsg {
     Props { ev: Vec<PropEvent> },
     /// Switches the music on or off for everyone.
     Jukebox { on: bool },
-    Rematch,
     Chat { text: String },
     /// Voice chat on or off. `id` names this browser tab's connection. `claim`: the player has just
     /// switched it on here, which ends it in their other tabs.
@@ -79,21 +111,39 @@ pub enum ClientMsg {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlayerView {
-    pub seat: u8,
+pub struct PersonView {
+    pub slot: u8,
     pub user: User,
     pub connected: bool,
+}
+
+/// Where somebody is. Short names: there are many of these.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Move {
+    /// Their slot.
+    pub s: u8,
+    pub x: f64,
+    pub z: f64,
+    /// Which way they face.
+    pub y: f64,
+    /// What their body does: "idle", "walk", "aim"...
+    pub a: String,
+    /// The hotbar item in their hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i: Option<Item>,
+    /// Their cue over the table: angle, pull, spin x and y.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c: Option<[f64; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InviteView {
     pub id: Uuid,
     pub from: User,
-    pub match_id: Uuid,
+    pub room_id: Uuid,
     pub code: String,
-    /// Which game it is, as `pool_core::Rules` names it.
-    #[serde(default)]
-    pub rules: String,
+    /// The room's name.
+    pub room: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -105,49 +155,67 @@ pub enum ServerMsg {
     Invite { invite: InviteView },
     FriendRequest { from: User },
     FriendAccepted { user: User },
+    /// The room and who is in it. Sent whenever that changes; the tables follow on their own.
     RoomState {
-        match_id: Uuid,
+        v: u32,
+        room_id: Uuid,
         code: String,
-        players: Vec<PlayerView>,
-        game: Option<Box<Game>>,
-        /// Known before the first rack, for the lobby.
-        #[serde(default)]
-        rules: Rules,
-        your_seat: Option<u8>,
-        status: String,
-        seq: u64,
-        /// Which seats have asked for a rematch.
-        rematch: [bool; 2],
-        /// This server relays voice messages. Browsers stay quiet towards one that doesn't say so.
-        #[serde(default)]
+        name: String,
+        public: bool,
+        host: Option<Uuid>,
+        people: Vec<PersonView>,
+        /// Your slot.
+        you: u8,
+        /// Players at the same table can talk.
         voice: bool,
     },
-    Avatar {
-        user_id: Uuid,
-        x: f64,
-        z: f64,
-        yaw: f64,
-        anim: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        item: Option<Item>,
+    TableState {
+        #[serde(flatten)]
+        state: Box<TableView>,
     },
-    Aim { user_id: Uuid, angle: f64, power: f64, spin_x: f64, spin_y: f64 },
+    /// Everybody who moved since the last one.
+    Moves { m: Vec<Move> },
+    /// The host sent you out.
+    Kicked { ban: bool },
     Chalk { user_id: Uuid },
     Emote { user_id: Uuid, name: Emote },
-    CuePlaced { x: f64, z: f64 },
-    Shot { shot: Shot, seq: u64, shooter: u8, state_before: Box<Game> },
-    ShotResult { seq: u64, state: Box<Game>, outcome: ShotOutcome },
+    CuePlaced { table: u8, x: f64, z: f64 },
+    /// `shooter` is their side, `by` the person.
+    Shot { table: u8, shot: Shot, seq: u64, shooter: u8, by: Uuid, state_before: Box<Game> },
+    /// `up`: who shoots next on each side. `clock`: seconds they have, if there is a limit.
+    ShotResult {
+        table: u8,
+        seq: u64,
+        state: Box<Game>,
+        outcome: ShotOutcome,
+        up: [Option<Uuid>; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clock: Option<f64>,
+    },
     /// Shot `seq` goes differently from here on: replay it with all of `knocks`. Replaces its
-    /// `shot_result`. `seat` threw the last one.
-    Knocked { seq: u64, seat: u8, prop: String, knocks: Vec<Knock>, state: Box<Game>, outcome: ShotOutcome },
-    /// Things in the room that `seat` moved. `sync`: everything there is to know about them, sent
-    /// once per seat to a player who joins.
-    Props { seat: u8, sync: bool, ev: Vec<PropEvent> },
+    /// `shot_result`. `by` threw the last one.
+    Knocked {
+        table: u8,
+        seq: u64,
+        by: Uuid,
+        prop: String,
+        knocks: Vec<Knock>,
+        state: Box<Game>,
+        outcome: ShotOutcome,
+        up: [Option<Uuid>; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clock: Option<f64>,
+    },
+    /// Things in the room that `slot` moved. `sync`: everything there is to know about them, sent
+    /// once per person to whoever joins. Your own are the last.
+    Props { slot: u8, sync: bool, ev: Vec<PropEvent> },
     /// What the jukebox plays. `seed` decides the notes and `at` is how far in it is (seconds),
     /// so everyone hears the same thing.
     Jukebox { on: bool, seed: u32, at: f64 },
     /// Like a shot: replay `use` from `state_before`, then snap to `state`.
     ItemUsed {
+        table: u8,
+        by: Uuid,
         seq: u64,
         #[serde(rename = "use")]
         item_use: ItemUse,
@@ -158,11 +226,10 @@ pub enum ServerMsg {
     /// Sent to one player only, like `Rewards`.
     Profile { profile: Profile },
     Rewards { grant: Box<RewardGrant> },
-    GameOver { winner_seat: u8, winner_user_id: Uuid },
-    RematchRequested { seat: u8 },
+    GameOver { table: u8, winner_side: u8 },
     Chat { user_id: Uuid, text: String },
-    /// The other player's voice chat. On your own seat, with another `id`: a different tab has it now.
-    VoiceState { seat: u8, on: bool, id: String, muted: bool },
+    /// Somebody's voice chat. On your own slot, with another `id`: a different tab has it now.
+    VoiceState { slot: u8, on: bool, id: String, muted: bool },
     VoiceSignal { from: String, to: String, data: Value },
     Error { msg: String },
     Pong,
@@ -178,6 +245,24 @@ impl ServerMsg {
 mod tests {
     use super::*;
     use crate::db::Avatar;
+    use crate::ws::table::{Mode, Table};
+    use pool_core::Rules;
+
+    fn setup() -> Setup {
+        Setup { rules: Rules::NineBall, mode: Mode::Doubles, sabotage: true }
+    }
+
+    #[test]
+    fn tables_should_open_with_the_documented_json() {
+        let m: ClientMsg = serde_json::from_str(r#"{"t":"table_open","table":1,"rules":"nine_ball","mode":"doubles","sabotage":true}"#).unwrap();
+        assert_eq!(m, ClientMsg::TableOpen { table: 1, setup: setup() });
+    }
+
+    #[test]
+    fn old_tabs_should_be_recognized() {
+        let m: ClientMsg = serde_json::from_str(&format!(r#"{{"t":"join_room","match_id":"{}"}}"#, Uuid::nil())).unwrap();
+        assert_eq!(m, ClientMsg::JoinRoom { room_id: Uuid::nil(), v: 0 });
+    }
 
     fn user() -> User {
         User { id: Uuid::nil(), username: Some("ann".into()), avatar: Avatar::default() }
@@ -194,8 +279,16 @@ mod tests {
     #[test]
     fn client_messages_should_round_trip() {
         let msgs = vec![
-            ClientMsg::JoinRoom { match_id: Uuid::new_v4() },
+            ClientMsg::JoinRoom { room_id: Uuid::new_v4(), v: PROTOCOL },
             ClientMsg::LeaveRoom,
+            ClientMsg::TableOpen { table: 1, setup: setup() },
+            ClientMsg::TableSit { table: 1, side: Some(1) },
+            ClientMsg::TableQueue { table: 0, on: true },
+            ClientMsg::TableAnswer { user_id: Uuid::new_v4(), yes: false },
+            ClientMsg::TableReady,
+            ClientMsg::TableLeave,
+            ClientMsg::Kick { user_id: Uuid::new_v4(), ban: true },
+            ClientMsg::RoomPublic { on: false },
             ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "walk".into(), item: None },
             ClientMsg::Avatar { x: 1.0, z: -2.0, yaw: 0.5, anim: "idle".into(), item: Some(Item::Beer) },
             ClientMsg::Aim { angle: 1.0, power: 0.5, spin_x: 0.1, spin_y: -0.2 },
@@ -206,7 +299,6 @@ mod tests {
             ClientMsg::Jukebox { on: true },
             ClientMsg::UseItem { item: Item::Tv, x: 0.4, z: -0.1 },
             ClientMsg::Knock { seq: 3, knock: Knock { step: 700, ball: 4, dv: pool_core::V2::new(0.25, -0.5) }, prop: "bottle".into() },
-            ClientMsg::Rematch,
             ClientMsg::Chat { text: "nice".into() },
             ClientMsg::VoiceState { on: true, id: "a1".into(), muted: false, claim: true },
             ClientMsg::VoiceSignal { from: "a1".into(), to: "b2".into(), data: serde_json::json!({ "restart": true }) },
@@ -255,8 +347,8 @@ mod tests {
         let shot = Shot { angle: 0.0, power: 0.9, spin_x: 0.0, spin_y: 0.0 };
         let (_, outcome) = after.apply_shot(&shot, false).unwrap();
         let msgs = [
-            ServerMsg::Shot { shot, seq: 1, shooter: 0, state_before: Box::new(before) },
-            ServerMsg::ShotResult { seq: 1, state: Box::new(after.clone()), outcome },
+            ServerMsg::Shot { table: 1, shot, seq: 1, shooter: 0, by: Uuid::nil(), state_before: Box::new(before) },
+            ServerMsg::ShotResult { table: 1, seq: 1, state: Box::new(after.clone()), outcome, up: [Some(Uuid::nil()), None], clock: Some(60.0) },
         ];
         for m in msgs {
             let json = serde_json::to_string(&m).unwrap();
@@ -271,31 +363,35 @@ mod tests {
         let mut after = before.clone();
         let item_use = ItemUse { item: Item::Tv, seat: 1, x: 0.6, z: 0.0, seed: 7 };
         let (_, outcome) = after.use_item(&item_use, false).unwrap();
-        let m = ServerMsg::ItemUsed { seq: 2, item_use, state_before: Box::new(before), state: Box::new(after), outcome };
+        let m = ServerMsg::ItemUsed { table: 0, by: Uuid::nil(), seq: 2, item_use, state_before: Box::new(before), state: Box::new(after), outcome };
         let json = serde_json::to_string(&m).unwrap();
-        assert!(json.starts_with(r#"{"t":"item_used","seq":2,"use":{"item":"tv","seat":1,"#), "{json}");
+        assert!(json.starts_with(r#"{"t":"item_used","table":0,"by":"00000000-0000-0000-0000-000000000000","seq":2,"use":{"item":"tv","seat":1,"#), "{json}");
         let back: ServerMsg = serde_json::from_str(&json).unwrap();
         assert_eq!(serde_json::to_string(&back).unwrap(), json);
     }
 
     #[test]
     fn server_room_state_should_round_trip_and_be_tagged() {
-        let m = ServerMsg::RoomState {
-            match_id: Uuid::nil(),
+        let room = ServerMsg::RoomState {
+            v: PROTOCOL,
+            room_id: Uuid::nil(),
             code: "ABC234".into(),
-            players: vec![PlayerView { seat: 0, user: user(), connected: true }],
-            game: Some(Box::new(Game::new())),
-            rules: Rules::EightBall,
-            your_seat: Some(0),
-            status: "playing".into(),
-            seq: 0,
-            rematch: [false, false],
-            voice: true,
+            name: "Ann's room".into(),
+            public: true,
+            host: Some(Uuid::nil()),
+            people: vec![PersonView { slot: 0, user: user(), connected: true }],
+            you: 0,
+            voice: false,
         };
-        let json = serde_json::to_string(&m).unwrap();
-        assert!(json.starts_with(r#"{"t":"room_state""#));
-        let back: ServerMsg = serde_json::from_str(&json).unwrap();
-        assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        let mut table = Table::new(1);
+        table.open(Uuid::nil(), setup(), std::time::Instant::now()).unwrap();
+        let table = ServerMsg::TableState { state: Box::new(table.view(true, std::time::Instant::now())) };
+        for (m, start) in [(room, r#"{"t":"room_state""#), (table, r#"{"t":"table_state","table":1,"stage":"waiting","rules":"nine_ball","mode":"doubles""#)] {
+            let json = serde_json::to_string(&m).unwrap();
+            assert!(json.starts_with(start), "{json}");
+            let back: ServerMsg = serde_json::from_str(&json).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        }
     }
 
     #[test]
@@ -305,7 +401,8 @@ mod tests {
             ServerMsg::FriendRequest { from: user() },
             ServerMsg::Chalk { user_id: Uuid::nil() },
             ServerMsg::Emote { user_id: Uuid::nil(), name: Emote::CigaretteOut },
-            ServerMsg::GameOver { winner_seat: 1, winner_user_id: Uuid::nil() },
+            ServerMsg::GameOver { table: 2, winner_side: 1 },
+            ServerMsg::Moves { m: vec![Move { s: 3, x: 1.5, z: -2.0, y: 0.5, a: "aim".into(), i: None, c: Some([1.0, 0.5, 0.0, 0.0]) }] },
             ServerMsg::error("not your turn"),
             ServerMsg::Pong,
         ];

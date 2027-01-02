@@ -2,9 +2,8 @@
 // little synthesis for hums and rubbing cloth. Everything goes through the table bus of
 // audio.ts, so volume, mute and its limiter apply here too.
 
-import { TABLE_H } from "../core/tables";
+import { TABLE_H, TABLE_Z } from "../core/tables";
 import { bus, type GameEvents, type SoundSpot } from "../core/events";
-import { rt } from "../core/runtime";
 import { heardAt } from "./ear";
 import { sound, soundOut } from "./impacts";
 
@@ -237,17 +236,17 @@ function blockedThud(at: SoundSpot): void {
 
 const FLIES = new Set(["butter", "tv", "chicken", "gum", "beer", "soap", "magnet", "smoke", "towel"]);
 
-function used({ use, outcome, mine }: GameEvents["item:used"]): void {
+function used({ use, outcome, by: who }: GameEvents["item:used"]): void {
   if (outcome.blocked && !FLIES.has(use.item) && use.item !== "spit") return;
-  const by = (mine ? rt.me : rt.other).pos;
+  const by = who.pos;
   const at = heardAt(by.x, 1.4, by.z);
   if (use.item === "spit") sound("spit", 0.4, at);
   else if (use.item === "bouncer") whistle(at.gain);
   else if (FLIES.has(use.item)) sound("whoosh", 0.4, at, { rate: use.item === "tv" ? 0.6 : 0.95 });
 }
 
-function impact({ use, outcome, mine }: GameEvents["item:impact"]): void {
-  const at = heardAt(outcome.pos.x, TABLE_H, outcome.pos.z);
+function impact({ use, outcome, by: who }: GameEvents["item:impact"]): void {
+  const at = heardAt(outcome.pos.x, TABLE_H, TABLE_Z + outcome.pos.z);
   if (outcome.blocked) return blockedThud(at);
   switch (use.item) {
     case "tv":
@@ -271,7 +270,7 @@ function impact({ use, outcome, mine }: GameEvents["item:impact"]): void {
     case "airhorn":
       return airHorn();
     case "flash": {
-      const by = (mine ? rt.me : rt.other).pos;
+      const by = who.pos;
       return shutter(heardAt(by.x, 1.5, by.z));
     }
     case "blackout":

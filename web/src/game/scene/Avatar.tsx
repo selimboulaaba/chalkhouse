@@ -14,6 +14,7 @@ import { rt } from "../core/runtime";
 import { useGame, type AvatarLook } from "../core/store";
 import { buildModel, SCALE } from "./characters/model";
 import { applyPose, crouchedEyeHeight, eyeHeight, handOnCue, findBones, type PoseWeights } from "./characters/pose";
+import { DETAIL_RANGE } from "./detail";
 import { Glasses } from "./Glasses";
 import { Hat } from "./Hats";
 
@@ -25,6 +26,48 @@ const CLIP_SPEED = { m: { walk: 1.21, run: 2.42 }, w: { walk: 0.99, run: 2.0 } }
 const shadowGeo = new THREE.CircleGeometry(0.34, 32);
 const shadowMat = new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.3, depthWrite: false });
 
+/** Names of people further away than this (m) aren't shown. */
+const TAG_RANGE = 9;
+/** Characters further away than this (m) are posed every other frame, or every fourth. */
+const LESS_OFTEN = { half: 5.5, quarter: 9 };
+const ahead = new THREE.Vector3();
+
+/** How many frames a character can keep its pose: far away or behind you nobody sees the difference. */
+function poseEvery(body: AvatarRuntime, camera: THREE.Camera): number {
+  camera.getWorldDirection(ahead);
+  const dx = body.pos.x - camera.position.x;
+  const dz = body.pos.z - camera.position.z;
+  const d = Math.hypot(dx, dz);
+  if (d > 1.5 && dx * ahead.x + dz * ahead.z < 0) return 6;
+  return d > LESS_OFTEN.quarter ? 4 : d > LESS_OFTEN.half ? 2 : 1;
+}
+
+/** Closer than this (m) you may see their shadow while they stand behind you. */
+const SHADOW_NEAR = 3;
+/** Seconds between looks at how far away somebody is. */
+const DETAIL_EVERY = 0.4;
+
+const frustum = new THREE.Frustum();
+const view = new THREE.Matrix4();
+const around = new THREE.Sphere(new THREE.Vector3(), 1.5);
+
+/** Skinned meshes aren't culled one by one (their bounds don't follow the bones), so people are as a whole. */
+function inView(body: AvatarRuntime, camera: THREE.Camera): boolean {
+  around.center.set(body.pos.x, 1, body.pos.z);
+  if (around.center.distanceTo(camera.position) < SHADOW_NEAR) return true;
+  view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  return frustum.setFromProjectionMatrix(view).intersectsSphere(around);
+}
+
+/** Switches the shadows of everything under `o` on or off. */
+function castShadows(o: THREE.Object3D, on: boolean): void {
+  o.traverse((m) => {
+    if (!(m instanceof THREE.Mesh)) return;
+    m.userData.casts ??= m.castShadow;
+    m.castShadow = on && m.userData.casts;
+  });
+}
+
 /** Frame order: camera (Rig), cue, then bodies, then the characters whose hands go on the cue. */
 const ORDER = { body: -20, character: -10 };
 
@@ -32,9 +75,10 @@ const ORDER = { body: -20, character: -10 };
 export function Avatar({ body, look, name, showTag = true }: Props) {
   const root = useRef<THREE.Group>(null);
   const tag = useRef<THREE.Group>(null);
+  const detailIn = useRef(0);
   const info = resolveCharacter(look.character, name ?? look.color);
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const r = root.current;
     if (!r) return;
     r.visible = body.visible && !body.blocking;
@@ -42,6 +86,15 @@ export function Avatar({ body, look, name, showTag = true }: Props) {
     if (useGame.getState().mode !== "bot") follow(body, delta); // the bot walks by itself: botWalk.ts
     r.position.copy(body.pos);
     r.rotation.y = body.yaw;
+    if (body !== rt.me) {
+      r.visible &&= inView(body, camera);
+      detailIn.current -= delta;
+      if (detailIn.current <= 0) {
+        detailIn.current = DETAIL_EVERY;
+        castShadows(r, camera.position.distanceTo(body.pos) < DETAIL_RANGE);
+      }
+    }
+    if (tag.current) tag.current.visible = camera.position.distanceToSquared(body.pos) < TAG_RANGE ** 2;
     tag.current?.position.set(0, -body.crouch * CROUCH.head.down, body.crouch * CROUCH.head.forward);
   }, ORDER.body);
 
@@ -72,7 +125,7 @@ class ModelBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
-/** Online: smooths the moves the other player sends. */
+/** Online: smooths the moves the others send. */
 function follow(body: AvatarRuntime, delta: number): void {
   let heading = 0;
   if (!body.target) {
@@ -151,10 +204,16 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
   const pose = useRef<PoseWeights>({ lean: 0, still: 1, carry: 0, both: 0, cue: 1, move: 0 });
   const gait = useRef({ walk: 0, run: 0 });
 
+  const skipped = useRef({ frames: body.slot, time: 0 }); // not everybody in the same frame
+
   // Runs after Avatar's own frame callback has moved the group.
-  useFrame((_, dt) => {
+  useFrame(({ camera }, dt) => {
     if (!body.visible) return;
-    const delta = Math.min(dt, 0.1);
+    const skip = skipped.current;
+    skip.time += dt;
+    if (!mine && body.rigged && ++skip.frames < poseEvery(body, camera)) return;
+    const delta = Math.min(skip.time, 0.1);
+    skip.frames = skip.time = 0;
     const p = pose.current;
     const g = gait.current;
     const ease = (from: number, to: number, rate: number) => from + (to - from) * (1 - Math.exp(-rate * delta));

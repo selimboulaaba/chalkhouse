@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
-import { chosenRules, sabotageOn } from './sabotagePref';
-import type { FriendsResponse, Invite, MatchSummary } from '@/lib/types';
+import type { FriendsResponse, Invite, MatchSummary, RoomSummary } from '@/lib/types';
 
 interface Loadable<T> {
   data: T | null;
@@ -98,11 +97,30 @@ export function useHistory() {
   return useLoad<MatchSummary[]>(loadHistory);
 }
 
-/** Create a table and invite a friend to it. Returns the match id. */
-export async function inviteFriendToNewMatch(friendId: string): Promise<string> {
-  const { match_id } = await api.matches.create({ sabotage: sabotageOn(), rules: chosenRules() });
-  await api.invites.send(friendId, match_id);
-  return match_id;
+/** Open a private room and invite a friend to it. Returns the room id. */
+export async function inviteFriendToNewRoom(friendId: string): Promise<string> {
+  const { room_id } = await api.rooms.create();
+  await api.invites.send(friendId, room_id);
+  return room_id;
+}
+
+const ROOMS_EVERY_MS = 10_000;
+const loadRooms = () => api.rooms.list();
+
+/** The public rooms, fresh while you look at them. */
+export function useRooms() {
+  const state = useLoad<RoomSummary[]>(loadRooms);
+  const { reload } = state;
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && void reload();
+    const t = setInterval(again, ROOMS_EVERY_MS);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [reload]);
+  return state;
 }
 
 const rtf = typeof Intl !== 'undefined' ? new Intl.RelativeTimeFormat('en', { numeric: 'auto' }) : null;

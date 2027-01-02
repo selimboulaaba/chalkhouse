@@ -8,6 +8,7 @@ import { bus } from "./events";
 import { GESTURES, isEmote, startGesture, type GestureKind } from "./gestures";
 import { keep } from "./keep";
 import { rt, type AvatarRuntime } from "./runtime";
+import { bodies } from "./sides";
 import { useGame } from "./store";
 
 /** What the wheel offers, clockwise from the top. */
@@ -50,7 +51,7 @@ export const tipsy = keep("tipsy", () => ({
 export function onFoot(): boolean {
   const s = useGame.getState();
   if (s.paused) return false;
-  return s.control === "walk" || s.control === "lobby" || s.control === "over" || (s.control === "shooting" && (rt.cue.owner === "other" || !rt.cue.visible)); // yours too, once you've stood up
+  return s.control === "walk" || s.control === "over" || (s.control === "shooting" && (rt.cue.owner !== rt.me || !rt.cue.visible)); // yours too, once you've stood up
 }
 
 /** Drinks left in this prop: 0 for an empty bottle and for everything that isn't one. */
@@ -58,7 +59,7 @@ export function drinksLeft(id: string | null): number {
   return id && roomProps.get(id)?.kind === "bottle" ? SIPS - (useRoom.getState().sips[id] ?? 0) : 0;
 }
 
-const heldBy = (who: AvatarRuntime): string | null => (who === rt.me ? rt.held : useRoom.getState().otherHeldId);
+const heldBy = (who: AvatarRuntime): string | null => (who === rt.me ? rt.held : (useRoom.getState().othersHold[who.slot] ?? null));
 
 /** Why you can't do a gesture now, or null. An empty string: no need to explain. */
 export function emoteProblem(): string | null {
@@ -121,21 +122,21 @@ function putOut(who: AvatarRuntime, flicked: boolean): void {
   who.cigarette = null;
 }
 
-/** The other player (or the bot) does something. Drinks always show: the bottle is in the game. */
-export function performOther(name: EmoteName): void {
-  if (name === "puff") return puff(rt.other); // no hands needed
+/** Another player (or the bot) does something. Drinks always show: the bottle is in the game. */
+export function performOther(who: AvatarRuntime, name: EmoteName): void {
+  if (name === "puff") return puff(who); // no hands needed
   if (!(name in MOVES) || (name !== "drink" && !getSettings().showGestures)) return;
-  const { gesture, anim } = rt.other;
+  const { gesture, anim } = who;
   // An item being used goes first, and nobody waves from over the cue.
   if (gesture?.item || anim === "aim") return;
-  perform(rt.other, name);
+  perform(who, name);
 }
 
 /** Per frame, after the moves have advanced. */
 export function updateEmotes(dt: number): void {
   const { control } = useGame.getState();
   if ((control === "aim" || control === "placing") && isEmote(rt.me.gesture?.kind) && !rt.held) rt.me.gesture = null;
-  for (const who of [rt.me, rt.other]) {
+  for (const who of bodies()) {
     const g = who.gesture;
     const id = heldBy(who);
     if (g?.kind === "drink" && id && g.t >= GESTURES.drink.beats![0].t && useRoom.getState().sips[id] === undefined) setSips(id, 0);

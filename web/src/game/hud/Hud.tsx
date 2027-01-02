@@ -2,35 +2,28 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, errorMessage } from "@/lib/api";
 import { useSettings, type KeyAction } from "@/lib/settings";
 import { useKeyLabel } from "@/lib/keys";
 import { SettingsPanel } from "@/app/_components/settings/SettingsPanel";
-import { gameName, type Rules } from "@/lib/games";
-import type { Friend } from "@/lib/types";
 import {
-  Avatar,
   Button,
   Dialog,
   IconButton,
-  IconCopy,
   IconHome,
   IconPlay,
   IconRefresh,
-  IconSend,
   IconTrophy,
   IconSettings,
+  IconUsers,
   Kbd,
-  Panel,
-  PanelHeader,
   Slider,
-  toast,
 } from "@/ui";
 import { director } from "../core/director";
 import { AIM_VERB } from "../core/items";
-import { isCursed, type Group } from "../core/pool";
+import { isCursed } from "../core/pool";
 import { rt } from "../core/runtime";
-import { useGame } from "../core/store";
+import { useHall } from "../core/hallStore";
+import { myTurn, useGame } from "../core/store";
 import { useTouch } from "../core/touch";
 import { useFps } from "../systems/fps";
 import styles from "./hud.module.css";
@@ -41,13 +34,15 @@ import { CurseFx, CurseNotes } from "./CurseFx";
 import { EmoteWheel, TipsyFx } from "./EmoteWheel";
 import { ItemBar } from "./ItemBar";
 import { RewardSummary } from "./RewardSummary";
+import { Scoreboard } from "./Scoreboard";
 import { SpinPicker } from "./SpinPicker";
 import { TouchLeft, TouchMic, TouchRight } from "./TouchControls";
-import { MuteOpponent, VoiceHud } from "./VoiceHud";
+import { AskCard, ChatLog, ClockPill, OnlinePrompt, RoomButtons, RoomPanels } from "./RoomHud";
+import { VoiceHud } from "./VoiceHud";
 
 const BANNER_MS = 3600;
 /** The turn capsule already says whose shot it is. */
-const TURN_ONLY = /^(your|opponent's) (shot|turn)\.?$/i;
+const TURN_ONLY = /^(your|[^.!?]+'s) (shot|turn)\.?$/i;
 
 function Banner() {
   const banner = useGame((s) => s.banner);
@@ -77,8 +72,8 @@ function Prompt() {
   const control = useGame((s) => s.control);
   const canStepUp = useGame((s) => s.canStepUp);
   const game = useGame((s) => s.game);
-  const mySeat = useGame((s) => s.mySeat);
   const mode = useGame((s) => s.mode);
+  const mine = useGame(myTurn);
   const locked = useGame((s) => s.pointerLocked);
   const stepKey = useBoundKey("stepUp");
   const selected = useGame((s) => s.selectedItem);
@@ -130,9 +125,11 @@ function Prompt() {
       </div>
     );
   }
-  if (control !== "walk" || !game) return <span />;
-  const myTurn = mode === "practice" || game.turn === mySeat;
-  if (!myTurn) {
+  if (control !== "walk") return <span />;
+  // In a room the table in front of you may be somebody else's, or nobody's.
+  if (mode === "online" && !(mine && canStepUp)) return <OnlinePrompt />;
+  if (!game) return <span />;
+  if (!mine) {
     return <div className={`${styles.prompt} ${styles.promptMuted}`}>{game.sabotage ? "Their shot. Do your worst" : "Watch their shot, or walk around the table"}</div>;
   }
   if (canStepUp) {
@@ -246,9 +243,20 @@ function PauseMenu() {
       footer={
         <>
           <Button variant="ghost" icon={<IconHome />} onClick={() => router.push("/home")}>
-            Leave table
+            {mode === "online" ? "Leave the room" : "Leave table"}
           </Button>
-          <MuteOpponent />
+          {mode === "online" && (
+            <Button
+              variant="secondary"
+              icon={<IconUsers />}
+              onClick={() => {
+                close();
+                useHall.setState({ info: true });
+              }}
+            >
+              Room and people
+            </Button>
+          )}
           {mode !== "online" && (
             <Button variant="secondary" icon={<IconRefresh />} onClick={() => (director.rematch(), close())}>
               Rerack
@@ -274,20 +282,12 @@ function FpsCounter() {
   );
 }
 
-/** Under the loser's name. 9-ball has no groups, so there it's just the other player. */
-function groupName(group: Group | undefined, rules: Rules): string {
-  if (rules === "nine_ball") return "Runner-up";
-  return group ? (group === "solids" ? "Solids" : "Stripes") : "Open table";
-}
-
 function GameOver() {
   const control = useGame((s) => s.control);
   const game = useGame((s) => s.game);
   const mySeat = useGame((s) => s.mySeat);
   const mode = useGame((s) => s.mode);
   const seats = useGame((s) => s.seats);
-  const stats = useGame((s) => s.stats);
-  const requested = useGame((s) => s.rematchRequested);
   const router = useRouter();
   // Dismissal is remembered per finished rack, so the next game-over opens again.
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
@@ -310,117 +310,15 @@ function GameOver() {
           <Button variant="ghost" icon={<IconHome />} onClick={() => router.push("/home")}>
             Back to the hall
           </Button>
-          <Button icon={<IconRefresh />} loading={requested} onClick={() => director.rematch()}>
-            {mode === "online" ? (requested ? "Waiting for your friend" : "Play again") : "Rack them up"}
+          <Button icon={<IconRefresh />} onClick={() => director.rematch()}>
+            Rack them up
           </Button>
         </>
       }
     >
-      <div className={styles.scoreboard} data-single={order.length === 1 || undefined}>
-        {order.map((seat) => {
-          const info = seats[seat];
-          const st = stats[seat];
-          const group = game.groups?.[seat];
-          return (
-            <div key={seat} className={styles.scoreCol} data-winner={game.winner === seat || undefined}>
-              <Avatar avatar={info?.avatar as never} name={info?.name ?? "?"} size={76} decorative />
-              <div className={styles.scoreName}>{info?.name ?? "Player"}</div>
-              <div className={styles.scoreGroup}>
-                {[
-                  game.winner === seat && "Winner",
-                  game.snooker ? `${game.snooker.scores[seat]} points` : game.winner !== seat && groupName(group, game.rules),
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </div>
-              <dl className={styles.scoreStats}>
-                <div>
-                  <dt>Shots</dt>
-                  <dd>{st.shots}</dd>
-                </div>
-                <div>
-                  <dt>Potted</dt>
-                  <dd>{st.potted}</dd>
-                </div>
-                <div>
-                  <dt>Fouls</dt>
-                  <dd>{st.fouls}</dd>
-                </div>
-              </dl>
-            </div>
-          );
-        })}
-      </div>
+      <Scoreboard order={order} />
       {mode !== "practice" && <RewardSummary />}
     </Dialog>
-  );
-}
-
-function Lobby() {
-  const control = useGame((s) => s.control);
-  const code = useGame((s) => s.matchCode);
-  const rules = useGame((s) => s.rules);
-  const matchId = director.currentMatchId;
-  const [friends, setFriends] = useState<Friend[] | null>(null);
-  const [sent, setSent] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    if (control !== "lobby") return;
-    api.friends
-      .list()
-      .then((r) => setFriends(r.friends))
-      .catch(() => setFriends([]));
-  }, [control]);
-
-  if (control !== "lobby" || !code) return null;
-  const link = `${window.location.origin}/join/${code}`;
-  const online = (friends ?? []).filter((f) => f.online);
-  return (
-    <div className={styles.center}>
-      <Panel className={styles.lobby} padding="lg">
-        <PanelHeader title="Waiting for your friend" subtitle={`The table is set for ${gameName(rules)}. Share the code or the link. You can walk around while you wait.`} />
-        <div className={styles.codeRow}>
-          <span className={styles.code} aria-label={`Match code ${code.split("").join(" ")}`}>
-            {code}
-          </span>
-          <IconButton
-            label="Copy invite link"
-            icon={<IconCopy />}
-            variant="outline"
-            onClick={() => {
-              void navigator.clipboard.writeText(link).then(() => toast.success("Link copied", link));
-            }}
-          />
-        </div>
-        <div>
-          <div className={styles.muted}>Friends online</div>
-          {friends === null && <div className={styles.muted}>Loading friends…</div>}
-          {friends !== null && online.length === 0 && <div className={styles.muted}>None of your friends are online. Send them the link.</div>}
-          {online.map((f) => (
-            <div key={f.user.id} className={styles.friendRow}>
-              <Avatar avatar={f.user.avatar} name={f.user.username} size={40} online />
-              <span className={styles.friendName}>{f.user.username}</span>
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<IconSend />}
-                disabled={sent[f.user.id] || !matchId}
-                onClick={async () => {
-                  try {
-                    await api.invites.send(f.user.id, matchId!);
-                    setSent((s) => ({ ...s, [f.user.id]: true }));
-                  } catch (e) {
-                    toast.error("Invite not sent", errorMessage(e));
-                  }
-                }}
-              >
-                {sent[f.user.id] ? "Invited" : "Invite"}
-              </Button>
-            </div>
-          ))}
-        </div>
-      </Panel>
-    </div>
   );
 }
 
@@ -440,11 +338,14 @@ export function Hud() {
             <TouchLeft />
           ) : (
             <div className={styles.bottomLeft}>
+              <ChatLog />
               <RulesCard />
               <Hints />
             </div>
           )}
           <div className={styles.bottomCenter}>
+            <ClockPill />
+            <AskCard />
             <VoiceHud />
             <InteractHud />
             <CurseNotes />
@@ -462,14 +363,16 @@ export function Hud() {
       </div>
       {(locked || touch) && !aiming && control !== "loading" && <span className={styles.crosshair} aria-hidden />}
       {touch && <RulesCard />}
+      {touch && <ChatLog />}
       <div className={`${styles.menuButton} ${styles.interactive}`} data-touch={touch || undefined}>
         <IconButton label="Menu" icon={<IconSettings />} variant="solid" onClick={() => useGame.setState({ paused: true })} />
+        <RoomButtons />
         {touch && <TouchMic />}
       </div>
       <FpsCounter />
       <EmoteWheel />
       <CurseFx />
-      <Lobby />
+      <RoomPanels />
       <PauseMenu />
       <GameOver />
     </>

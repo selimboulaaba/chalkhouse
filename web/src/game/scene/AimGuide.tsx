@@ -8,7 +8,7 @@ import { useTable } from "../core/useTable";
 import { rt } from "../core/runtime";
 import { legalTargets } from "../core/tips";
 import { useSettings } from "@/lib/settings";
-import { useGame } from "../core/store";
+import { myTurn, useGame } from "../core/store";
 import { cursed } from "./items/mood";
 
 /** Just above the cloth. */
@@ -36,7 +36,7 @@ export function TargetRing() {
   const show = useSettings((s) => s.showTips);
   const control = useGame((s) => s.control);
   const game = useGame((s) => s.game);
-  const mine = useGame((s) => s.mode === "practice" || s.game?.turn === s.mySeat);
+  const mine = useGame((s) => myTurn(s));
   const on = show && mine && !!game && game.phase !== "over" && (control === "walk" || control === "aim" || control === "placing");
   const targets = on ? legalTargets(game) : [];
   const id = targets.length === 1 ? targets[0] : null;
@@ -92,7 +92,7 @@ export function AimGuide() {
     const engine = rt.engine;
     const cue = game?.balls[0];
     // Still seeing spots from a camera flash: no aim line for this shot.
-    g.visible = mode !== "off" && control === "aim" && !!engine && !!cue?.on_table && !cursed("flash", "me");
+    g.visible = mode !== "off" && control === "aim" && !!engine && !!cue?.on_table && !cursed("flash", rt.me);
     if (!g.visible || !engine || !cue) return setAimedBall(null);
 
     const pred = engine.predict(rt.cue.angle);

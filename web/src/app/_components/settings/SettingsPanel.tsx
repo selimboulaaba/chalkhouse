@@ -192,7 +192,7 @@ function ControlsTab() {
           alignEnd
         />
         <Toggle
-          label="Show the other player's gestures"
+          label="Show the other players' gestures"
           description="Middle fingers, slow claps and cigarettes. Drinking always shows."
           checked={s.showGestures}
           onChange={(showGestures) => s.update({ showGestures })}

@@ -1,0 +1,243 @@
+/* What only rooms have on screen. Same capsules and colors as hud.module.css. */
+
+.body {
+  padding-top: 8px;
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+
+.setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.label {
+  font: 700 var(--fs-0) / 1.3 var(--font-ui);
+  color: var(--text);
+}
+
+.note {
+  color: var(--text-2);
+  font-size: var(--fs-0);
+  line-height: 1.4;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.side {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--well);
+}
+
+.player {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: var(--fs-00);
+  font-weight: 500;
+}
+
+/* ---- On the HUD ---- */
+.bar {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  max-width: min(420px, 70vw);
+  padding: 12px 28px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+}
+
+.barName {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--fs-1) / 1.2 var(--font-display);
+}
+
+.barMeta {
+  color: var(--text-2);
+  font-size: var(--fs-00);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock {
+  padding: 8px 20px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+  color: var(--text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock[data-mine] {
+  background: var(--red);
+  color: var(--ink);
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: min(560px, 92vw);
+  padding: 10px 12px 10px 22px;
+  border-radius: 28px;
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* ---- Chat ---- */
+.chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: min(360px, 100%);
+}
+
+.lines {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-height: 190px;
+  overflow: hidden;
+}
+
+.chat[data-typing] {
+  pointer-events: auto;
+}
+
+.chat[data-typing] .lines {
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.line {
+  max-width: 100%;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgb(20 20 22 / 0.86);
+  color: var(--text);
+  font-size: var(--fs-0);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.line strong {
+  color: var(--text-2);
+}
+
+.say {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 20px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  /* 16px, or phones zoom in. */
+  font: 500 16px/1.3 var(--font-ui);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.input::placeholder {
+  color: var(--text-3);
+}
+
+.say:focus-within {
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+/* A phone: under the buttons at the top left, and the keyboard covers the rest. */
+.chat[data-touch] {
+  position: absolute;
+  z-index: 2;
+  top: calc(max(10px, env(safe-area-inset-top)) + 128px);
+  left: max(12px, env(safe-area-inset-left));
+  width: min(320px, 62vw);
+  pointer-events: none;
+}
+
+.chat[data-touch] .lines {
+  max-height: 110px;
+}
+
+.chat[data-touch][data-typing] {
+  pointer-events: auto;
+  width: min(420px, calc(100vw - 24px));
+}
+
+.chat[data-touch] .line {
+  font-size: var(--fs-00);
+}
+
+/* Upright the banner comes first. */
+@media (orientation: portrait) {
+  .chat[data-touch] {
+    top: calc(max(10px, env(safe-area-inset-top)) + 186px);
+  }
+}
+
+@media (max-width: 480px) {
+  .sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

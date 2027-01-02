@@ -1,10 +1,8 @@
 // One view per hazard on the cloth. Built from plain three.js objects so Hazards.tsx can pool
 // them without React; the disc is unit sized and scaled to the exact radius the physics uses.
 
-import { useGame } from "../../core/store";
 import * as THREE from "three";
-import type { Hazard } from "../../core/pool";
-import { rt } from "../../core/runtime";
+import type { Hazard, TableGeometry } from "../../core/pool";
 import { puddleTextures, type PuddleKind } from "./hazardTextures";
 
 export type HazardKind = PuddleKind | "magnet";
@@ -12,13 +10,12 @@ export const isHazardKind = (k: string): k is HazardKind => k === "spit" || k ==
 
 /** Radius the pockets cut out of a puddle (corner, side), so nothing floats over a hole. */
 const HOLE = { corner: 0.068, side: 0.064 };
-const holes = { value: Array.from({ length: 6 }, () => new THREE.Vector3(99, 99, 0)) };
+export type Holes = { value: THREE.Vector3[] };
 
-export function syncHoles(): void {
-  const pockets = rt.engine?.table(useGame.getState().rules).pockets;
-  if (!pockets) return;
-  pockets.forEach((p, i) => holes.value[i]?.set(p.center.x, p.center.z, p.center.x === 0 ? HOLE.side : HOLE.corner));
-}
+/** The pockets of a table that stands at `z` (x, z and radius in the room). */
+export const holesOf = (pockets: TableGeometry["pockets"], z: number): Holes => ({
+  value: pockets.map((p) => new THREE.Vector3(p.center.x, z + p.center.z, p.center.x === 0 ? HOLE.side : HOLE.corner)),
+});
 
 const HOLE_PARS = /* glsl */ `
 uniform vec3 uHoles[6];
@@ -27,7 +24,7 @@ const HOLE_CUT = /* glsl */ `
 for (int i = 0; i < 6; i++) if (distance(vCloth, uHoles[i].xy) < uHoles[i].z) discard;`;
 
 /** Cuts the pockets out of a lit material. */
-function cutHoles(m: THREE.Material): void {
+function cutHoles(m: THREE.Material, holes: Holes): void {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uHoles = holes;
     sh.vertexShader = sh.vertexShader
@@ -128,6 +125,7 @@ export class HazardView {
   constructor(
     readonly kind: HazardKind,
     fancy: boolean,
+    holes: Holes,
   ) {
     const disc = (geos.disc ??= flatDisc());
     if (kind === "magnet") {
@@ -150,7 +148,7 @@ export class HazardView {
         transparent: true,
         depthWrite: false,
       });
-      cutHoles(this.lit);
+      cutHoles(this.lit, holes);
       this.disc = new THREE.Mesh(disc, this.lit);
       this.disc.receiveShadow = true;
     }
