@@ -18,11 +18,11 @@ export function SabotageSwitch({ className }: { className?: string }) {
 }
 
 /** Bot link for signed-out pages, where there is no level picker. */
-export function PlayBotLink({ children, variant }: { children: string; variant?: 'primary' | 'secondary' }) {
+export function PlayBotLink({ children, variant, size = 'lg' }: { children: string; variant?: 'primary' | 'secondary'; size?: 'md' | 'lg' }) {
   const [on] = useSabotagePref();
   const [rules] = useRulesPref();
   return (
-    <LinkButton href={botHref('medium', on, rules)} size="lg" variant={variant}>
+    <LinkButton href={botHref('medium', on, rules)} size={size} variant={variant}>
       {children}
     </LinkButton>
   );

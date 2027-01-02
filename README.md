@@ -97,6 +97,40 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 (a character, clothes and their colors, a cue and a cloth) and stored as JSON on the user row. What each color changes is in
 `web/src/lib/dyes.ts`.
 
+## Install as an app
+
+Players can install Chalkhouse on a phone or computer. The offer is on the home page, in Settings and at the bottom of
+the landing page, and only where the browser can do it:
+
+- **Chrome, Edge, Samsung Internet**: an Install button.
+- **iPhone and iPad, Safari on a Mac**: the steps, because Apple only allows it from the browser's own menu.
+
+**Updates.** Every deploy of the web app reaches players by itself, installed or not. Loading a page always gets the
+deployed version. An app that stays open checks `/version` and reloads when the player opens another page or comes back
+after half an hour; if they stay on one page, it shows an Update button. It never reloads during a game. See `web/src/lib/update.ts`.
+
+**Offline.** The bot and practice work without a connection; friends, online games and the shop don't. For signed-in players and
+in the installed app, `web/public/sw.js` saves the game in the background (about 10 MB) after each deploy. That copy is only
+used when the network fails. Offline racks pay no chips to signed-in players, and only the free spit is in their pockets,
+because the server keeps both.
+
+It needs HTTPS or localhost, and `npm run dev` doesn't use the service worker. The name, colors and icons are in `web/src/app/manifest.ts`.
+
+## Versions
+
+Every push to `main` is a release with its own version. `web/scripts/version.mjs` works it out from the commits since 1.0.0,
+so there is no number to edit. A merged pull request is one release, and counts as the biggest change in it:
+
+| Commit message starts with | Version | In "What's new" |
+|---|---|---|
+| `feat:` or `Add` | 1.4.2 → 1.5.0 | New |
+| `fix:` or `Fix` | 1.4.2 → 1.4.3 | Fixed |
+| `feat!:`, or `BREAKING CHANGE:` in the text | 1.4.2 → 2.0.0 | New |
+| anything else, like `chore:` | 1.4.2 → 1.4.3 | not shown |
+
+Players see the version and "What's new" at the bottom of Settings. `.github/workflows/release.yml` tags each one on GitHub and
+writes its release notes. To undo a bad release, use Instant Rollback on Vercel, or revert the commit, which makes a new version.
+
 ## Controls
 
 | Walking | |

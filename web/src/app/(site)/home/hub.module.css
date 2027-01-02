@@ -142,6 +142,11 @@
   max-width: 640px;
 }
 
+/* ---------- Install ---------- */
+.install {
+  margin-top: 16px;
+}
+
 /* ---------- Friends and history ---------- */
 .lower {
   display: grid;

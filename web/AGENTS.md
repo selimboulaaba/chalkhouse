@@ -15,3 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Commit messages set the version
+
+Every push to `main` is a release, and players read the messages in "What's new" (see `scripts/version.mjs`). Start with `feat:` for a feature, `fix:` for a bug fix, `chore:` for work players don't notice. Write `feat` and `fix` subjects in plain English, for players.

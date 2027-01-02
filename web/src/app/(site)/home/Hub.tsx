@@ -29,6 +29,7 @@ import { SabotageSwitch } from '../../_components/SabotageSwitch';
 import { LevelMeter } from '../../_components/Wallet';
 import { GamePicker } from '../../_components/GamePicker';
 import { HeroTable } from '../../_components/HeroTable';
+import { InstallCard } from '../../_components/InstallCard';
 import { botHref, practiceHref, useRulesPref, useSabotagePref } from '../../_components/sabotagePref';
 import site from '../../_components/site.module.css';
 import styles from './hub.module.css';
@@ -48,6 +49,7 @@ function HubContent({ user }: { user: User }) {
       </div>
       <Invites />
       <PlayBoard />
+      <InstallCard dismissable className={styles.install} />
       <div className={styles.lower}>
         <FriendsPanel />
         <HistoryPanel />

@@ -1,0 +1,38 @@
+.card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 32px;
+}
+
+.text {
+  flex: 1 1 280px;
+}
+
+.title {
+  font-size: var(--fs-2);
+}
+
+.lede {
+  margin-top: 8px;
+  color: var(--text-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.steps {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding-left: 1.4em;
+  list-style: decimal;
+}
+
+.steps li::marker {
+  font-weight: 700;
+}

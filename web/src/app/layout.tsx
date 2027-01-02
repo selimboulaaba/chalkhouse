@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Dela_Gothic_One, Onest } from "next/font/google";
 import { Providers } from "./_components/Providers";
+import { INSTALL_SCRIPT } from "@/lib/installScript";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -24,8 +25,9 @@ export const metadata: Metadata = {
     template: "%s | Chalkhouse",
   },
   description: "Play 8-ball, 9-ball and snooker with your friends in a pool hall in your browser.",
-  manifest: "/brand/site.webmanifest",
   applicationName: "Chalkhouse",
+  // On an iPhone or iPad home screen: its own window, without Safari around it.
+  appleWebApp: { capable: true, title: "Chalkhouse", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
@@ -45,6 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" suppressHydrationWarning className={`${display.variable} ${ui.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />
       </head>
       <body>
         <Providers>{children}</Providers>

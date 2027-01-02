@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { Avatar, Button, IconLogOut, Panel } from '@/ui';
 import { displayName, useSession } from '@/lib/session';
 import type { User } from '@/lib/types';
+import { InstallCard } from '../../_components/InstallCard';
 import { RequireAuth } from '../../_components/RequireAuth';
+import { VersionInfo } from '../../_components/VersionInfo';
 import { SettingsPanel } from '../../_components/settings/SettingsPanel';
 import site from '../../_components/site.module.css';
 import styles from './settings.module.css';
@@ -27,7 +29,9 @@ function SettingsContent({ user }: { user: User }) {
         <Panel padding="lg" aria-label="Game settings" className={styles.game}>
           <SettingsPanel initial="look" />
         </Panel>
+        <InstallCard />
         <AccountSection user={user} />
+        <VersionInfo />
       </div>
     </main>
   );

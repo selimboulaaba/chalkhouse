@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { parseRules } from "@/lib/games";
 import { guestAvatar } from "@/lib/profile";
-import { useSession } from "@/lib/session";
+import { offlinePlayer, useSession } from "@/lib/session";
 import { director } from "@/game/core/director";
 import type { BotLevel } from "@/game/core/pool";
 import { useGame } from "@/game/core/store";
@@ -25,10 +25,11 @@ export function SoloGame() {
 
   useEffect(() => {
     if (loading) return;
+    const player = user ?? offlinePlayer();
     const me = {
       userId: user?.id,
-      name: user?.username ?? "You",
-      avatar: user?.avatar ?? guestAvatar.get(),
+      name: player?.username ?? "You",
+      avatar: player?.avatar ?? guestAvatar.get(),
     };
     director.startSolo(mode, level, me, sabotage, rules).catch((e: unknown) => {
       useGame.setState({ error: e instanceof Error ? `The game engine failed to load: ${e.message}` : "The game engine failed to load" });

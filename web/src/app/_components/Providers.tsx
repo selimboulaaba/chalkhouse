@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
 import { ToastProvider } from '@/ui';
+import { watchInstall } from '@/lib/install';
+import { startOffline } from '@/lib/offline';
 import { useProfile } from '@/lib/profile';
 import { useSession } from '@/lib/session';
 import { hydrateSettings, useSettings } from '@/lib/settings';
 import { applyTheme } from '@/lib/theme';
 import { realtime } from '@/lib/realtime';
+import { AppUpdate } from './AppUpdate';
 import { RealtimeBridge } from './RealtimeBridge';
 
 /** Global client providers: toasts, session bootstrap, realtime connection, saved settings. */
@@ -15,6 +18,11 @@ export function Providers({ children }: { children: ReactNode }) {
     <ToastProvider>
       <SessionBootstrap />
       <ThemeSync />
+      <AppInstall />
+      {/* It reads the URL, so it waits for the browser on pages with an id in theirs. */}
+      <Suspense fallback={null}>
+        <AppUpdate />
+      </Suspense>
       <RealtimeBridge />
       {children}
     </ToastProvider>
@@ -39,6 +47,19 @@ function ThemeSync() {
       offHydrate();
       offChange();
       device.removeEventListener('change', apply);
+    };
+  }, []);
+  return null;
+}
+
+/** Offers to install the site as an app, and keeps the bot playable offline. */
+function AppInstall() {
+  useEffect(() => {
+    const stopInstall = watchInstall();
+    const stopOffline = startOffline();
+    return () => {
+      stopInstall();
+      stopOffline();
     };
   }, []);
   return null;
