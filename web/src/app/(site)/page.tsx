@@ -22,6 +22,12 @@ const FRIENDS = [
   { name: "Ade", color: "#7A4BC2", hat: "cowboy" as const },
 ];
 
+const FACTS = [
+  { title: "Three tables", text: "One for snooker, two for 8‑ball and 9‑ball. Different games can run side by side." },
+  { title: "Up to 16 people", text: "Play alone, 1 vs 1 or 2 vs 2. Everybody else can watch, chat and wait in line." },
+  { title: "A bot when you need one", text: "Short of a player? The house bot takes a free place, and gives it back when somebody wants it." },
+];
+
 const JUNK = [
   { id: "tv", name: "Old TV" },
   { id: "chicken", name: "Rubber chicken" },
@@ -52,17 +58,26 @@ export default function LandingPage() {
               Pool night, wherever your friends are.
             </h1>
             <p className={styles.heroLede} data-cushion>
-              Walk up to a real table, line up your shot and play 8‑ball, 9‑ball or snooker against a friend or the house bot. It all runs in your
-              browser.
+              8‑ball, 9‑ball and snooker in a 3D pool hall you walk around in. Play the house bot right now, or open a room and bring your friends.
             </p>
             <div className={styles.heroActions} data-cushion>
-              <LinkButton href="/login" size="lg">
-                Sign in to play
+              <PlayBotLink>Play the bot now</PlayBotLink>
+              <LinkButton href="/login" size="lg" variant="secondary">
+                Sign in to play friends
               </LinkButton>
-              <PlayBotLink variant="secondary">Play the bot now</PlayBotLink>
             </div>
+            <p className={styles.heroNote} data-cushion>
+              Runs in your browser. The bot needs no account.
+            </p>
           </div>
         </HeroTable>
+
+        <section className={`on-card ${styles.ways}`} aria-labelledby="ways-title">
+          <h2 id="ways-title" className={styles.sectionTitle}>
+            What do you want to play?
+          </h2>
+          <Ways />
+        </section>
 
         <section className={styles.room} aria-labelledby="room-title">
           <div className={styles.roomHead}>
@@ -70,11 +85,18 @@ export default function LandingPage() {
               It&rsquo;s a room, not a menu
             </h2>
             <p className={styles.sectionText}>
-              You play as yourself, walking around the hall. When it&rsquo;s your turn, step up, pick your spin and pull back
-              the cue.
+              Walk in, look around and pick a table. When it&rsquo;s your turn, step up, choose your spin and pull back the cue.
             </p>
           </div>
           <Image src={roomShot} alt="The hall in the game, seen through your own eyes as you walk up to the table" sizes="(max-width: 1400px) 100vw, 1360px" className={styles.shotWide} />
+          <ul className={styles.facts}>
+            {FACTS.map((f) => (
+              <li key={f.title}>
+                <h3 className={styles.factTitle}>{f.title}</h3>
+                <p>{f.text}</p>
+              </li>
+            ))}
+          </ul>
           <div className={styles.shotPair}>
             <figure>
               <Image src={aimShot} alt="Lining up a shot from behind the cue, with the spin and power controls" sizes="(max-width: 760px) 100vw, 680px" />
@@ -93,8 +115,8 @@ export default function LandingPage() {
               Your regulars, one click away
             </h2>
             <p className={styles.sectionText}>
-              Add friends by username and see who&rsquo;s in the hall. Send an invite and they get a notification with an Accept
-              button that drops them straight at your table. Or share a link to your table with anyone.
+              Add friends by username and see who&rsquo;s online. Accept an invite and you walk straight into the room. Anyone else can come in with
+              your link or code, or you make the room public and see who turns up.
             </p>
           </div>
           <div className={styles.crowd} aria-hidden="true">
@@ -104,7 +126,7 @@ export default function LandingPage() {
             <div className={`on-feature ${styles.invite}`}>
               <Avatar avatar={{ color: "#FF5A43", hat: "crown", cue: "ebony" }} name="Sam" size={64} decorative />
               <div>
-                <p className={styles.inviteTitle}>Sam invited you to a game</p>
+                <p className={styles.inviteTitle}>Sam invited you to Sam’s room</p>
                 <div className={styles.inviteActions}>
                   <Button size="sm" tabIndex={-1}>
                     Accept
@@ -163,13 +185,6 @@ export default function LandingPage() {
               </div>
             ))}
           </dl>
-        </section>
-
-        <section className={`on-feature ${styles.ways}`} aria-labelledby="ways-title">
-          <h2 id="ways-title" className={styles.sectionTitle}>
-            Pick a table
-          </h2>
-          <Ways />
         </section>
 
         <InstallCard />

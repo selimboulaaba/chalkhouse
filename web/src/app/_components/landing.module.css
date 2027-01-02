@@ -64,6 +64,13 @@
   margin-top: 34px;
 }
 
+.heroNote {
+  width: fit-content;
+  margin-top: 18px;
+  color: var(--text-2);
+  font-size: var(--fs-0);
+}
+
 .grip {
   position: absolute;
   left: 0;
@@ -185,11 +192,29 @@
   border-radius: var(--r-panel);
 }
 
+/* What a room is, in three sentences. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px clamp(24px, 4vw, 64px);
+  padding: clamp(32px, 4vw, 56px) clamp(8px, 3vw, 40px);
+}
+
+.facts p {
+  max-width: 36ch;
+  margin-top: 10px;
+  color: var(--text-2);
+}
+
+.factTitle {
+  font-size: var(--fs-3);
+  line-height: 1.15;
+}
+
 .shotPair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
-  margin-top: 16px;
 }
 
 .shotPair figcaption {
@@ -361,12 +386,17 @@
   gap: 8px;
 }
 
-.wayGames {
+.wayChoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
   margin-top: clamp(20px, 3vw, 32px);
 }
 
 .ways li + li {
-  border-top: 3px solid var(--text);
+  border-top: 2px solid var(--line);
 }
 
 .way {
@@ -464,20 +494,18 @@
 }
 
 @media (max-width: 760px) {
+  /* No room to break here: what you can play comes first. */
   .compact {
     align-items: flex-start;
     min-height: 0;
-    padding: 48px 24px 364px;
+    padding: 48px 24px 44px;
     --hole: 28px;
-    --upright: 1;
   }
 
+  .compact .cloth,
+  .compact .grip,
   .compact .tally {
-    left: 24px;
-    right: 24px;
-    bottom: 298px;
-    justify-content: center;
-    text-align: center;
+    display: none;
   }
 
   .heroTitle {
@@ -492,6 +520,10 @@
 
   .landing {
     padding: 0 8px;
+  }
+
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .shotPair {

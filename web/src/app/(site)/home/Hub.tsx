@@ -9,7 +9,6 @@ import {
   Button,
   IconPlay,
   IconRefresh,
-  IconShop,
   IconUserPlus,
   LinkButton,
   Panel,
@@ -19,11 +18,11 @@ import {
   useToast,
 } from '@/ui';
 import { api, errorMessage } from '@/lib/api';
-import { GAMES, gameName, isSnooker } from '@/lib/games';
+import { GAMES, gameName } from '@/lib/games';
 import { useProfile } from '@/lib/profile';
 import { displayName } from '@/lib/session';
 import { SNOOKER_TABLE } from '@/game/core/rooms';
-import type { Friend, Invite, MatchSummary, RoomSummary, User } from '@/lib/types';
+import type { BotLevel, Friend, Invite, MatchSummary, RoomSummary, User } from '@/lib/types';
 import { RequireAuth } from '../../_components/RequireAuth';
 import { inviteFriendToNewRoom, relativeTime, useFriends, useHistory, useInvites, useRooms } from '../../_components/data';
 import { SabotageSwitch } from '../../_components/SabotageSwitch';
@@ -31,11 +30,9 @@ import { LevelMeter } from '../../_components/Wallet';
 import { GamePicker } from '../../_components/GamePicker';
 import { HeroTable } from '../../_components/HeroTable';
 import { InstallCard } from '../../_components/InstallCard';
-import { botHref, practiceHref, useRulesPref, useSabotagePref } from '../../_components/sabotagePref';
+import { botHref, LEVEL_OPTIONS, practiceHref, useLevelPref, useRulesPref, useSabotagePref } from '../../_components/sabotagePref';
 import site from '../../_components/site.module.css';
 import styles from './hub.module.css';
-
-type Level = 'easy' | 'medium' | 'hard';
 
 export function Hub() {
   return <RequireAuth>{(user) => <HubContent user={user} />}</RequireAuth>;
@@ -49,25 +46,64 @@ function HubContent({ user }: { user: User }) {
         <Progress />
       </div>
       <Invites />
-      <PlayBoard />
-      <RoomsPanel />
-      <InstallCard dismissable className={styles.install} />
+      <div className={styles.board}>
+        <BotPanel />
+        <RoomPanel />
+      </div>
       <div className={styles.lower}>
-        <FriendsPanel />
+        <div className={styles.people}>
+          <RoomsPanel />
+          <FriendsPanel />
+        </div>
         <HistoryPanel />
       </div>
+      <InstallCard dismissable className={styles.install} />
     </main>
   );
 }
 
 /* ---------------- Play ---------------- */
 
-function PlayBoard() {
-  const router = useRouter();
-  const toast = useToast();
-  const [level, setLevel] = useState<Level>('medium');
+/** A game on your own, with everything there is to choose about it in one place. */
+function BotPanel() {
+  const [level, setLevel] = useLevelPref();
   const [sabotage] = useSabotagePref();
   const [rules] = useRulesPref();
+  return (
+    <HeroTable labelledBy="bot-title" rules={rules} compact>
+      <div className={styles.bot}>
+        <h2 id="bot-title" className={styles.botTitle} data-cushion>
+          Play the house bot
+        </h2>
+        <div className={styles.choice} data-cushion>
+          <span className={styles.choiceLabel}>Game</span>
+          <GamePicker className={styles.games} />
+          <p className={styles.choiceText}>{GAMES.find((g) => g.id === rules)?.blurb}</p>
+        </div>
+        <div className={styles.choice} data-cushion>
+          <span className={styles.choiceLabel}>Bot level</span>
+          <SegmentedControl<BotLevel> aria-label="Bot level" options={LEVEL_OPTIONS} value={level} onChange={setLevel} />
+        </div>
+        <div className={styles.choice} data-cushion>
+          <SabotageSwitch />
+        </div>
+        <div className={styles.botActions} data-cushion>
+          <LinkButton href={botHref(level, sabotage, rules)} size="lg" icon={<IconPlay size={20} />}>
+            Play the bot
+          </LinkButton>
+          <LinkButton href={practiceHref(rules)} size="lg" variant="secondary">
+            Practice alone
+          </LinkButton>
+        </div>
+      </div>
+    </HeroTable>
+  );
+}
+
+/** A room of your own, or somebody else's with their code. */
+function RoomPanel() {
+  const router = useRouter();
+  const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [open, setOpen] = useState(false);
@@ -106,98 +142,51 @@ function PlayBoard() {
   };
 
   return (
-    <div className={styles.board}>
-      <section className={styles.game} aria-labelledby="game-title">
-        <div>
-          <h2 id="game-title" className={styles.gameTitle}>
-            Tonight&rsquo;s game
-          </h2>
-          <p className={styles.gameText}>{GAMES.find((g) => g.id === rules)?.blurb}</p>
-        </div>
-        <GamePicker className={styles.games} />
-      </section>
-
-      <HeroTable labelledBy="bot-title" rules={rules} compact>
-        <div className={styles.bot}>
-          <h2 id="bot-title" className={styles.botTitle} data-cushion>
-            Play the house bot
-          </h2>
-          <p className={styles.botText} data-cushion>
-            {isSnooker(rules) ? 'A full frame' : 'A full rack'} of {gameName(rules)} against the computer. Pick how hard it hits back.
-          </p>
-          <div className={styles.levels} data-cushion>
-            <SegmentedControl<Level>
-              aria-label="Bot level"
-              options={[
-                { value: 'easy', label: 'Easy' },
-                { value: 'medium', label: 'Medium' },
-                { value: 'hard', label: 'Hard' },
-              ]}
-              value={level}
-              onChange={setLevel}
-            />
-          </div>
-          <div className={styles.botActions} data-cushion>
-            <LinkButton href={botHref(level, sabotage, rules)} size="lg" icon={<IconPlay size={20} />}>
-              Play the bot
-            </LinkButton>
-            <LinkButton href={practiceHref(rules)} size="lg" variant="secondary">
-              Practice alone
-            </LinkButton>
-          </div>
-        </div>
-      </HeroTable>
-
-      <Panel tone="red" padding="lg" className={styles.friend} aria-labelledby="friend-title">
-        <h2 id="friend-title" className={styles.friendTitle}>
-          Play with others
-        </h2>
-        <p className={styles.friendText}>A room has a snooker table and two pool tables, for up to 16 people.</p>
-        <form className={styles.create} onSubmit={create}>
-          <TextField label="Room name" optional placeholder="Called after you" maxLength={40} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-          <SegmentedControl<'private' | 'public'>
-            aria-label="Who can come in"
-            fullWidth
-            options={[
-              { value: 'private', label: 'Private' },
-              { value: 'public', label: 'Public' },
-            ]}
-            value={open ? 'public' : 'private'}
-            onChange={(v) => setOpen(v === 'public')}
-          />
-          <p className={styles.createNote}>{open ? 'Everyone can see it and walk in.' : 'Only with your code or an invite.'}</p>
-          <Button type="submit" size="lg" loading={creating} fullWidth>
-            Create a room
-          </Button>
-        </form>
-        <form className={styles.join} onSubmit={join} noValidate>
-          <TextField
-            label="Or enter theirs"
-            placeholder="Code or link"
-            autoCapitalize="characters"
-            autoComplete="off"
-            spellCheck={false}
-            value={code}
-            onChange={(e) => {
-              setCode(e.target.value);
-              if (codeError) setCodeError(null);
-            }}
-            error={codeError}
-            className={styles.joinField}
-          />
-          <Button type="submit" variant="secondary" loading={joining} className={styles.joinBtn}>
-            Join
-          </Button>
-        </form>
-      </Panel>
-
-      <div className={styles.sabotage}>
-        <SabotageSwitch />
-        <LinkButton href="/shop" variant="secondary" icon={<IconShop size={18} />}>
-          Fill your pockets
-        </LinkButton>
-      </div>
-    </div>
+    <Panel tone="red" padding="lg" className={styles.friend} aria-labelledby="friend-title">
+      <h2 id="friend-title" className={styles.friendTitle}>
+        Play with people
+      </h2>
+      <p className={styles.friendText}>
+        Open a room with a snooker table and two pool tables. Up to 16 people can play 1 vs 1 or 2 vs 2, or just watch. The house bot fills in
+        when you&rsquo;re short of a player.
+      </p>
+      <form className={styles.create} onSubmit={create}>
+        <TextField label="Room name" optional placeholder="Called after you" maxLength={40} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+        <SegmentedControl<'private' | 'public'>
+          aria-label="Who can come in"
+          fullWidth
+          options={[
+            { value: 'private', label: 'Private' },
+            { value: 'public', label: 'Public' },
+          ]}
+          value={open ? 'public' : 'private'}
+          onChange={(v) => setOpen(v === 'public')}
+        />
+        <p className={styles.createNote}>{open ? 'Everyone can see it and walk in.' : 'Only with your code or an invite.'}</p>
+        <Button type="submit" size="lg" loading={creating} fullWidth>
+          Create a room
+        </Button>
+      </form>
+      <form className={styles.join} onSubmit={join} noValidate>
+        <TextField
+          label="Got a code from a friend?"
+          placeholder="Code or link"
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value);
+            if (codeError) setCodeError(null);
+          }}
+          error={codeError}
+          className={styles.joinField}
+        />
+        <Button type="submit" variant="secondary" loading={joining} className={styles.joinBtn}>
+          Join
+        </Button>
+      </form>
+    </Panel>
   );
 }
 
@@ -215,7 +204,7 @@ function RoomsPanel() {
   const { data, error, reload } = useRooms();
   const rooms = data ?? [];
   return (
-    <Panel aria-labelledby="rooms-title" className={styles.rooms}>
+    <Panel aria-labelledby="rooms-title">
       <PanelHeader id="rooms-title" title="Public rooms" subtitle="Walk in, watch, or take a table." />
       {!data && !error ? (
         <div aria-busy="true">
@@ -358,7 +347,7 @@ function FriendsPanel() {
   };
 
   return (
-    <Panel aria-labelledby="friends-title" className={styles.friends}>
+    <Panel aria-labelledby="friends-title">
       <PanelHeader
         id="friends-title"
         title="Friends"
@@ -435,7 +424,7 @@ function HistoryPanel() {
   const matches = (data ?? []).slice(0, 8);
 
   return (
-    <Panel aria-labelledby="history-title" className={styles.history}>
+    <Panel aria-labelledby="history-title">
       <PanelHeader id="history-title" title="Recent games" />
       {loading && !data ? (
         <div aria-busy="true">
