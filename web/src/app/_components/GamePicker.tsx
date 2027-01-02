@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { BallFace, SegmentedControl } from '@/ui';
 import { GAMES, gameName, isSnooker, SNOOKER_REDS, type Rules } from '@/lib/games';
-import { botHref, practiceHref, useRulesPref, useSabotagePref } from './sabotagePref';
+import type { BotLevel } from '@/lib/types';
+import { botHref, LEVEL_OPTIONS, practiceHref, useLevelPref, useRulesPref, useSabotagePref } from './sabotagePref';
 import styles from './landing.module.css';
 
 const OPTIONS = GAMES.filter((g) => g.id === 'snooker' || !isSnooker(g.id)).map((g) => ({ value: g.id, label: g.name }));
@@ -25,14 +26,18 @@ export function GamePicker({ className }: { className?: string }) {
 export function Ways() {
   const [rules] = useRulesPref();
   const [sabotage] = useSabotagePref();
+  const [level, setLevel] = useLevelPref();
   const ways = [
-    { n: 1, href: practiceHref(rules), name: 'Practice', text: 'The table to yourself. Work on the break or a tricky bank shot.' },
-    { n: 8, href: botHref('medium', sabotage, rules), name: 'The house bot', text: 'Easy, medium or hard. Good for a quick rack before your friends show up.' },
-    { n: 11, href: '/login', name: 'A friend, online', text: `Full ${gameName(rules)} rules. You see their avatar walk the table and line up.` },
+    { n: 8, href: botHref(level, sabotage, rules), name: 'The house bot', text: `A game of ${gameName(rules)} that starts right away. No account needed.` },
+    { n: 1, href: practiceHref(rules), name: 'Practice', text: 'The table to yourself. Work on the break or a tricky bank shot. No account needed.' },
+    { n: 11, href: '/login', name: 'A room with friends', text: 'Three tables, 1 vs 1 or 2 vs 2. Sign in with your email, then send them the link.' },
   ];
   return (
     <>
-      <GamePicker className={styles.wayGames} />
+      <div className={styles.wayChoices}>
+        <GamePicker />
+        <SegmentedControl<BotLevel> aria-label="Bot level" options={LEVEL_OPTIONS.map((o) => ({ ...o, label: `${o.label} bot` }))} value={level} onChange={setLevel} />
+      </div>
       <ul>
         {ways.map((w) => (
           <li key={w.name}>

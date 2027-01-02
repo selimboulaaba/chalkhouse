@@ -430,3 +430,112 @@ fn blocks_should_cover_what_the_others_have_to_see() {
         (Duration::from_millis(2_550), Duration::from_millis(550), Duration::from_millis(400))
     );
 }
+
+// ---- Bots ---------------------------------------------------------------------
+
+/// Ann against a bot, Ann breaks.
+fn with_bot(level: BotLevel, now: Instant) -> Table {
+    let mut t = Table::new(1);
+    t.open(ANN, setup(Mode::Singles), now).unwrap();
+    t.fill(ANN, level, now);
+    assert!(saves(&t).is_empty(), "a rack with a bot isn't a match");
+    begin(&mut t)
+}
+
+fn bots(t: &Table) -> usize {
+    t.bots().count()
+}
+
+#[test]
+fn bots_should_fill_a_table_and_start_it() {
+    let now = Instant::now();
+    let t = with_bot(BotLevel::Easy, now);
+    assert_eq!((t.side_of(ANN), t.side_of(bot_id(1, 0))), (Some(0), Some(1)));
+    let mut t = Table::new(2);
+    t.open(ANN, setup(Mode::Doubles), now).unwrap();
+    t.fill(ANN, BotLevel::Hard, now);
+    assert_eq!((t.stage, t.users().len(), bots(&t)), (Stage::Playing, 4, 3));
+}
+
+#[test]
+fn a_bot_should_take_one_place_of_a_waiting_table() {
+    let now = Instant::now();
+    let mut t = Table::new(1);
+    t.open(ANN, setup(Mode::Doubles), now).unwrap();
+    t.sit(BEN, Some(1), now).unwrap();
+    assert_eq!(t.add_bot(CAT, 0, BotLevel::Easy, now), Err(RoomError::NotSeated));
+    t.add_bot(ANN, 0, BotLevel::Easy, now).unwrap();
+    assert_eq!(t.add_bot(ANN, 0, BotLevel::Easy, now), Err(RoomError::NoPlace));
+    assert_eq!(t.stage, Stage::Waiting);
+    t.remove_bot(ANN, bot_id(1, 0), now).unwrap();
+    assert_eq!(t.remove_bot(ANN, BEN, now), Err(RoomError::NotSeated), "people aren't bots");
+    t.add_bot(BEN, 0, BotLevel::Easy, now).unwrap();
+    t.add_bot(BEN, 1, BotLevel::Hard, now).unwrap();
+    assert_eq!((t.stage, bots(&t)), (Stage::Playing, 2));
+}
+
+#[test]
+fn a_bot_should_make_room_for_whoever_waits_in_line() {
+    let now = Instant::now();
+    let mut t = with_bot(BotLevel::Easy, now);
+    t.line_up(BEN, true, now).unwrap();
+    win(&mut t, 0, now);
+    assert_eq!((bots(&t), t.side_of(BEN)), (0, Some(1)));
+    t.out.clear();
+    t.ready(ANN, now).unwrap();
+    assert!(matches!(saves(&t)[..], [Save::Begin { .. }]), "without a bot it is a match again");
+}
+
+#[test]
+fn a_rack_with_a_bot_should_pay_only_people_and_by_its_level() {
+    let now = Instant::now();
+    for (level, chips) in [(BotLevel::Easy, 8), (BotLevel::Hard, 21)] {
+        let mut t = with_bot(level, now);
+        t.setup.sabotage = false;
+        t.game.as_mut().unwrap().sabotage = false;
+        win(&mut t, 0, now);
+        let [Save::PayBotRack { pay }] = &saves(&t)[..] else { panic!("{:?}", saves(&t)) };
+        // A short rack pays a quarter.
+        assert_eq!(pay.iter().map(|p| (p.user, p.rewards.chips)).collect::<Vec<_>>(), [(ANN, chips)]);
+        t.ready(ANN, now).unwrap();
+        assert_eq!(t.stage, Stage::Playing, "the bot is always ready");
+    }
+}
+
+#[test]
+fn bots_should_not_keep_a_table_to_themselves() {
+    let now = Instant::now();
+    let mut t = with_bot(BotLevel::Easy, now);
+    past_break(&mut t);
+    t.leave(ANN, now);
+    assert_eq!((t.stage, bots(&t)), (Stage::Free, 0));
+    let mut t = with_bot(BotLevel::Easy, now);
+    win(&mut t, 1, now);
+    t.tick(|_| true, now + BETWEEN);
+    assert_eq!((t.stage, bots(&t)), (Stage::Free, 0), "she didn't want another one");
+}
+
+#[test]
+fn a_bot_should_play_on_when_its_partner_leaves() {
+    let now = Instant::now();
+    let mut t = Table::new(1);
+    t.open(ANN, setup(Mode::Doubles), now).unwrap();
+    t.sit(BEN, Some(1), now).unwrap();
+    t.fill(ANN, BotLevel::Easy, now);
+    t.ready(BEN, now).unwrap();
+    let mut t = begin(&mut t);
+    past_break(&mut t);
+    t.leave(ANN, now);
+    assert_eq!((t.stage, t.game.as_ref().unwrap().winner), (Stage::Playing, None));
+}
+
+#[test]
+fn changing_the_game_should_send_the_bots_away() {
+    let now = Instant::now();
+    let mut t = with_bot(BotLevel::Easy, now);
+    win(&mut t, 0, now);
+    t.change(ANN, setup(Mode::Singles), now).unwrap();
+    assert_eq!((t.stage == Stage::Playing, bots(&t)), (false, 0));
+    t.fill(ANN, BotLevel::Hard, now);
+    assert_eq!((t.stage, t.bots().next()), (Stage::Playing, Some((bot_id(1, 0), BotLevel::Hard))));
+}

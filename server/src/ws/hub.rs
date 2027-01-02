@@ -9,8 +9,10 @@ use axum::extract::ws::Utf8Bytes;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::bots::Task;
 use super::protocol::ServerMsg;
 use super::room::{Room, TICK};
+use super::table::{simulate, RoomError};
 
 /// Outgoing queue of one socket. Bounded so a stuck client cannot grow memory.
 pub type Tx = mpsc::Sender<Utf8Bytes>;
@@ -39,8 +41,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[derive(Default)]
 pub struct Hub {
+    planning: tokio::sync::Semaphore,
     next_conn: AtomicU64,
     conns: Mutex<HashMap<Uuid, Vec<(u64, Tx)>>>,
     rooms: Mutex<HashMap<Uuid, RoomHandle>>,
@@ -48,7 +50,7 @@ pub struct Hub {
 
 impl Hub {
     pub fn new() -> Self {
-        Self::default()
+        Self { planning: tokio::sync::Semaphore::new(1), next_conn: AtomicU64::default(), conns: Mutex::default(), rooms: Mutex::default() }
     }
 
     /// Registers a socket. Returns its id and whether it is the user's first one.
@@ -116,6 +118,56 @@ impl Hub {
         (handle, new)
     }
 
+    /// Works out what a bot does without holding up its room, then does it, unless the table has changed since.
+    async fn run_bot(&self, room: &RoomHandle, task: Task) -> Result<(), RoomError> {
+        match task {
+            Task::Plan { table, seq, game, level, seed } => {
+                // One at a time: a plan tries dozens of shots, and the server is small.
+                let Ok(_turn) = self.planning.acquire().await else { return Ok(()) };
+                let Ok(mv) = tokio::task::spawn_blocking(move || pool_core::bot::choose(&game, level, seed)).await else { return Ok(()) };
+                room.lock().await.bot_planned(table, seq, &mv, Instant::now())
+            }
+            Task::Shoot { table, seq, rolling } => {
+                let Ok((rolling, done)) = tokio::task::spawn_blocking(move || {
+                    let done = simulate(&rolling);
+                    (rolling, done)
+                })
+                .await
+                else {
+                    return Ok(());
+                };
+                let (sim, outcome, after) = done?;
+                let mut room = room.lock().await;
+                let now = Instant::now();
+                let t = room.table(table)?;
+                // Somebody threw something first: the bot looks at the table again.
+                if t.seq != seq || t.check_turn(rolling.user, now).is_err() {
+                    return Ok(());
+                }
+                room.took_shot(table, *rolling, outcome, after, sim.duration, now)
+            }
+            Task::Item { table, seq, by, game, item } => {
+                let Ok((before, after, used)) = tokio::task::spawn_blocking(move || {
+                    let mut after = (*game).clone();
+                    let used = after.use_item(&item, false);
+                    (game, after, used)
+                })
+                .await
+                else {
+                    return Ok(());
+                };
+                let (sim, outcome) = used?;
+                let mut room = room.lock().await;
+                let now = Instant::now();
+                let t = room.table(table)?;
+                if t.seq != seq || t.check_item(by, item.item, now).is_err() {
+                    return Ok(());
+                }
+                room.used_item(table, by, item, *before, after, outcome, sim.duration, now)
+            }
+        }
+    }
+
     /// Keeps a room going (clocks, positions) until it has been empty for a while.
     pub fn run_room(self: &Arc<Self>, id: Uuid, room: &RoomHandle) {
         let (hub, room) = (Arc::clone(self), Arc::clone(room));
@@ -124,10 +176,22 @@ impl Hub {
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tick.tick().await;
-                if room.lock().await.tick(Instant::now()) {
-                    lock(&hub.rooms).remove(&id);
-                    tracing::debug!(%id, "closed an empty room");
-                    return;
+                let tasks = {
+                    let mut room = room.lock().await;
+                    if room.tick(Instant::now()) {
+                        lock(&hub.rooms).remove(&id);
+                        tracing::debug!(%id, "closed an empty room");
+                        return;
+                    }
+                    std::mem::take(&mut room.tasks)
+                };
+                for task in tasks {
+                    let (hub, room) = (Arc::clone(&hub), Arc::clone(&room));
+                    tokio::spawn(async move {
+                        if let Err(e) = hub.run_bot(&room, task).await {
+                            tracing::warn!(error = %e, %id, "a bot could not play");
+                        }
+                    });
                 }
             }
         });

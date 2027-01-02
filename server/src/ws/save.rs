@@ -25,7 +25,7 @@ fn job_name(job: &Job) -> &'static str {
         Job::Table(Save::Begin { .. }) => "a new rack",
         Job::Table(Save::State { .. }) => "a shot",
         Job::Table(Save::Drop { .. }) => "an unfinished rack",
-        Job::Table(Save::Finish { .. }) => "a result",
+        Job::Table(Save::Finish { .. } | Save::PayBotRack { .. }) => "a result",
         Job::Member(_) | Job::Ban(_) => "a member",
         Job::Meta { .. } | Job::Seen | Job::Close => "the room",
     }
@@ -120,6 +120,16 @@ async fn write_table(state: &AppState, room: Uuid, save: Save) -> sqlx::Result<(
                 .await?;
             for p in pay {
                 pay_one(state, id, p).await;
+            }
+        }
+        Save::PayBotRack { pay } => {
+            for Pay { user, rewards } in pay {
+                match economy::grant_bot_rack(db, user, rewards).await {
+                    Ok(grant) => {
+                        state.hub.send_to_user(user, &ServerMsg::Rewards { grant: Box::new(grant) });
+                    }
+                    Err(e) => tracing::error!(error = %e, %user, "could not pay a rack with a bot"),
+                }
             }
         }
     }

@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::hub::{encode, push, RoomHandle, Tx};
 use super::protocol::{ClientMsg, ServerMsg, PROTOCOL};
 use super::room::{Conn, Room};
-use super::table::{item_block, sanitize_shot, Rolling, RoomError};
+use super::table::{sanitize_shot, simulate, Rolling, RoomError};
 use crate::db::{User, UserRow};
 use crate::error::AppError;
 use crate::{economy, friends, rooms, AppState};
@@ -270,7 +270,9 @@ impl Session {
                 let cue = [angle, power.clamp(0.0, 1.0), spin_x.clamp(-1.0, 1.0), spin_y.clamp(-1.0, 1.0)];
                 self.quiet(|room, me| room.set_aim(me, cue)).await
             }
-            ClientMsg::TableOpen { table, setup } => self.act(|room, me, now| room.open_table(me, table, setup, now)).await,
+            ClientMsg::TableOpen { table, setup, bots } => self.act(|room, me, now| room.open_table(me, table, setup, bots, now)).await,
+            ClientMsg::BotAdd { side, level } => self.act(|room, me, now| room.my_table(me)?.add_bot(me, side, level, now)).await,
+            ClientMsg::BotRemove { user_id } => self.act(|room, me, now| room.my_table(me)?.remove_bot(me, user_id, now)).await,
             ClientMsg::TableSit { table, side } => self.act(|room, me, now| room.sit(me, table, side, now)).await,
             ClientMsg::TableQueue { table, on } => self.act(|room, me, now| room.line_up(me, table, on, now)).await,
             ClientMsg::TableAnswer { user_id, yes } => self.act(|room, me, now| room.answer(me, user_id, yes, now)).await,
@@ -454,17 +456,8 @@ impl Session {
         // On a rule error pool-core leaves the game untouched, and so do we.
         let (sim, outcome, after) = self.run_shot(&rolling).await?;
 
-        let now = Instant::now();
-        let before = Box::new(rolling.before.clone());
-        let shooter = outcome.shooter;
-        let t = room.my_table(me)?;
-        t.apply(rolling, after, sim.duration, now);
-        let (table, seq, up, clock) = (t.no, t.seq, t.up(), t.clock_left(now));
-        let Some(state) = t.game.clone().map(Box::new) else { return Ok(()) };
-        room.broadcast(&ServerMsg::Shot { table, shot, seq, shooter, by: me, state_before: before });
-        room.broadcast(&ServerMsg::ShotResult { table, seq, state, outcome, up, clock });
-        room.flush(now);
-        Ok(())
+        let table = room.my_table(me)?.no;
+        Ok(room.took_shot(table, rolling, outcome, after, sim.duration, Instant::now())?)
     }
 
     /// Something a player threw hit a rolling ball: the shot is run again with it.
@@ -492,15 +485,9 @@ impl Session {
 
     /// The sim is CPU-bound (a few ms); keep it off the async workers.
     async fn run_shot(&self, rolling: &Rolling) -> Result<(SimResult, ShotOutcome, Game), WsError> {
-        let (mut game, shot, knocks) = (rolling.before.clone(), rolling.shot, rolling.knocks.clone());
-        let (applied, game) = tokio::task::spawn_blocking(move || {
-            let applied = game.apply_shot_knocked(&shot, &knocks, false);
-            (applied, game)
-        })
-        .await
-        .map_err(|_| WsError::Msg("server error"))?;
-        let (sim, outcome) = applied.map_err(RoomError::from)?;
-        Ok((sim, outcome, game))
+        let rolling = rolling.clone();
+        let done = tokio::task::spawn_blocking(move || simulate(&rolling)).await.map_err(|_| WsError::Msg("server error"))?;
+        Ok(done.map_err(RoomError::from)?)
     }
 
     async fn use_item(&mut self, item: Item, x: f64, z: f64) -> Result<(), WsError> {
@@ -547,12 +534,7 @@ impl Session {
             }
         }
 
-        let now = Instant::now();
-        let t = room.table(table)?;
-        t.apply_item(state_after.clone(), item_block(item, sim.duration), now);
-        let seq = t.seq;
-        room.broadcast(&ServerMsg::ItemUsed { table, by: me, seq, item_use, state_before: Box::new(before), state: Box::new(state_after), outcome });
-        room.flush(now);
+        room.used_item(table, me, item_use, before, state_after, outcome, sim.duration, Instant::now())?;
         drop(room);
 
         if !item.is_free() {

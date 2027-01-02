@@ -232,7 +232,15 @@
   }
 }
 
-@media (max-width: 480px) {
+/* Sideways: beside the crouch button, not over it. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .chat[data-touch]:not([data-typing]) {
+    left: calc(max(12px, env(safe-area-inset-left)) + 84px);
+  }
+}
+
+/* Half a phone is too narrow for a name, a bot's level and its button. */
+@media (max-width: 480px), (max-height: 520px) {
   .sides {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -102,6 +102,7 @@ export function setTableInfo(table: number, patch: Partial<TableInfo>): void {
 
 export const displayName = (u: PublicUser | undefined | null): string => u?.username ?? "Player";
 
+export const isHuman = (p: RoomPerson): boolean => !p.bot;
 export const personById = (id: string | null | undefined): RoomPerson | undefined => (id ? useHall.getState().people.find((p) => p.user.id === id) : undefined);
 export const nameById = (id: string | null | undefined): string => displayName(personById(id)?.user);
 

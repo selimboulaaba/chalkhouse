@@ -1,5 +1,6 @@
 //! Realtime: `GET /ws` upgrade, presence, and rooms.
 
+pub mod bots;
 pub mod hub;
 pub mod protocol;
 pub mod props;

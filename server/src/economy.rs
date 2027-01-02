@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
 use axum::Json;
+use pool_core::bot::BotLevel;
 use pool_core::consts::{EIGHT, NINE};
 use pool_core::economy::{level_for_xp, level_up_chips, rewards, RewardLine, Rewards};
 use pool_core::sabotage::MAX_ATTACKS_PER_RACK;
@@ -127,13 +128,16 @@ fn price_purchase(catalog: &Catalog, kind: &str, id: &str, qty: i64) -> Result<P
 }
 
 /// Percent of the online payout for beating (or losing to) this bot.
-fn solo_percent(level: &str) -> Option<u32> {
+pub fn bot_percent(level: BotLevel) -> u32 {
     match level {
-        "easy" => Some(30),
-        "medium" => Some(50),
-        "hard" => Some(75),
-        _ => None,
+        BotLevel::Easy => 30,
+        BotLevel::Medium => 50,
+        BotLevel::Hard => 75,
     }
+}
+
+fn solo_percent(level: &str) -> Option<u32> {
+    serde_json::from_value(level.into()).ok().map(bot_percent)
 }
 
 /// Could this table be the end of its game? Returns the fewest shots that takes too.
@@ -506,29 +510,56 @@ pub async fn solo(
     let earned = solo_rewards(body.game, percent).map_err(AppError::bad_request)?;
 
     let mut tx = state.db.begin().await?;
-    // The lock makes parallel submissions count each other's payouts.
-    let xp = lock_user(&mut tx, me.user.id).await?;
-    // clock_timestamp, not now(): this transaction may have started before the previous payout.
-    let recent = sqlx::query_as::<_, SoloCount>(
-        "SELECT count(*) AS today, \
-                COALESCE(bool_or(created_at > clock_timestamp() - make_interval(secs => $2)), false) AS just_now \
-         FROM reward_ledger WHERE user_id = $1 AND match_id IS NULL AND created_at > clock_timestamp() - interval '1 day'",
-    )
-    .bind(me.user.id)
-    .bind(f64::from(SOLO_SPACING_SECONDS))
-    .fetch_one(&mut *tx)
-    .await?;
-    if recent.today >= SOLO_PER_DAY {
-        return Err(AppError::TooManyRequests(format!("only {SOLO_PER_DAY} racks a day pay against the bot")));
-    }
-    if recent.just_now {
-        return Err(AppError::TooManyRequests("that was quick: racks against the bot pay once a minute".into()));
+    let (xp, limit) = bot_limit(&mut tx, me.user.id).await?;
+    if let Some(reason) = limit {
+        return Err(AppError::TooManyRequests(reason));
     }
     let grant = pay(&mut tx, me.user.id, None, xp, earned)
         .await?
         .ok_or_else(|| AppError::conflict("that rack was already paid"))?;
     tx.commit().await?;
     Ok(Json(grant))
+}
+
+/// Locks the player's row. Returns their XP, and why the next rack against a bot pays nothing, if it doesn't.
+async fn bot_limit(tx: &mut Transaction<'_, Postgres>, user: Uuid) -> sqlx::Result<(i32, Option<String>)> {
+    // The lock makes parallel submissions count each other's payouts.
+    let xp = lock_user(tx, user).await?;
+    // clock_timestamp, not now(): this transaction may have started before the previous payout.
+    let recent = sqlx::query_as::<_, SoloCount>(
+        "SELECT count(*) AS today, \
+                COALESCE(bool_or(created_at > clock_timestamp() - make_interval(secs => $2)), false) AS just_now \
+         FROM reward_ledger WHERE user_id = $1 AND match_id IS NULL AND created_at > clock_timestamp() - interval '1 day'",
+    )
+    .bind(user)
+    .bind(f64::from(SOLO_SPACING_SECONDS))
+    .fetch_one(&mut **tx)
+    .await?;
+    let limit = if recent.today >= SOLO_PER_DAY {
+        Some(format!("only {SOLO_PER_DAY} racks a day pay against the bot"))
+    } else if recent.just_now {
+        Some("that was quick: racks against the bot pay once a minute".into())
+    } else {
+        None
+    };
+    Ok((xp, limit))
+}
+
+/// Pays `user` for a rack with a bot in a room. It counts as one of the day's bot racks.
+pub async fn grant_bot_rack(db: &PgPool, user: Uuid, rewards: Rewards) -> sqlx::Result<RewardGrant> {
+    let mut tx = db.begin().await?;
+    let (xp, limit) = bot_limit(&mut tx, user).await?;
+    let paid = if limit.is_none() { pay(&mut tx, user, None, xp, rewards).await? } else { None };
+    let grant = match paid {
+        Some(grant) => grant,
+        // Not recorded: it must not use up one of the racks that pay.
+        None => {
+            let reason = limit.unwrap_or_else(|| "this rack was already paid".into());
+            RewardGrant { rewards: no_rewards(&reason), levels_gained: 0, level_chips: 0, profile: load_profile(&mut *tx, user).await? }
+        }
+    };
+    tx.commit().await?;
+    Ok(grant)
 }
 
 #[cfg(test)]

@@ -226,7 +226,7 @@
   .switch::before {
     content: "";
     position: absolute;
-    inset: -8px -6px;
+    inset: -8px 0;
   }
 
   .swatchSm {

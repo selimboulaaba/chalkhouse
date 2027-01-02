@@ -6,7 +6,7 @@ import type { RewardGrant } from "@/lib/economy";
 import { parseRules } from "@/lib/games";
 import { useProfile } from "@/lib/profile";
 import { useSession } from "@/lib/session";
-import { PROTOCOL, type ClientMessage, type MoveJson, type RoomPerson, type ServerMessageOf, type ServerMessageType, type TableMode } from "@/lib/types";
+import { PROTOCOL, type BotLevel, type ClientMessage, type MoveJson, type RoomPerson, type ServerMessageOf, type ServerMessageType, type TableMode } from "@/lib/types";
 import { handModel } from "../scene/items/ItemModel";
 import { PROP_DELAY, propSync } from "../scene/room/propSync";
 import { roomToast, useRoom } from "../scene/room/store";
@@ -17,7 +17,7 @@ import { performOther } from "./emotes";
 import { nearestTable } from "./geometry";
 import { startGesture } from "./gestures";
 import { sentence } from "./items";
-import { addChat, displayName, inMs, nameById, personById, resetHall, seatOf, setTableInfo, useHall } from "./hallStore";
+import { addChat, displayName, inMs, isHuman, nameById, personById, resetHall, seatOf, setTableInfo, useHall } from "./hallStore";
 import { keep } from "./keep";
 import type { GameState, ItemUse, ItemOutcome, ShotOutcome } from "./pool";
 import type { Rules } from "@/lib/games";
@@ -124,8 +124,15 @@ class Hall {
 
   // ---- What you ask for -------------------------------------------------------
 
-  open(table: number, rules: Rules, mode: TableMode, sabotage: boolean): void {
-    this.send({ t: "table_open", table, rules, mode, sabotage });
+  /** `bots` of this level take every place that's left. */
+  open(table: number, rules: Rules, mode: TableMode, sabotage: boolean, bots?: BotLevel): void {
+    this.send({ t: "table_open", table, rules, mode, sabotage, ...(bots && { bots }) });
+  }
+  addBot(side: number, level: BotLevel): void {
+    this.send({ t: "bot_add", side, level });
+  }
+  removeBot(userId: string): void {
+    this.send({ t: "bot_remove", user_id: userId });
   }
   sit(table: number, side?: number): void {
     this.send({ t: "table_sit", table, ...(side !== undefined && { side }) });
@@ -181,10 +188,10 @@ class Hall {
     if (director.still) director.syncSeats();
   }
 
-  /** Somebody came or left. */
+  /** Somebody came or left. Bots come with their game, which is news enough. */
   private news(before: RoomPerson[], now: RoomPerson[]): void {
     if (before.length === 0) return;
-    for (const p of now) {
+    for (const p of now.filter(isHuman)) {
       const was = before.find((b) => b.user.id === p.user.id);
       const { tables } = useHall.getState();
       const seat = seatOf(tables, p.user.id);
@@ -192,7 +199,7 @@ class Hall {
       else if (was.connected && !p.connected && seat && tables[seat.table].stage === "playing" && seat.table === useGame.getState().table)
         roomToast(`${displayName(p.user)} lost the connection. They have 2 minutes to come back.`);
     }
-    for (const b of before) if (!now.some((p) => p.user.id === b.user.id)) roomToast(`${displayName(b.user)} left.`);
+    for (const b of before.filter(isHuman)) if (!now.some((p) => p.user.id === b.user.id)) roomToast(`${displayName(b.user)} left.`);
   }
 
   private onMove(v: MoveJson): void {
