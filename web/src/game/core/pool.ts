@@ -116,7 +116,9 @@ export type BotMove = { place: V2 | null; shot: Shot };
 let ready: Promise<unknown> | null = null;
 
 export function loadEngine(): Promise<unknown> {
-  ready ??= init({ module_or_path: "/wasm/pool_core_bg.wasm" });
+  // Without a path it takes the file next to pool_core.js, which the build gives a name of its own per version.
+  // That way this code never gets the engine of another one.
+  ready ??= init();
   return ready;
 }
 

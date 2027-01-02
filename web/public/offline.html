@@ -16,8 +16,8 @@
       addEventListener("online", function () { location.reload(); });
     </script>
     <style>
-      :root { color-scheme: dark; --page: #111113; --text: #f5f5f6; --text-2: #b8b8c0; --solid: #ff6b55; --on-solid: #1a0603; }
-      [data-theme="light"] { color-scheme: light; --page: #f1f1f2; --text: #141416; --text-2: #505057; --solid: #d2301a; --on-solid: #ffffff; }
+      :root { color-scheme: dark; --page: #111113; --text: #f5f5f6; --text-2: #b8b8c0; --solid: #ff6b55; --on-solid: #1a0603; --well: #2a2a2f; --pick: #f5f5f6; --on-pick: #141416; }
+      [data-theme="light"] { color-scheme: light; --page: #f1f1f2; --text: #141416; --text-2: #505057; --solid: #d2301a; --on-solid: #ffffff; --well: #e2e2e5; --pick: #141416; --on-pick: #ffffff; }
       body {
         box-sizing: border-box; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 24px;
         display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
@@ -29,13 +29,72 @@
         min-height: 52px; padding: 0 28px; border: 0; border-radius: 999px; cursor: pointer;
         background: var(--solid); color: var(--on-solid); font: inherit; font-weight: 700;
       }
-      button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+      button.second { background: var(--well); color: var(--text); }
+      button:focus-visible, :focus-visible + span { outline: 3px solid var(--text); outline-offset: 3px; }
+      button.plain { min-height: 44px; background: none; color: var(--text-2); }
+      [hidden] { display: none; }
+      form { display: grid; justify-items: center; gap: 20px; }
+      form p { margin-bottom: 8px; }
+      fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+      legend { margin: 0 auto 8px; padding: 0; font-weight: 700; }
+      .pills { display: flex; padding: 5px; border-radius: 999px; background: var(--well); }
+      .pills label { position: relative; cursor: pointer; }
+      .pills input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+      .pills span { display: block; padding: 9px 20px; border-radius: 999px; color: var(--text-2); font-weight: 700; }
+      .pills :checked + span { background: var(--pick); color: var(--on-pick); }
+      .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
     </style>
   </head>
   <body>
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Chalkhouse" width="120" aria-hidden="true"><path fill="#FF5A43" d="M53.92 216A112 112 0 1 1 202.08 216H178V134A50 50 0 0 0 78 134V216Z"/><path fill="currentColor" d="M88 176a40 40 0 1 0 80 0a40 40 0 1 0 -80 0Z"/></svg>
     <h1>You&rsquo;re offline</h1>
-    <p>Chalkhouse needs the internet. It opens by itself when you&rsquo;re connected again.</p>
-    <button type="button" onclick="location.reload()">Try again</button>
+    <div id="wait">
+      <p>Chalkhouse needs the internet. It opens by itself when you&rsquo;re connected again.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </div>
+    <!-- Only when sw.js has saved the game. -->
+    <form id="play" action="/play/solo" hidden>
+      <p>You can still play the house bot. Friends and the shop are back when you&rsquo;re connected.</p>
+      <fieldset>
+        <legend>Game</legend>
+        <div class="pills">
+          <label><input type="radio" name="game" value="eight_ball" checked /><span>8-ball</span></label>
+          <label><input type="radio" name="game" value="nine_ball" /><span>9-ball</span></label>
+          <label><input type="radio" name="game" value="snooker" /><span>Snooker</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Bot level</legend>
+        <div class="pills">
+          <label><input type="radio" name="level" value="easy" /><span>Easy</span></label>
+          <label><input type="radio" name="level" value="medium" checked /><span>Medium</span></label>
+          <label><input type="radio" name="level" value="hard" /><span>Hard</span></label>
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button name="mode" value="bot">Play the bot</button>
+        <button name="mode" value="practice" class="second">Practice alone</button>
+      </div>
+      <button type="button" class="plain" onclick="location.reload()">Try to connect again</button>
+    </form>
+    <script>
+      // The same choices as on the home page (sabotagePref.ts).
+      try {
+        var game = localStorage.getItem("chalkhouse-game") || "eight_ball";
+        var pick = document.querySelector('input[value="' + (game.indexOf("snooker") === 0 ? "snooker" : game) + '"]');
+        if (pick) {
+          pick.checked = true;
+          // 10 and 6 reds too.
+          if (pick.value === "snooker") pick.value = game;
+        }
+        if (localStorage.getItem("chalkhouse-sabotage") === "off")
+          document.getElementById("play").insertAdjacentHTML("beforeend", '<input type="hidden" name="sabotage" value="0" />');
+      } catch (e) {}
+      if (window.caches)
+        caches.match("/play/solo", { ignoreVary: true }).then(function (page) {
+          document.getElementById("play").hidden = !page;
+          document.getElementById("wait").hidden = !!page;
+        });
+    </script>
   </body>
 </html>

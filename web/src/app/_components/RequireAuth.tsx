@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Button, IconRefresh, Panel, Spinner } from '@/ui';
 import { useSession } from '@/lib/session';
 import type { User } from '@/lib/types';
+import { PlayBotLink } from './SabotageSwitch';
 import styles from './site.module.css';
 
 interface RequireAuthProps {
@@ -39,9 +40,15 @@ export function RequireAuth({ children, allowNoUsername }: RequireAuthProps) {
         <Panel padding="lg" className={styles.gatePanel}>
           <h1 className={styles.gateTitle}>The hall is closed right now</h1>
           <p className={styles.gateText}>We can&rsquo;t reach the Chalkhouse server. Check your connection, then try again.</p>
-          <Button icon={<IconRefresh size={18} />} onClick={() => void refresh()}>
-            Try again
-          </Button>
+          <div className={styles.gateActions}>
+            <Button icon={<IconRefresh size={18} />} onClick={() => void refresh()}>
+              Try again
+            </Button>
+            {/* The bot runs on the player's device. */}
+            <PlayBotLink variant="secondary" size="md">
+              Play the bot
+            </PlayBotLink>
+          </div>
         </Panel>
       </div>
     );

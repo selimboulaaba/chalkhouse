@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { api, ApiError } from './api';
-import type { User } from './types';
+import type { Avatar, User } from './types';
 
 interface SessionState {
   user: User | null;
@@ -17,11 +17,18 @@ interface SessionState {
 
 const ACCOUNT_KEY = 'ch-has-account';
 
-/** Remembers that this browser is signed in, for when the server can't be asked. */
-function rememberAccount(yes: boolean) {
+const PLAYER_KEY = 'ch-player';
+
+/** Remembers who is signed in on this browser, for when the server can't be asked. */
+function rememberAccount(user: User | null) {
   try {
-    if (yes) window.localStorage.setItem(ACCOUNT_KEY, '1');
-    else window.localStorage.removeItem(ACCOUNT_KEY);
+    if (user) {
+      window.localStorage.setItem(ACCOUNT_KEY, '1');
+      window.localStorage.setItem(PLAYER_KEY, JSON.stringify({ username: user.username, avatar: user.avatar }));
+    } else {
+      window.localStorage.removeItem(ACCOUNT_KEY);
+      window.localStorage.removeItem(PLAYER_KEY);
+    }
   } catch {
     // Storage blocked: an unreachable server then looks like being signed out.
   }
@@ -38,6 +45,16 @@ export function accountUnreachable(): boolean {
   }
 }
 
+/** The signed-in player's name and look while the server is unreachable, for playing the bot offline. */
+export function offlinePlayer(): { username: string | null; avatar: Avatar } | null {
+  if (!accountUnreachable()) return null;
+  try {
+    return JSON.parse(window.localStorage.getItem(PLAYER_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
 let inflight: Promise<User | null> | null = null;
 
 export const useSession = create<SessionState>((set) => ({
@@ -49,13 +66,13 @@ export const useSession = create<SessionState>((set) => ({
     inflight = api.me
       .get()
       .then((user) => {
-        rememberAccount(!!user);
+        rememberAccount(user);
         set({ user, loading: false, offline: false });
         return user;
       })
       .catch((err: unknown) => {
         const offline = err instanceof ApiError && (err.isNetwork || err.status >= 500);
-        if (!offline) rememberAccount(false);
+        if (!offline) rememberAccount(null);
         set({ user: null, loading: false, offline });
         return null;
       })
@@ -65,7 +82,7 @@ export const useSession = create<SessionState>((set) => ({
     return inflight;
   },
   setUser: (user) => {
-    rememberAccount(!!user);
+    rememberAccount(user);
     set({ user, loading: false, offline: false });
   },
   logout: async () => {
@@ -74,7 +91,7 @@ export const useSession = create<SessionState>((set) => ({
     } catch {
       // The cookie may already be gone; the local state still resets.
     }
-    rememberAccount(false);
+    rememberAccount(null);
     set({ user: null, loading: false, offline: false });
   },
 }));

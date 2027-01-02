@@ -3,12 +3,12 @@
 import { Suspense, useEffect, type ReactNode } from 'react';
 import { ToastProvider } from '@/ui';
 import { watchInstall } from '@/lib/install';
+import { startOffline } from '@/lib/offline';
 import { useProfile } from '@/lib/profile';
 import { useSession } from '@/lib/session';
 import { hydrateSettings, useSettings } from '@/lib/settings';
 import { applyTheme } from '@/lib/theme';
 import { realtime } from '@/lib/realtime';
-import { BUILD_ID } from '@/lib/update';
 import { AppUpdate } from './AppUpdate';
 import { RealtimeBridge } from './RealtimeBridge';
 
@@ -52,17 +52,15 @@ function ThemeSync() {
   return null;
 }
 
-/** Makes the site installable, and registers the worker behind the offline page. */
+/** Offers to install the site as an app, and keeps the bot playable offline. */
 function AppInstall() {
   useEffect(() => {
-    // Not in development: a worker stays in the browser and would sit in front of whatever runs on this port next.
-    if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
-      // The id makes each deploy save its own offline page.
-      navigator.serviceWorker.register(`/sw.js?v=${BUILD_ID}`).catch(() => {
-        // Only the offline page is missing then.
-      });
-    }
-    return watchInstall();
+    const stopInstall = watchInstall();
+    const stopOffline = startOffline();
+    return () => {
+      stopInstall();
+      stopOffline();
+    };
   }, []);
   return null;
 }

@@ -109,8 +109,12 @@ the landing page, and only where the browser can do it:
 deployed version. An app that stays open checks `/version` and reloads when the player opens another page or comes back
 after half an hour; if they stay on one page, it shows an Update button. It never reloads during a game. See `web/src/lib/update.ts`.
 
-It needs HTTPS or localhost. `web/public/sw.js` only keeps the page shown without a connection (`offline.html`), and
-isn't used by `npm run dev`. The name, colors and icons are in `web/src/app/manifest.ts`.
+**Offline.** The bot and practice work without a connection; friends, online games and the shop don't. For signed-in players and
+in the installed app, `web/public/sw.js` saves the game in the background (about 10 MB) after each deploy. That copy is only
+used when the network fails. Offline racks pay no chips to signed-in players, and only the free spit is in their pockets,
+because the server keeps both.
+
+It needs HTTPS or localhost, and `npm run dev` doesn't use the service worker. The name, colors and icons are in `web/src/app/manifest.ts`.
 
 ## Versions
 
