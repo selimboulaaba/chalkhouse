@@ -3,11 +3,16 @@
 // Moves players who keep the app open to a new version after a deploy. Loading a page always gets the
 // deployed version, so an update is a reload. Never in the middle of a game.
 
-/** Different for every deploy. next.config.ts writes it in at build time. */
+// next.config.ts writes both in at build time.
+
+/** The version players see, like 1.4.0. */
+export const VERSION = process.env.APP_VERSION ?? '';
+/** Different for every deploy, also when the same version is deployed again. */
 export const BUILD_ID = process.env.BUILD_ID ?? '';
 
 interface Deployed {
   build: string;
+  version: string;
 }
 
 const CHECK_EVERY_MS = 5 * 60_000;
@@ -54,7 +59,7 @@ export async function updateOnNavigation(): Promise<void> {
 }
 
 /** Looks for a new version while a page stays open. `onFound` offers it to the player. Returns the cleanup. */
-export function watchForUpdate(onFound: () => void): () => void {
+export function watchForUpdate(onFound: (version: string) => void): () => void {
   let hiddenAt: number | null = null;
 
   const check = async (away = 0) => {
@@ -62,7 +67,7 @@ export function watchForUpdate(onFound: () => void): () => void {
     const found = await newVersion();
     if (!found || playing()) return;
     if (away >= LONG_AWAY_MS) reloadFor(found);
-    onFound();
+    onFound(found.version);
   };
   const onVisibility = () => {
     if (document.hidden) {

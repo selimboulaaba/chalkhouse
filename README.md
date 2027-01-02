@@ -112,6 +112,21 @@ after half an hour; if they stay on one page, it shows an Update button. It neve
 It needs HTTPS or localhost. `web/public/sw.js` only keeps the page shown without a connection (`offline.html`), and
 isn't used by `npm run dev`. The name, colors and icons are in `web/src/app/manifest.ts`.
 
+## Versions
+
+Every push to `main` is a release with its own version. `web/scripts/version.mjs` works it out from the commits since 1.0.0,
+so there is no number to edit. A merged pull request is one release, and counts as the biggest change in it:
+
+| Commit message starts with | Version | In "What's new" |
+|---|---|---|
+| `feat:` or `Add` | 1.4.2 → 1.5.0 | New |
+| `fix:` or `Fix` | 1.4.2 → 1.4.3 | Fixed |
+| `feat!:`, or `BREAKING CHANGE:` in the text | 1.4.2 → 2.0.0 | New |
+| anything else, like `chore:` | 1.4.2 → 1.4.3 | not shown |
+
+Players see the version and "What's new" at the bottom of Settings. `.github/workflows/release.yml` tags each one on GitHub and
+writes its release notes. To undo a bad release, use Instant Rollback on Vercel, or revert the commit, which makes a new version.
+
 ## Controls
 
 | Walking | |

@@ -21,11 +21,11 @@ export function AppUpdate() {
 
   useEffect(
     () =>
-      watchForUpdate(() =>
+      watchForUpdate((version) =>
         toast.show({
           id: 'update',
           icon: <IconRefresh size={18} />,
-          title: 'A new version is ready',
+          title: `Version ${version} is ready`,
           description: 'It takes a second.',
           duration: Infinity,
           actions: [{ label: 'Update', onClick: () => window.location.reload() }],

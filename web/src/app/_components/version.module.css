@@ -1,0 +1,45 @@
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  min-height: 44px;
+  color: var(--text-2);
+  font-size: var(--fs-0);
+}
+
+.releases {
+  display: grid;
+  gap: 32px;
+}
+
+.version {
+  color: var(--text);
+  font-size: var(--fs-2);
+}
+
+.date {
+  margin-top: 6px;
+  font-size: var(--fs-0);
+}
+
+.changes {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes li {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  color: var(--text);
+}
+
+.changes li > :first-child {
+  justify-self: start;
+}
