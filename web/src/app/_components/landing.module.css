@@ -123,6 +123,27 @@
   font-weight: 700;
 }
 
+/* The same table as one panel among others (the home page). Its balls are 15px, so its pockets are too. */
+.compact {
+  min-height: 520px;
+  padding: 44px 40px;
+  --hole: 31px;
+}
+
+.compact .tally {
+  left: calc(50% + 48px);
+  right: 56px;
+  bottom: 22px;
+  min-width: 0;
+  text-align: right;
+}
+
+.compact .grip {
+  width: 68px;
+  height: 68px;
+  margin: -34px 0 0 -34px;
+}
+
 /* ---------- Type ---------- */
 .bigTitle {
   max-width: 13em;
@@ -402,6 +423,16 @@
     align-items: flex-start;
     min-height: 0;
     padding: 60px 28px 440px;
+    /* HeroTable reads this: the balls go under the text. */
+    --upright: 1;
+  }
+
+  /* Still wide enough to play across. */
+  .compact {
+    align-items: center;
+    min-height: 520px;
+    padding: 44px 40px;
+    --upright: 0;
   }
 
   .heroText {
@@ -419,6 +450,11 @@
     text-align: center;
   }
 
+  .compact .tally {
+    justify-content: flex-end;
+    padding: 0;
+  }
+
   .roomHead,
   .friends,
   .sabotageHead,
@@ -428,6 +464,22 @@
 }
 
 @media (max-width: 760px) {
+  .compact {
+    align-items: flex-start;
+    min-height: 0;
+    padding: 48px 24px 364px;
+    --hole: 28px;
+    --upright: 1;
+  }
+
+  .compact .tally {
+    left: 24px;
+    right: 24px;
+    bottom: 298px;
+    justify-content: center;
+    text-align: center;
+  }
+
   .heroTitle {
     font-size: clamp(1.75rem, 9.1vw, 3.6rem);
     line-height: 1.06;
