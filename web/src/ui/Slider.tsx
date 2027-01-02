@@ -69,6 +69,7 @@ export function Slider({
   const areaRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const latest = useRef(value);
+  const before = useRef(value);
   useLayoutEffect(() => {
     latest.current = value;
   }, [value]);
@@ -104,6 +105,7 @@ export function Slider({
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus({ preventScroll: true });
     setDragging(true);
+    before.current = latest.current;
     update(fromPointer(e));
   };
 
@@ -116,6 +118,13 @@ export function Slider({
     if (!dragging) return;
     setDragging(false);
     onChangeEnd?.(latest.current);
+  };
+
+  /** The touch turned out to be a scroll: put the value back. */
+  const cancelDrag = () => {
+    if (!dragging) return;
+    update(before.current);
+    endDrag();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -207,7 +216,7 @@ export function Slider({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerCancel={cancelDrag}
         onLostPointerCapture={endDrag}
         onKeyDown={onKeyDown}
       >
