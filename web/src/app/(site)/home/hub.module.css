@@ -38,50 +38,6 @@
   gap: 16px;
 }
 
-/* The left half of a table you can play (HeroTable); the balls have the right. */
-.bot {
-  position: relative;
-  /* Over the cue ball's grip, which is wider than the ball, but only where there is something to press. */
-  z-index: 1;
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  width: calc(56% - 42px);
-}
-
-.botTitle {
-  font-size: clamp(2.25rem, 3.4vw, 3rem);
-  line-height: 1;
-}
-
-.choice {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  max-width: 100%;
-  margin-top: 22px;
-  pointer-events: auto;
-}
-
-.choiceLabel {
-  font-size: var(--fs-0);
-  font-weight: 700;
-}
-
-.choiceText {
-  color: var(--text-2);
-  font-size: var(--fs-0);
-}
-
-.botActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 28px;
-  pointer-events: auto;
-}
-
 .friend {
   display: flex;
   flex-direction: column;
@@ -210,13 +166,6 @@
   }
 }
 
-/* Same width as the upright table in landing.module.css. */
-@media (max-width: 760px) {
-  .bot {
-    width: 100%;
-  }
-}
-
 @media (max-width: 600px) {
   /* The name of the room first; how full it is and the button go below when it's long. */
   .room > div {
@@ -225,25 +174,6 @@
 
   .roomCount {
     flex: 1;
-  }
-
-  .botActions {
-    width: 100%;
-  }
-
-  .botActions > * {
-    flex: 1 1 100%;
-  }
-
-  /* Every choice across the whole panel, in equal parts. */
-  .choice,
-  .choice .games {
-    width: 100%;
-    justify-items: stretch;
-  }
-
-  .choice [role="radiogroup"] {
-    display: grid;
   }
 
   .invite {

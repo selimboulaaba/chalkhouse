@@ -1,6 +1,6 @@
 'use client';
 
-// A panel that is a table you can play: the top of the landing page, and the bot panel on the home page.
+// A panel that is a table you can play: the top of the landing page, and of the bot panel on the home page.
 // Drag the cue ball back and let go: real collisions, six pockets, and the headline is a cushion.
 // It draws only while something moves.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
@@ -296,11 +296,11 @@ function moveGrip(el: HTMLElement, at: { x: number; y: number }) {
 
 interface HeroTableProps {
   children: ReactNode;
-  /** Id of the heading inside. */
-  labelledBy: string;
+  /** Id of the heading inside. Leave it out inside a section that has it already. */
+  labelledBy?: string;
   /** Whose rack is on the table. A new one sets the balls up again. */
   rules?: Rules;
-  /** A panel among others, not the top of a page. */
+  /** A low table at the top of a card, not the top of a page. */
   compact?: boolean;
 }
 
@@ -502,7 +502,9 @@ export function HeroTable({ children, labelledBy, rules = 'eight_ball', compact 
       <div className={styles.tally} data-cushion>
         <p aria-live="polite">
           {shots === 0
-            ? 'Go on, break. Drag the cue ball back and let go.'
+            ? compact
+              ? 'Drag the cue ball back to break.'
+              : 'Go on, break. Drag the cue ball back and let go.'
             : down === total
               ? `Table cleared in ${shots} ${shots === 1 ? 'shot' : 'shots'}`
               : `${down} down, ${total - down} to go`}

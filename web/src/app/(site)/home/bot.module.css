@@ -1,0 +1,153 @@
+/* A table you can play (HeroTable) with the choices for the real one under it.
+   The panel is anything from a phone to a whole tablet wide, so it lays itself out by its own width. */
+.panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+}
+
+.title {
+  position: relative;
+  width: fit-content;
+  font-size: clamp(2.25rem, 3.2vw, 2.75rem);
+  line-height: 1;
+}
+
+.setup {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 24px 20px 20px;
+}
+
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+}
+
+.label {
+  font-family: var(--font-ui);
+  font-size: var(--fs-0);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.rack {
+  height: 64px;
+}
+
+.aim {
+  height: 40px;
+}
+
+/* As high with the reds as without, so nothing moves when the game changes. */
+.about {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  min-height: 44px;
+  color: var(--text-2);
+  font-size: var(--fs-0);
+  line-height: 1.35;
+}
+
+.about > [role="radiogroup"] {
+  flex: none;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 20px;
+}
+
+/* The levels as tall as the sabotage tile beside them. */
+.pair > .group {
+  grid-template-rows: auto 1fr;
+  align-content: stretch;
+}
+
+.sabotage {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-inner);
+  background: var(--well);
+}
+
+.thrown {
+  display: flex;
+  gap: 10px;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.sabotage[data-off] .thrown {
+  opacity: 0.3;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.actions > :first-child {
+  flex: 1;
+}
+
+@container (max-width: 620px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 480px) {
+  .setup {
+    gap: 20px;
+    padding: 20px 8px 8px;
+  }
+
+  .rack {
+    height: 56px;
+  }
+
+  .setup [role="radio"] {
+    padding-inline: 2px;
+  }
+
+  /* Play has to be in reach without scrolling past decoration. */
+  .thrown {
+    display: none;
+  }
+
+  .about {
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .about > [role="radiogroup"] {
+    display: grid;
+  }
+
+  .actions {
+    flex-direction: column;
+  }
+
+  .actions > :first-child {
+    flex: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .title {
+    font-size: 1.75rem;
+  }
+}

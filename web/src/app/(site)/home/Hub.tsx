@@ -7,7 +7,6 @@ import {
   Avatar,
   Badge,
   Button,
-  IconPlay,
   IconRefresh,
   IconUserPlus,
   LinkButton,
@@ -18,19 +17,16 @@ import {
   useToast,
 } from '@/ui';
 import { api, errorMessage } from '@/lib/api';
-import { GAMES, gameName } from '@/lib/games';
+import { gameName } from '@/lib/games';
 import { useProfile } from '@/lib/profile';
 import { displayName } from '@/lib/session';
 import { SNOOKER_TABLE } from '@/game/core/rooms';
-import type { BotLevel, Friend, Invite, MatchSummary, RoomSummary, User } from '@/lib/types';
+import type { Friend, Invite, MatchSummary, RoomSummary, User } from '@/lib/types';
 import { RequireAuth } from '../../_components/RequireAuth';
 import { inviteFriendToNewRoom, relativeTime, useFriends, useHistory, useInvites, useRooms } from '../../_components/data';
-import { SabotageSwitch } from '../../_components/SabotageSwitch';
 import { LevelMeter } from '../../_components/Wallet';
-import { GamePicker } from '../../_components/GamePicker';
-import { HeroTable } from '../../_components/HeroTable';
 import { InstallCard } from '../../_components/InstallCard';
-import { botHref, LEVEL_OPTIONS, practiceHref, useLevelPref, useRulesPref, useSabotagePref } from '../../_components/sabotagePref';
+import { BotPanel } from './BotPanel';
 import site from '../../_components/site.module.css';
 import styles from './hub.module.css';
 
@@ -63,42 +59,6 @@ function HubContent({ user }: { user: User }) {
 }
 
 /* ---------------- Play ---------------- */
-
-/** A game on your own, with everything there is to choose about it in one place. */
-function BotPanel() {
-  const [level, setLevel] = useLevelPref();
-  const [sabotage] = useSabotagePref();
-  const [rules] = useRulesPref();
-  return (
-    <HeroTable labelledBy="bot-title" rules={rules} compact>
-      <div className={styles.bot}>
-        <h2 id="bot-title" className={styles.botTitle} data-cushion>
-          Play the house bot
-        </h2>
-        <div className={styles.choice} data-cushion>
-          <span className={styles.choiceLabel}>Game</span>
-          <GamePicker className={styles.games} />
-          <p className={styles.choiceText}>{GAMES.find((g) => g.id === rules)?.blurb}</p>
-        </div>
-        <div className={styles.choice} data-cushion>
-          <span className={styles.choiceLabel}>Bot level</span>
-          <SegmentedControl<BotLevel> aria-label="Bot level" options={LEVEL_OPTIONS} value={level} onChange={setLevel} />
-        </div>
-        <div className={styles.choice} data-cushion>
-          <SabotageSwitch />
-        </div>
-        <div className={styles.botActions} data-cushion>
-          <LinkButton href={botHref(level, sabotage, rules)} size="lg" icon={<IconPlay size={20} />}>
-            Play the bot
-          </LinkButton>
-          <LinkButton href={practiceHref(rules)} size="lg" variant="secondary">
-            Practice alone
-          </LinkButton>
-        </div>
-      </div>
-    </HeroTable>
-  );
-}
 
 /** A room of your own, or somebody else's with their code. */
 function RoomPanel() {

@@ -36,10 +36,11 @@ Components use only those, so they work on any surface in both themes. Every tex
 
 ## Shape and motion
 
-- Panels 28px, fields 16px, everything you press is a capsule or a circle. Only floating things cast a shadow.
+- Panels 28px, fields 16px, everything you press is a capsule or a circle. The one exception is a choice that is
+  drawn (`TileChoice`, 18px tiles): a rack for a game, the spread of the aim for a bot level. Only floating things cast a shadow.
 - Motion answers the player: buttons deepen on hover, balls roll. `prefers-reduced-motion` is respected.
-- The landing hero and the bot panel on the home page (`HeroTable.tsx`) are playable tables. On the home page the rack is
-  the chosen game's, and on phones there are no balls, only the choices. Mark an element `data-cushion` and balls bounce off it.
+- The landing hero and the top of the bot panel on the home page (`HeroTable.tsx`) are playable tables. On the home page
+  the rack is the chosen game's, and on phones there are no balls, only the title. Mark an element `data-cushion` and balls bounce off it.
 
 ## Layout
 
