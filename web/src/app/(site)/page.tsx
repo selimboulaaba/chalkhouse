@@ -47,6 +47,32 @@ const CONTROLS: Array<{ keys: string[]; text: string }> = [
   { keys: ["F"], text: "Pick up the TV. Yes, to throw it." },
 ];
 
+/** The same five for fingers. The stylesheet shows one of the two lists, so the page stays static. */
+const TOUCH_CONTROLS: typeof CONTROLS = [
+  { keys: ["Go to the table"], text: "One tap walks you to your shot. Use the stick to walk around yourself." },
+  { keys: ["Drag"], text: "Aim with a finger anywhere on the view. The Fine aim wheel does the last bit." },
+  { keys: ["Pull", "Let go"], text: "Pull the power bar down, let go to shoot." },
+  { keys: ["Tap", "Tap"], text: "Tap a sabotage item at any time, then tap where to throw it." },
+  { keys: ["Pick up"], text: "Walk up to the TV and pick it up. Yes, to throw it." },
+];
+
+function ControlList({ controls, className }: { controls: typeof CONTROLS; className: string }) {
+  return (
+    <dl className={`${styles.controlList} ${className}`}>
+      {controls.map((c) => (
+        <div key={c.text} className={styles.controlRow}>
+          <dt className={styles.controlKeys}>
+            {c.keys.map((k, i) => (
+              <Kbd key={i}>{k}</Kbd>
+            ))}
+          </dt>
+          <dd className={styles.controlText}>{c.text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export default function LandingPage() {
   return (
     <>
@@ -173,18 +199,8 @@ export default function LandingPage() {
           <h2 id="controls-title" className={styles.sectionTitle}>
             Five things to know
           </h2>
-          <dl className={styles.controlList}>
-            {CONTROLS.map((c) => (
-              <div key={c.text} className={styles.controlRow}>
-                <dt className={styles.controlKeys}>
-                  {c.keys.map((k) => (
-                    <Kbd key={k}>{k}</Kbd>
-                  ))}
-                </dt>
-                <dd className={styles.controlText}>{c.text}</dd>
-              </div>
-            ))}
-          </dl>
+          <ControlList controls={CONTROLS} className={styles.forKeys} />
+          <ControlList controls={TOUCH_CONTROLS} className={styles.forFingers} />
         </section>
 
         <InstallCard />
