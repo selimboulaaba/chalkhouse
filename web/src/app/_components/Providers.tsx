@@ -7,7 +7,7 @@ import { startOffline } from '@/lib/offline';
 import { useProfile } from '@/lib/profile';
 import { useSession } from '@/lib/session';
 import { hydrateSettings, useSettings } from '@/lib/settings';
-import { applyTheme } from '@/lib/theme';
+import { applyTextSize, applyTheme } from '@/lib/theme';
 import { realtime } from '@/lib/realtime';
 import { AppUpdate } from './AppUpdate';
 import { RealtimeBridge } from './RealtimeBridge';
@@ -29,17 +29,19 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-/** Follows the theme setting, and the device while it is on "system". */
+/** Follows the theme and text size settings, and the device while the theme is on "system". */
 function ThemeSync() {
   useEffect(() => {
     const apply = () => {
       // Until the saved settings are in, the script in <head> has already picked the right one.
-      if (useSettings.persist.hasHydrated()) applyTheme(useSettings.getState().theme);
+      if (!useSettings.persist.hasHydrated()) return;
+      applyTheme(useSettings.getState().theme);
+      applyTextSize(useSettings.getState().textSize);
     };
     const device = window.matchMedia('(prefers-color-scheme: light)');
     const offHydrate = useSettings.persist.onFinishHydration(apply);
     const offChange = useSettings.subscribe((s, prev) => {
-      if (s.theme !== prev.theme) apply();
+      if (s.theme !== prev.theme || s.textSize !== prev.textSize) apply();
     });
     device.addEventListener('change', apply);
     apply();

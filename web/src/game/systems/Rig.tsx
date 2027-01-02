@@ -24,6 +24,7 @@ import { makeWay } from "../core/makeWay";
 import { rt, type AvatarRuntime } from "../core/runtime";
 import { isMyTurn, useGame } from "../core/store";
 import { byTouch, isTouch, useTouch } from "../core/touch";
+import { steerWalk, stopWalking, walkedOver } from "../core/walkOver";
 import { reducedMotion, STARTLE_TIME } from "../scene/items/mood";
 import { resolveRoomCollision } from "../scene/room/layout";
 import { unlockAudio } from "./audio";
@@ -213,7 +214,10 @@ export function Rig() {
 
     /** Turns your head by this many radians. */
     const look = (right: number, down: number) => {
-      if (right || down) cam.looked = true;
+      if (right || down) {
+        cam.looked = true;
+        stopWalking();
+      }
       rt.cam.yaw = wrapAngle(rt.cam.yaw - right);
       rt.cam.pitch = THREE.MathUtils.clamp(rt.cam.pitch + down, CAMERA.minPitch, CAMERA.maxPitch);
     };
@@ -225,6 +229,8 @@ export function Rig() {
 
     // One finger on the view: drag to look or aim, tap to place the cue ball or throw an item.
     let finger: { id: number; x: number; y: number; time: number; far: number } | null = null;
+    // A second finger over the shot: spread to lean in, pinch to lean back.
+    let second: { id: number; x: number; y: number } | null = null;
     const tapsCount = () => {
       const s = useGame.getState();
       return s.control === "placing" || !!s.selectedItem;
@@ -232,10 +238,24 @@ export function Rig() {
     const onFingerDown = (e: PointerEvent) => {
       // No made-up mouse events after this one.
       e.preventDefault();
-      if (finger || useGame.getState().paused) return;
+      if (useGame.getState().paused) return;
+      if (finger) {
+        if (!second && atTable()) second = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        return;
+      }
       finger = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, far: 0 };
     };
     const onFingerMove = (e: PointerEvent) => {
+      if (finger && second) {
+        const moved = e.pointerId === finger.id ? finger : e.pointerId === second.id ? second : null;
+        if (!moved) return;
+        const before = Math.hypot(finger.x - second.x, finger.y - second.y);
+        Object.assign(moved, { x: e.clientX, y: e.clientY });
+        finger.time = e.timeStamp;
+        const spread = Math.hypot(finger.x - second.x, finger.y - second.y) - before;
+        cam.reach = THREE.MathUtils.clamp(cam.reach - spread * TOUCH.pinch, CAMERA.aimMinDistance, CAMERA.aimMaxDistance);
+        return;
+      }
       if (finger?.id !== e.pointerId) return;
       const dx = e.clientX - finger.x;
       const dy = e.clientY - finger.y;
@@ -256,6 +276,12 @@ export function Rig() {
       } else if (onFeet()) look(dx * TOUCH.look * cfg.cameraSensitivity, down * TOUCH.look);
     };
     const onFingerUp = (e: PointerEvent) => {
+      if (finger && second && (e.pointerId === finger.id || e.pointerId === second.id)) {
+        // The one that stays goes on aiming from where it is.
+        if (e.pointerId === finger.id) finger = { ...second, time: e.timeStamp, far: TOUCH.tapMove };
+        second = null;
+        return;
+      }
       if (finger?.id !== e.pointerId) return;
       const tap = e.type === "pointerup" && finger.far < TOUCH.tapMove;
       finger = null;
@@ -462,6 +488,7 @@ export function Rig() {
     // A menu leaves you as you are.
     if (!onFeet()) me.crouching = false;
     else if (!s.paused) me.crouching = pressed("crouch") || useTouch.getState().crouch;
+    const guided = steerWalk(delta);
     updateCrouch(me, delta);
     for (const b of rt.people) updateCrouch(b, delta);
     if (onFeet()) {
@@ -472,8 +499,8 @@ export function Rig() {
         if (pressed("back")) fz -= 1;
         if (pressed("left")) fx -= 1;
         if (pressed("right")) fx += 1;
-        fx += rt.stick.x;
-        fz += rt.stick.y;
+        fx += rt.stick.x + (guided?.x ?? 0);
+        fz += rt.stick.y + (guided?.y ?? 0);
       }
       const len = Math.hypot(fx, fz);
       // Nobody jogs backwards.
@@ -511,6 +538,10 @@ export function Rig() {
       const near = distanceToTable(me.pos.x, me.pos.z) < WALK.reach;
       const can = near && isMyTurn() && s.control === "walk" && s.itemPhase !== "shock" && s.game?.phase !== "over";
       if (can !== s.canStepUp) useGame.setState({ canStepUp: can });
+      if (can && walkedOver()) {
+        stopWalking();
+        director.stepUp();
+      }
     } else {
       // Feet behind the cue ball, as close as the table lets you.
       if (cue && table) {

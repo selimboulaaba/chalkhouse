@@ -1,22 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { useSettings, type KeyAction } from "@/lib/settings";
+import { getSettings, useSettings, type KeyAction } from "@/lib/settings";
 import { Button, cx, IconButton, IconMic, IconMicOff } from "@/ui";
 import { GESTURE_ICONS } from "@/ui/gestureIcons";
 import { director } from "../core/director";
 import { SIPS } from "../core/emotes";
+import { AIM } from "../core/constants";
+import { wrapAngle } from "../core/geometry";
 import { isCursed } from "../core/pool";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import { press, useTouch } from "../core/touch";
 import { useRoom } from "../scene/room/store";
+import { buzz } from "../systems/phone";
 import { useVoice } from "../systems/voiceStore";
 import { SpinPicker } from "./SpinPicker";
 import styles from "./touch.module.css";
 
 /** How far the knob goes from the middle (px). */
-const STICK_REACH = 42;
+const STICK_REACH = 44;
 /** Letting go of the power bar above this does nothing. */
 const MIN_PULL = 0.04;
 
@@ -27,9 +30,10 @@ function Stick() {
 
   const move = (x: number, y: number) => {
     const far = Math.hypot(x, y);
-    const k = far > STICK_REACH ? STICK_REACH / far : 1;
-    rt.stick.x = (x * k) / STICK_REACH;
-    rt.stick.y = (-y * k) / STICK_REACH;
+    const reach = STICK_REACH * getSettings().touchScale;
+    const k = far > reach ? reach / far : 1;
+    rt.stick.x = (x * k) / reach;
+    rt.stick.y = (-y * k) / reach;
     if (knob.current) knob.current.style.transform = `translate(${x * k}px, ${y * k}px)`;
   };
   const from = (e: PointerEvent) => {
@@ -122,6 +126,8 @@ function PowerBar() {
   const [pull, setPull] = useState(0);
 
   const draw = (p: number) => {
+    // The end of the bar, felt without looking.
+    if (p === 1 && rt.cue.pull < 1) buzz(10);
     setPull(p);
     rt.cue.pull = p;
   };
@@ -168,6 +174,42 @@ function PowerBar() {
   );
 }
 
+/** A wheel for the last hair's breadth: the whole width turns the cue a few degrees. Upright it sits by the left thumb, sideways in the middle. */
+export function FineAim({ upright }: { upright?: boolean }) {
+  const from = useRef<{ id: number; x: number } | null>(null);
+  const [turned, setTurned] = useState(0);
+  const end = (e: PointerEvent) => {
+    if (from.current?.id === e.pointerId) from.current = null;
+  };
+  return (
+    <div
+      className={styles.fine}
+      data-upright={upright || undefined}
+      role="application"
+      aria-label="Fine aim. Drag sideways"
+      onPointerDown={(e) => {
+        if (from.current) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        from.current = { id: e.pointerId, x: e.clientX };
+      }}
+      onPointerMove={(e) => {
+        const f = from.current;
+        if (f?.id !== e.pointerId) return;
+        const dx = e.clientX - f.x;
+        f.x = e.clientX;
+        const cfg = getSettings();
+        rt.cue.angle = wrapAngle(rt.cue.angle + dx * AIM.sensitivity * cfg.aimSensitivity * cfg.fineAimFactor);
+        setTurned((t) => t + dx);
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+    >
+      <span className={styles.ticks} style={{ backgroundPositionX: `calc(50% + ${turned}px)` }} />
+      <span className={styles.fineLabel}>Fine aim</span>
+    </div>
+  );
+}
+
 /** The cue ball with the hit point on it. Opens the big one. */
 function Spin() {
   const [open, setOpen] = useState(false);
@@ -181,10 +223,10 @@ function Spin() {
         <div className={styles.spinPanel}>
           <SpinPicker x={at.x} y={at.y} disabled={buttered} onChange={(nx, ny) => director.setSpin(nx, ny)} />
           <div className={styles.spinActions}>
-            <Button size="sm" variant="ghost" disabled={buttered} onClick={() => director.setSpin(0, 0)}>
+            <Button variant="ghost" disabled={buttered} onClick={() => director.setSpin(0, 0)}>
               Center
             </Button>
-            <Button size="sm" onClick={() => setOpen(false)}>
+            <Button onClick={() => setOpen(false)}>
               Done
             </Button>
           </div>
@@ -220,6 +262,7 @@ export function TouchLeft() {
       <button type="button" className={styles.key} onClick={() => director.standUp()}>
         Stand up
       </button>
+      <FineAim upright />
     </div>
   );
 }

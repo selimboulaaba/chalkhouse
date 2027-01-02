@@ -60,6 +60,32 @@
 
 }
 
+/* A phone is read at arm's length and pressed with a thumb: the small sizes go up a step. */
+@media (pointer: coarse), (max-width: 860px) {
+  :root {
+    --fs-00: 0.875rem;
+    --fs-0: 1rem;
+    --fs-1: 1.0625rem;
+    --fs-2: 1.25rem;
+  }
+}
+
+/* A phone on its side: every line of height counts. */
+@media (max-height: 520px) {
+  :root {
+    --tabbar: 58px;
+  }
+}
+
+/* Settings, Display, Text size. */
+:root[data-text="large"] {
+  font-size: 112.5%;
+}
+
+:root[data-text="largest"] {
+  font-size: 125%;
+}
+
 /* ---------- Themes ----------
    data-theme on <html> is always "light" or "dark" (lib/theme.ts sets it before the first paint).
    Only this block changes between them. .on-night is dark in both: the 3D game and its HUD. */

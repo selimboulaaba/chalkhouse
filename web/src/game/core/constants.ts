@@ -53,6 +53,10 @@ export const TOUCH = {
   aimFast: 0.006,
   fast: 1,
   aimPitch: 0.004,
+  /** Two fingers: meters closer to the cue ball per pixel further apart. */
+  pinch: 0.0025,
+  /** Longest walk to the table after a tap (seconds). */
+  walkOver: 8,
   /** A tap moves less than this (px). */
   tapMove: 10,
 };

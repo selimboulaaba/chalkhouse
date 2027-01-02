@@ -27,7 +27,7 @@ export function RulesCard() {
         ))}
       </ul>
       {touch && (
-        <Button size="sm" onClick={() => setRead(true)}>
+        <Button onClick={() => setRead(true)}>
           Got it
         </Button>
       )}
@@ -41,9 +41,13 @@ export function ShotTip() {
   const game = useGame((s) => s.game);
   const control = useGame((s) => s.control);
   const aimedBall = useGame((s) => s.aimedBall);
+  const canStepUp = useGame((s) => s.canStepUp);
+  const touch = useTouch((s) => s.on);
   const mine = useGame(myTurn);
   if (!show || !game || !mine || game.phase === "over") return null;
   if (control !== "walk" && control !== "aim" && control !== "placing") return null;
+  // A phone has no room for both the button and this.
+  if (touch && control === "walk" && !canStepUp) return null;
   const warning = control === "aim" ? wrongBall(game, aimedBall) : null;
   return (
     <p className={styles.tip} data-wrong={warning ? "" : undefined}>

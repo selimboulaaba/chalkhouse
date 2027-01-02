@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { canFullscreen, canVibrate, useFingersOnly, useFullscreen, useTouchScreen } from '@/lib/device';
 import { Button, cx, IconCamera, IconCue, IconMic, IconSun, IconVolume, Kbd, SegmentedControl, Select, Slider, Toggle } from '@/ui';
 import { KeyBindings } from './KeyBindings';
 import { VoiceTab } from './VoiceTab';
@@ -10,6 +11,7 @@ import {
   type Quality,
   type SettingsSection,
   type ShadowQuality,
+  type TextSize,
 } from '@/lib/settings';
 import type { Theme } from '@/lib/theme';
 import styles from './settings.module.css';
@@ -111,10 +113,49 @@ const AIM_GUIDE: { value: AimGuide; label: string; description: string }[] = [
   { value: 'off', label: 'Off', description: 'No guide at all. For purists.' },
 ];
 
-function ControlsTab() {
+/** Only where there are thumbs: where the controls are and how big. */
+function TouchGroup() {
   const s = useSettings();
   return (
+    <Group title="Thumb controls">
+      <Slider
+        label="Button size"
+        hint="The stick, the power bar and the buttons."
+        min={0.85}
+        max={1.3}
+        step={0.05}
+        value={s.touchScale}
+        onChange={(touchScale) => s.update({ touchScale })}
+        showValue
+        formatValue={pct}
+      />
+      <Toggle
+        label="Left-handed"
+        description="Shoot with your left thumb and walk with your right."
+        checked={s.leftHanded}
+        onChange={(leftHanded) => s.update({ leftHanded })}
+        alignEnd
+      />
+      {canVibrate() && (
+        <Toggle
+          label="Vibration"
+          description="A buzz when you strike the ball and when it's your turn."
+          checked={s.vibration}
+          onChange={(vibration) => s.update({ vibration })}
+          alignEnd
+        />
+      )}
+    </Group>
+  );
+}
+
+function ControlsTab() {
+  const s = useSettings();
+  const touch = useTouchScreen();
+  const fingersOnly = useFingersOnly();
+  return (
     <div className={styles.tab}>
+      {touch && <TouchGroup />}
       <Group title="Camera">
         <Slider
           label="Look sensitivity"
@@ -129,7 +170,7 @@ function ControlsTab() {
         />
         <Toggle
           label="Invert vertical look"
-          description="Moving the mouse up looks down."
+          description={touch ? 'Dragging up looks down.' : 'Moving the mouse up looks down.'}
           checked={s.invertY}
           onChange={(invertY) => s.update({ invertY })}
           alignEnd
@@ -138,7 +179,7 @@ function ControlsTab() {
       <Group title="Shooting">
         <Slider
           label="Aim sensitivity"
-          hint="How far the cue turns per mouse movement."
+          hint={touch ? 'How far the cue turns when you drag.' : 'How far the cue turns per mouse movement.'}
           min={0.2}
           max={3}
           step={0.1}
@@ -149,7 +190,7 @@ function ControlsTab() {
         />
         <Slider
           label="Fine aim speed"
-          hint="Aim speed while holding the right mouse button."
+          hint={touch ? 'How fast the Fine aim wheel turns the cue.' : 'Aim speed while holding the right mouse button.'}
           min={0.05}
           max={0.5}
           step={0.05}
@@ -158,17 +199,19 @@ function ControlsTab() {
           showValue
           formatValue={pct}
         />
-        <Slider
-          label="Stroke length"
-          hint="How far you draw the mouse back for a full-power shot."
-          min={120}
-          max={500}
-          step={10}
-          value={s.strokeLength}
-          onChange={(strokeLength) => s.update({ strokeLength })}
-          showValue
-          formatValue={(v) => (v < 200 ? 'Short' : v > 360 ? 'Long' : 'Medium')}
-        />
+        {!fingersOnly && (
+          <Slider
+            label="Stroke length"
+            hint="How far you draw the mouse back for a full-power shot."
+            min={120}
+            max={500}
+            step={10}
+            value={s.strokeLength}
+            onChange={(strokeLength) => s.update({ strokeLength })}
+            showValue
+            formatValue={(v) => (v < 200 ? 'Short' : v > 360 ? 'Long' : 'Medium')}
+          />
+        )}
         <Select<AimGuide>
           label="Aim guide"
           options={AIM_GUIDE}
@@ -184,13 +227,15 @@ function ControlsTab() {
           onChange={(showTips) => s.update({ showTips })}
           alignEnd
         />
-        <Toggle
-          label="Show control hints"
-          description="The key reminders in the bottom left corner."
-          checked={s.showHints}
-          onChange={(showHints) => s.update({ showHints })}
-          alignEnd
-        />
+        {!fingersOnly && (
+          <Toggle
+            label="Show control hints"
+            description="The key reminders in the bottom left corner."
+            checked={s.showHints}
+            onChange={(showHints) => s.update({ showHints })}
+            alignEnd
+          />
+        )}
         <Toggle
           label="Show the other players' gestures"
           description="Middle fingers, slow claps and cigarettes. Drinking always shows."
@@ -199,9 +244,11 @@ function ControlsTab() {
           alignEnd
         />
       </Group>
-      <p className={styles.note}>
-        Change which keys do what in the <strong>Keys</strong> section.
-      </p>
+      {!fingersOnly && (
+        <p className={styles.note}>
+          Change which keys do what in the <strong>Keys</strong> section.
+        </p>
+      )}
       <ResetRow section="controls" label="Reset controls" />
     </div>
   );
@@ -298,8 +345,34 @@ function GraphicsTab() {
   );
 }
 
+const TEXT_SIZES: { value: TextSize; label: string }[] = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'large', label: 'Large' },
+  { value: 'largest', label: 'Largest' },
+];
+
+function ScreenGroup() {
+  const s = useSettings();
+  const [full, setFull] = useFullscreen();
+  return (
+    <Group title="Screen">
+      {canFullscreen() && (
+        <Toggle label="Full screen" description="Hides the browser's bars until you leave the site." checked={full} onChange={setFull} alignEnd />
+      )}
+      <Toggle
+        label="Keep the screen on"
+        description="Your phone won't dim or lock during a game."
+        checked={s.keepAwake}
+        onChange={(keepAwake) => s.update({ keepAwake })}
+        alignEnd
+      />
+    </Group>
+  );
+}
+
 function LookTab() {
   const s = useSettings();
+  const touch = useTouchScreen();
   return (
     <div className={styles.tab}>
       <Group title="Theme">
@@ -315,14 +388,19 @@ function LookTab() {
         />
         <p className={styles.note}>Device follows your computer or phone. The pool hall itself stays dark.</p>
       </Group>
+      <Group title="Text size">
+        <SegmentedControl<TextSize> aria-label="Text size" options={TEXT_SIZES} value={s.textSize} onChange={(textSize) => s.update({ textSize })} />
+        <p className={styles.note}>For the whole site, and the words on screen during a game.</p>
+      </Group>
+      {touch && <ScreenGroup />}
     </div>
   );
 }
 
 type Section = SettingsSection | 'keys' | 'look';
 
-const SECTIONS: { value: Section; label: string; icon: ReactNode; render: () => ReactNode }[] = [
-  { value: 'look', label: 'Appearance', icon: <IconSun size={18} />, render: () => <LookTab /> },
+const ALL_SECTIONS: { value: Section; label: string; icon: ReactNode; render: () => ReactNode }[] = [
+  { value: 'look', label: 'Display', icon: <IconSun size={18} />, render: () => <LookTab /> },
   { value: 'sound', label: 'Sound', icon: <IconVolume size={18} />, render: () => <SoundTab /> },
   { value: 'voice', label: 'Voice', icon: <IconMic size={18} />, render: () => <VoiceTab /> },
   { value: 'controls', label: 'Controls', icon: <IconCue size={18} />, render: () => <ControlsTab /> },
@@ -347,10 +425,13 @@ const SECTIONS: { value: Section; label: string; icon: ReactNode; render: () => 
  */
 export function SettingsPanel({ className, fill, initial = 'sound' }: { className?: string; fill?: boolean; initial?: Section }) {
   const id = useId();
+  const fingersOnly = useFingersOnly();
+  const SECTIONS = fingersOnly ? ALL_SECTIONS.filter((s) => s.value !== 'keys') : ALL_SECTIONS;
   const [section, setSection] = useState<Section>(initial);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
-  const index = SECTIONS.findIndex((s) => s.value === section);
+  // A mouse that is unplugged takes the keys with it.
+  const index = Math.max(0, SECTIONS.findIndex((s) => s.value === section));
 
   const go = (i: number) => {
     const next = SECTIONS[(i + SECTIONS.length) % SECTIONS.length];

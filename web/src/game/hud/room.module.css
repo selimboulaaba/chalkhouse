@@ -225,14 +225,10 @@
   width: min(420px, calc(100vw - 24px));
 }
 
-.chat[data-touch] .line {
-  font-size: var(--fs-00);
-}
-
 /* Upright the banner comes first. */
 @media (orientation: portrait) {
   .chat[data-touch] {
-    top: calc(max(10px, env(safe-area-inset-top)) + 186px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 192px);
   }
 }
 

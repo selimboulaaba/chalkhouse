@@ -8,6 +8,7 @@ import type { Theme } from './theme';
 export type Quality = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 export type ShadowQuality = 'off' | 'low' | 'medium' | 'high';
 export type AimGuide = 'full' | 'ghost' | 'off';
+export type TextSize = 'normal' | 'large' | 'largest';
 
 /** Rebindable actions. Esc (menu / stand up) and the mouse buttons stay fixed. */
 export type KeyAction =
@@ -105,6 +106,8 @@ export interface SettingsValues {
   // ---- Appearance ----
   /** Site colors. The game itself is always dark. */
   theme: Theme;
+  /** Everything written, on the site and in the game. */
+  textSize: TextSize;
 
   // ---- Sound ----
   /** Master volume, 0..1 */
@@ -155,6 +158,16 @@ export interface SettingsValues {
   showGestures: boolean;
   keys: KeyBindings;
 
+  // ---- Touch ----
+  /** Size of the stick, the power bar and the buttons, 0.85..1.3 */
+  touchScale: number;
+  /** The stick on the right and the power bar on the left. */
+  leftHanded: boolean;
+  /** Buzz when you strike the ball and when it's your turn. Android only: iPhones don't let websites do it. */
+  vibration: boolean;
+  /** Keep the phone from dimming and locking during a game. */
+  keepAwake: boolean;
+
   // ---- Graphics ----
   quality: Quality;
   /** Render resolution as a fraction of the screen's pixel density, 0.5..1 */
@@ -189,6 +202,7 @@ function presetOf(v: GraphicsPreset): Quality {
 
 export const DEFAULT_SETTINGS: SettingsValues = {
   theme: 'system',
+  textSize: 'normal',
   volume: 0.7,
   ballVolume: 1,
   tableVolume: 1,
@@ -215,6 +229,10 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   showTips: true,
   showGestures: true,
   keys: DEFAULT_KEYS,
+  touchScale: 1,
+  leftHanded: false,
+  vibration: true,
+  keepAwake: true,
   quality: 'high',
   ...GRAPHICS_PRESETS.high,
   fov: 62,
@@ -228,7 +246,7 @@ const SECTION_KEYS: Record<SettingsSection, (keyof SettingsValues)[]> = {
   sound: ['volume', 'ballVolume', 'tableVolume', 'musicVolume', 'muted', 'muteInBackground'],
   // Not `voice`: a reset doesn't switch a microphone on or off.
   voice: ['voiceMode', 'micId', 'outputId', 'micVolume', 'voiceVolume', 'echoCancellation', 'noiseSuppression', 'autoGain', 'hideIp'],
-  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints', 'showTips', 'showGestures'],
+  controls: ['cameraSensitivity', 'aimSensitivity', 'fineAimFactor', 'strokeLength', 'invertY', 'aimGuide', 'showHints', 'showTips', 'showGestures', 'touchScale', 'leftHanded', 'vibration', 'keepAwake'],
   graphics: ['quality', 'resolutionScale', 'shadows', 'antialias', 'fov', 'roomDetail', 'adaptiveResolution', 'showFps'],
 };
 
@@ -264,6 +282,7 @@ function sanitize(p: Partial<SettingsValues>): Partial<SettingsValues> {
   num('aimSensitivity', 0.2, 3);
   num('fineAimFactor', 0.05, 0.5);
   num('strokeLength', 120, 500);
+  num('touchScale', 0.85, 1.3);
   num('resolutionScale', 0.5, 1);
   num('fov', 40, 80);
   return out;
