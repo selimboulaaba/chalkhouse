@@ -77,7 +77,8 @@ function HeaderNav() {
                 aria-current={active ? 'page' : undefined}
               >
                 <span className={styles.navBall}>
-                  {n.icon ?? <Avatar avatar={user.avatar} name={user.username} size={40} decorative className={styles.navAvatar} />}
+                  {/* The player's ball, without the hat: a hat pushes the ball off the middle of the button. */}
+                  {n.icon ?? <Avatar avatar={{ ...user.avatar, hat: 'none' }} name={user.username} size={26} decorative className={styles.navAvatar} />}
                 </span>
                 {n.label}
               </Link>
