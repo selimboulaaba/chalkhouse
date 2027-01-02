@@ -1,8 +1,8 @@
 // Shows offline.html when a page can't be loaded. Nothing else is cached on purpose: the game's code, its
 // WebAssembly and the server have to match, so players always get the version that is deployed.
 
-// Change the number when offline.html changes.
-const CACHE = "offline-v1";
+// Registered as /sw.js?v=<build id>, so every deploy saves a fresh offline.html.
+const CACHE = `offline-${new URL(self.location.href).searchParams.get("v")}`;
 const OFFLINE = "/offline.html";
 
 self.addEventListener("install", (event) => {

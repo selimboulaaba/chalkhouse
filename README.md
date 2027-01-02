@@ -105,6 +105,10 @@ the landing page, and only where the browser can do it:
 - **Chrome, Edge, Samsung Internet**: an Install button.
 - **iPhone and iPad, Safari on a Mac**: the steps, because Apple only allows it from the browser's own menu.
 
+**Updates.** Every deploy of the web app reaches players by itself, installed or not. Loading a page always gets the
+deployed version. An app that stays open checks `/version` and reloads when the player opens another page or comes back
+after half an hour; if they stay on one page, it shows an Update button. It never reloads during a game. See `web/src/lib/update.ts`.
+
 It needs HTTPS or localhost. `web/public/sw.js` only keeps the page shown without a connection (`offline.html`), and
 isn't used by `npm run dev`. The name, colors and icons are in `web/src/app/manifest.ts`.
 

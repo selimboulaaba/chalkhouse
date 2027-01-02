@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
 import { ToastProvider } from '@/ui';
 import { watchInstall } from '@/lib/install';
 import { useProfile } from '@/lib/profile';
@@ -8,6 +8,8 @@ import { useSession } from '@/lib/session';
 import { hydrateSettings, useSettings } from '@/lib/settings';
 import { applyTheme } from '@/lib/theme';
 import { realtime } from '@/lib/realtime';
+import { BUILD_ID } from '@/lib/update';
+import { AppUpdate } from './AppUpdate';
 import { RealtimeBridge } from './RealtimeBridge';
 
 /** Global client providers: toasts, session bootstrap, realtime connection, saved settings. */
@@ -17,6 +19,10 @@ export function Providers({ children }: { children: ReactNode }) {
       <SessionBootstrap />
       <ThemeSync />
       <AppInstall />
+      {/* It reads the URL, so it waits for the browser on pages with an id in theirs. */}
+      <Suspense fallback={null}>
+        <AppUpdate />
+      </Suspense>
       <RealtimeBridge />
       {children}
     </ToastProvider>
@@ -51,7 +57,8 @@ function AppInstall() {
   useEffect(() => {
     // Not in development: a worker stays in the browser and would sit in front of whatever runs on this port next.
     if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
+      // The id makes each deploy save its own offline page.
+      navigator.serviceWorker.register(`/sw.js?v=${BUILD_ID}`).catch(() => {
         // Only the offline page is missing then.
       });
     }
