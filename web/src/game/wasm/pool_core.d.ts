@@ -35,9 +35,9 @@ export class PoolGame {
     placeCue(x: number, z: number): void;
     predictAim(angle: number): string;
     /**
-     * Fresh rack with sabotage allowed or not. `rules`: see `Rules::as_str`.
+     * Fresh rack with sabotage allowed or not, for seat `breaker` to break. `rules`: see `Rules::as_str`.
      */
-    resetRack(sabotage: boolean, rules: string): void;
+    resetRack(sabotage: boolean, rules: string, breaker: number): void;
     reset(): void;
     /**
      * `Rewards` JSON for a finished rack; `percent` scales it (100 = online).
@@ -78,7 +78,7 @@ export interface InitOutput {
     readonly poolgame_placeCue: (a: number, b: number, c: number) => [number, number];
     readonly poolgame_predictAim: (a: number, b: number) => [number, number, number, number];
     readonly poolgame_reset: (a: number) => void;
-    readonly poolgame_resetRack: (a: number, b: number, c: number, d: number) => void;
+    readonly poolgame_resetRack: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly poolgame_rewardsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly poolgame_simulateOnly: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly poolgame_stateJson: (a: number) => [number, number, number, number];

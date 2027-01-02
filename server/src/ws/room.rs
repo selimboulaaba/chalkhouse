@@ -206,11 +206,14 @@ impl Room {
         self.seats.iter().flatten().any(Seat::connected)
     }
 
+    /// Starts the rack after the current one. The players take turns to break.
+    pub fn start_next_game(&mut self) {
+        self.start_game(self.game.as_ref().map_or(0, Game::next_breaker));
+    }
+
     /// Starts a fresh rack with `breaker` to shoot first.
     pub fn start_game(&mut self, breaker: u8) {
-        let mut game = Game::rack(self.rules, self.sabotage);
-        game.turn = breaker.min(1);
-        self.game = Some(game);
+        self.game = Some(Game::rack(self.rules, self.sabotage).broken_by(breaker));
         self.status = MatchStatus::Playing;
         self.busy_until = None;
         self.rolling = None;
@@ -513,6 +516,21 @@ mod tests {
         r.rematch = [true, true];
         r.start_game(1);
         assert_eq!((r.game.as_ref().map(|g| g.turn), r.rematch, r.status), (Some(1), [false; 2], MatchStatus::Playing));
+    }
+
+    #[test]
+    fn players_should_take_turns_to_break_whoever_wins() {
+        for winner in [0, 1] {
+            let mut r = playing_room(1);
+            for breaker in [0, 1, 0] {
+                r.end_by_forfeit(winner);
+                // A finished room can be rebuilt from its saved game.
+                let saved = serde_json::to_string(&r.game).unwrap();
+                r.game = serde_json::from_str(&saved).unwrap();
+                r.start_next_game();
+                assert_eq!(r.game.as_ref().map(|g| (g.turn, g.breaker)), Some((breaker, breaker)));
+            }
+        }
     }
 
     /// Seat 0 to shoot, break already done.

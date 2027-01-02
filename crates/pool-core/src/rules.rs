@@ -157,6 +157,9 @@ pub struct Game {
     pub potted: [u8; 2],
     #[serde(default)]
     pub rules: Rules,
+    /// Seat that broke this rack. The other one breaks the next.
+    #[serde(default)]
+    pub breaker: u8,
     /// Scores and the ball on. Only in snooker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snooker: Option<Snooker>,
@@ -281,8 +284,21 @@ impl Game {
             items: Default::default(),
             potted: [0; 2],
             rules,
+            breaker: 0,
             snooker: rules.is_snooker().then(Snooker::default),
         }
+    }
+
+    /// Gives the break of a fresh rack to `seat`.
+    pub fn broken_by(mut self, seat: u8) -> Self {
+        self.breaker = seat.min(1);
+        self.turn = self.breaker;
+        self
+    }
+
+    /// Seat that breaks the rack after this one: players take turns, whoever won.
+    pub fn next_breaker(&self) -> u8 {
+        1 - self.breaker.min(1)
     }
 
     pub fn table(&self) -> &'static Table {

@@ -791,10 +791,16 @@ class Director {
     if (!this.engine) return;
     this.alive += 1; // cancels the bot's turn and anything still playing
     this.clearSteps();
-    this.engine.reset(this.sabotage, s.rules);
+    // You and the bot take turns to break. Reracking an unfinished rack doesn't pass the break on.
+    const last = this.engine.state();
+    const broke = last.breaker ?? 0;
+    this.engine.reset(this.sabotage, s.rules, s.mode === "bot" && last.phase === "over" ? 1 - broke : broke);
     this.newRack();
-    useGame.setState({ game: this.engine.state(), control: "walk", banner: null, power: 0 });
-    showBanner(s.mode === "bot" ? "New rack. Your break." : "New rack.", "info");
+    const game = this.engine.state();
+    useGame.setState({ game, control: "walk", banner: null, power: 0 });
+    const botBreaks = s.mode === "bot" && game.turn === 1;
+    showBanner(s.mode !== "bot" ? "New rack." : botBreaks ? "New rack. The bot breaks." : "New rack. Your break.", "info");
+    if (botBreaks) void this.botTurn();
   }
 
   private newRack(): void {

@@ -179,15 +179,17 @@ export class PoolGame {
         }
     }
     /**
-     * Fresh rack with sabotage allowed or not. `rules`: see `Rules::as_str`.
+     * Fresh rack with sabotage allowed or not, for seat `breaker` to break. `rules`: see `Rules::as_str`.
      * @param {boolean} sabotage
      * @param {string} rules
+     * @param {number} breaker
      */
-    resetRack(sabotage, rules) {
+    resetRack(sabotage, rules, breaker) {
         const val2 = +sabotage;
+        const val3 = +breaker;
         const ptr0 = passStringToWasm0(rules, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        wasm.poolgame_resetRack(this.__wbg_ptr, val2, ptr0, len0);
+        wasm.poolgame_resetRack(this.__wbg_ptr, val2, ptr0, len0, val3);
     }
     reset() {
         wasm.poolgame_reset(this.__wbg_ptr);

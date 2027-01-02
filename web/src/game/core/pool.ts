@@ -28,6 +28,8 @@ export type GameState = {
   items: [SeatItems, SeatItems];
   potted: [number, number];
   rules: Rules;
+  /** Seat that broke this rack. Missing on older servers. */
+  breaker?: number;
   /** Only in snooker. */
   snooker?: Snooker;
 };
@@ -138,9 +140,9 @@ export class PoolEngine {
     return t;
   }
 
-  /** Fresh rack, with or without sabotage. */
-  reset(sabotage = false, rules: Rules = "eight_ball"): void {
-    this.g.resetRack(sabotage, rules);
+  /** Fresh rack, with or without sabotage, for seat `breaker` to break. */
+  reset(sabotage = false, rules: Rules = "eight_ball", breaker = 0): void {
+    this.g.resetRack(sabotage, rules, breaker);
   }
 
   /** Throws with a readable message when the use is not allowed; the game is then unchanged. */

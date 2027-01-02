@@ -141,6 +141,9 @@ Pick the game on the home page. It applies to bot games, practice and the tables
 before the break and which ball to hit on your turn; **Show game instructions** in Settings, Controls turns that off. Rules are in
 `crates/pool-core/src/rules.rs` and `snooker.rs`.
 
+The first break of an online match is drawn at random; against the bot it is yours. After that the players take turns to
+break, whoever won the last rack.
+
 ### 8-ball
 
 WPA-style, without calling pockets. The table stays open after the break. Your group is set by the first

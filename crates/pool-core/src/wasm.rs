@@ -38,10 +38,10 @@ impl PoolGame {
         self.game = Game::new();
     }
 
-    /// Fresh rack with sabotage allowed or not. `rules`: see `Rules::as_str`.
+    /// Fresh rack with sabotage allowed or not, for seat `breaker` to break. `rules`: see `Rules::as_str`.
     #[wasm_bindgen(js_name = resetRack)]
-    pub fn reset_rack(&mut self, sabotage: bool, rules: &str) {
-        self.game = Game::rack(Rules::parse(rules), sabotage);
+    pub fn reset_rack(&mut self, sabotage: bool, rules: &str, breaker: u8) {
+        self.game = Game::rack(Rules::parse(rules), sabotage).broken_by(breaker);
     }
 
     /// Uses an item (`ItemUse` JSON). Returns `{outcome, events, duration}` JSON; for

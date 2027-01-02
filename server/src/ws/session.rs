@@ -600,13 +600,12 @@ impl Session {
         let (Some(p1), Some(p2)) = (room.user_at(0).map(|u| u.id), room.user_at(1).map(|u| u.id)) else {
             return Err(WsError::Msg("both players are needed for a rematch"));
         };
-        let loser = room.game.as_ref().and_then(|g| g.winner).map_or(0, |w| 1 - w.min(1));
         let (new_id, code) = matches::insert_match(&self.state.db, p1, Some(p2), MatchStatus::Playing, room.sabotage, room.rules).await?;
         let old_id = room.match_id;
         room.match_id = new_id;
         room.code = code;
         room.seq = 0;
-        room.start_game(loser);
+        room.start_next_game();
         self.state.hub.rekey_room(old_id, new_id);
         self.persist_state(&room, None).await;
         room.broadcast_state();
