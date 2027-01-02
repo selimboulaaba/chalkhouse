@@ -34,6 +34,10 @@ export type AvatarRuntime = {
   stride: number;
   /** Walking backwards: the steps play in reverse. */
   backwards: boolean;
+  /** They want to be down, how far down they are (0..1), and how fast that changes. Written by updateCrouch(). */
+  crouching: boolean;
+  crouch: number;
+  crouchVel: { v: number };
   /** The item move being played, if any. Started with startGesture(). */
   gesture: Gesture | null;
   /** 0..1 wind-up of a throw that hasn't been let go yet. */
@@ -92,6 +96,8 @@ export type EyeRuntime = {
   pitch: number;
   /** Eye height of the current character standing up. */
   height: number;
+  /** The same, crouching. */
+  crouched: number;
   /** 0..1: bent over the table. */
   lean: number;
   /** Where you see your own mouth: a little ahead of the real one, so what's in it is in view. */
@@ -142,6 +148,9 @@ function avatar(x: number, z: number, yaw: number): AvatarRuntime {
     blocking: false,
     stride: 0,
     backwards: false,
+    crouching: false,
+    crouch: 0,
+    crouchVel: { v: 0 },
     gesture: null,
     charge: 0,
     wants: null,
@@ -165,7 +174,7 @@ export const rt = keep("rt", () => ({
   other: avatar(2.4, -1.4, -Math.PI * 0.5),
   /** Where you look: yaw, pitch (positive = down), and how far upright you are over a shot. */
   cam: { yaw: -Math.PI * 0.55, pitch: 0.22, aimPitch: 0.2 },
-  eye: { pos: new THREE.Vector3(-2.3, 1.6, 0.9), yaw: 0, pitch: 0, height: 1.6, lean: 0, mouth: new THREE.Vector3(), quat: new THREE.Quaternion() } as EyeRuntime,
+  eye: { pos: new THREE.Vector3(-2.3, 1.6, 0.9), yaw: 0, pitch: 0, height: 1.6, crouched: 1.05, lean: 0, mouth: new THREE.Vector3(), quat: new THREE.Quaternion() } as EyeRuntime,
   cue: { angle: 0, pull: 0, strike: -1, lift: 0.07, visible: false, owner: "me" } as CueRuntime,
   playback: null as Playback | null,
   /** Cue-ball preview position while placing ball in hand. */
@@ -210,6 +219,8 @@ export function resetRuntime(): void {
     body.speed = 0;
     body.anim = "idle";
     body.targetYaw = null;
+    body.crouching = false;
+    body.crouch = body.crouchVel.v = 0;
     body.cue.aim = 0;
     body.cue.sling = 0;
     body.cue.reach = 0;

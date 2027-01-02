@@ -15,6 +15,7 @@ const GROUPS: { title: string; actions: [KeyAction, string][] }[] = [
       ['left', 'Move left'],
       ['right', 'Move right'],
       ['jog', 'Jog (hold)'],
+      ['crouch', 'Crouch (hold)'],
       ['stepUp', 'Step up to the shot'],
       ['interact', 'Pick up, use, throw'],
       ['drop', 'Drop what you hold'],

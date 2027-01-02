@@ -16,6 +16,7 @@ export type KeyAction =
   | 'left'
   | 'right'
   | 'jog'
+  | 'crouch'
   | 'stepUp'
   | 'moveTip'
   | 'spinUp'
@@ -44,6 +45,8 @@ export const DEFAULT_KEYS: KeyBindings = {
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
   jog: ['ShiftLeft', 'ShiftRight'],
+  // Not Ctrl: Ctrl+W closes the tab.
+  crouch: ['KeyC', null],
   stepUp: ['KeyE', 'Enter'],
   moveTip: ['ShiftLeft', 'ShiftRight'],
   spinUp: ['ArrowUp', null],
@@ -71,6 +74,7 @@ export const KEY_CONTEXT: Record<KeyAction, 'walk' | 'aim' | 'both'> = {
   left: 'walk',
   right: 'walk',
   jog: 'walk',
+  crouch: 'walk',
   stepUp: 'both', // while aiming it picks the cue ball up again
   moveTip: 'aim',
   spinUp: 'aim',
@@ -299,7 +303,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: STORAGE_KEY,
-      version: 12,
+      version: 13,
       storage: createJSONStorage(() => localStorage),
       // Rehydrated on the client by <Providers> (avoids SSR/hydration mismatches).
       skipHydration: true,

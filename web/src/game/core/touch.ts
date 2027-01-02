@@ -8,8 +8,8 @@ import type { KeyAction } from "@/lib/settings";
 import { bus } from "./events";
 import { keep } from "./keep";
 
-/** `on`: the last thing that touched the game was a finger. `shot`: they have shot with the power bar. */
-export const useTouch = keep("touch", () => create<{ on: boolean; shot: boolean }>(() => ({ on: false, shot: false })));
+/** `on`: the last thing that touched the game was a finger. `shot`: they have shot with the power bar. `crouch`: that button is on. */
+export const useTouch = keep("touch", () => create<{ on: boolean; shot: boolean; crouch: boolean }>(() => ({ on: false, shot: false, crouch: false })));
 
 export const isTouch = (): boolean => useTouch.getState().on;
 

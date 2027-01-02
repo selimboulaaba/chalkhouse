@@ -63,6 +63,11 @@
   background: #3d3d44;
 }
 
+.key[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
 .primary {
   min-height: 60px;
   background: var(--red);

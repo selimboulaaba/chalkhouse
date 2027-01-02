@@ -9,6 +9,7 @@ import { getSettings, isBound, useSettings } from "@/lib/settings";
 import type { ServerMessageOf, VoiceSignal } from "@/lib/types";
 import { realtime } from "@/lib/realtime";
 import { ROOM } from "../core/constants";
+import { CROUCH } from "../core/crouch";
 import { bus } from "../core/events";
 import { keep } from "../core/keep";
 import { rt } from "../core/runtime";
@@ -78,7 +79,7 @@ class Speaker {
 
   place(silenced: boolean): void {
     const { other } = rt;
-    const at = bearing(other.pos.x, HEAD_HEIGHT, other.pos.z);
+    const at = bearing(other.pos.x, HEAD_HEIGHT - other.crouch * CROUCH.head.down, other.pos.z);
     const level = voiceLevel(at.dist);
     const t = this.ctx.currentTime;
     this.gain.gain.setTargetAtTime(silenced ? 0 : level, t, 0.08);

@@ -138,7 +138,7 @@ export interface RoomPlayer {
   connected?: boolean;
 }
 
-export type AvatarAnim = 'idle' | 'walk' | 'jog' | 'aim' | 'shoot' | (string & {});
+export type AvatarAnim = 'idle' | 'walk' | 'jog' | 'crouch' | 'aim' | 'shoot' | (string & {});
 
 // ---------- WebSocket messages ----------
 

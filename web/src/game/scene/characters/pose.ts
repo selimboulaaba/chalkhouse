@@ -15,8 +15,8 @@ const NAMES = [
   "Root", "Body", "Hips", "Abdomen", "Torso", "Chest", "Neck", "Head", "HatAt",
   "UpperArmL", "LowerArmL", "WristL", "Index2L", "Middle2L", "Pinky2L",
   "UpperArmR", "LowerArmR", "WristR", "Index2R", "Middle2R", "Pinky2R",
-  "UpperLegL", "LowerLegL", "LowerLegL_end", "FootL",
-  "UpperLegR", "LowerLegR", "LowerLegR_end", "FootR",
+  "UpperLegL", "LowerLegL", "LowerLegL_end", "FootL", "FootL_end",
+  "UpperLegR", "LowerLegR", "LowerLegR_end", "FootR", "FootR_end",
 ] as const;
 type BoneName = (typeof NAMES)[number];
 type Side = "L" | "R";
@@ -48,6 +48,8 @@ function relaxed(bone: THREE.Object3D, idle: THREE.AnimationClip): THREE.Quatern
 export type PoseWeights = {
   /** 0..1, leaning over the table. */
   lean: number;
+  /** 0..1, standing still: the rest is the walk and run clips. */
+  still: number;
   /** 0..1, right hand out in front holding something. */
   carry: number;
   /** 0..1, both hands in front (the TV). */
@@ -65,6 +67,9 @@ const MOUTH = { up: -0.17, forward: 0.1 };
 const LEAN_FORWARD = 0.13;
 /** Chalking: how far the palm sits above the tip, and behind it along the fingers. */
 const CHALK_HAND = { up: 0.08, back: 0.02 };
+
+/** Crouching: how far the hips go down and back, how far the knees point out, the bend of the back, and where the feet are (meters, radians). */
+const SQUAT = { down: 0.42, back: 0.13, knees: 0.35, bend: 0.62, stance: { front: 0.13, back: -0.17, wide: 0.05, heel: 0.6, lift: 0.05 } } as const;
 
 /** Middle of the shoulders (right, up, forward of the eyes) in the pose the chalking was made for. */
 const SHOULDERS = [0, -0.21, -0.05] as const;
@@ -107,6 +112,10 @@ const q = new THREE.Quaternion();
 const bent = new THREE.Quaternion();
 const headQ = new THREE.Quaternion();
 const neckQ = new THREE.Quaternion();
+/** Where the legs go, which isn't where the body faces when walking sideways. */
+const ahead = new THREE.Vector3();
+const ankles = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+const knees = { L: new THREE.Vector3(), R: new THREE.Vector3() };
 const footL = new THREE.Vector3();
 const footR = new THREE.Vector3();
 const basis = new THREE.Matrix4();
@@ -175,6 +184,65 @@ function leanPose(b: Bones, body: AvatarRuntime, w: number): void {
   face(b.Neck, b.Neck.getWorldQuaternion(q).slerp(neckQ, 0.55 * w));
   headQ.premultiply(q.setFromAxisAngle(left, 0.12));
   face(b.Head, b.Head.getWorldQuaternion(q).slerp(headQ, w));
+}
+
+/**
+ * Down on bent knees. The feet keep the steps of the clip, so they stay on the floor and never
+ * slide; the hips come down and the legs fold to fit. `still`: one foot ahead, the back heel up.
+ */
+function crouchPose(b: Bones, body: AvatarRuntime, w: number, still: number): void {
+  b.Head.getWorldQuaternion(headQ);
+  b.Neck.getWorldQuaternion(neckQ);
+  ahead.copy(fwd).applyAxisAngle(UP, body.stride);
+  for (const s of ["L", "R"] as const) {
+    const foot = b[`Foot${s}`];
+    const at = ankles[s];
+    // Which way the knee points in the clip: it turns outwards on the way down.
+    posOf(b[`UpperLeg${s}`], n1);
+    n2.subVectors(posOf(b[`LowerLeg${s}_end`], n2), n1).normalize();
+    const knee = knees[s].subVectors(posOf(b[`LowerLeg${s}`], knees[s]), n1);
+    knee.addScaledVector(n2, -n2.dot(knee)).normalize();
+    const out = s === "L" ? 1 : -1;
+    // They step there one after the other instead of sliding.
+    const stance = s === "L" ? THREE.MathUtils.smoothstep(still * w, 0, 0.6) : THREE.MathUtils.smoothstep(still * w, 0.4, 1);
+    posOf(foot, v);
+    at.subVectors(posOf(b[`LowerLeg${s}_end`], at), v);
+    v.addScaledVector(ahead, (s === "L" ? SQUAT.stance.front : SQUAT.stance.back) * stance).addScaledVector(left, out * SQUAT.stance.wide * stance);
+    v.y += Math.sin(stance * Math.PI) * SQUAT.stance.lift;
+    place(foot, v);
+    if (s === "R" && stance > 0) {
+      // Up on the ball of the foot: it turns around the toes.
+      posOf(b.FootR_end, t).setY(v.y);
+      q.setFromAxisAngle(side.crossVectors(UP, ahead), SQUAT.stance.heel * stance);
+      turn(foot, q);
+      place(foot, v.sub(t).applyQuaternion(q).add(t));
+      at.applyQuaternion(q);
+    }
+    at.add(v);
+  }
+
+  posOf(b.Body, v).addScaledVector(fwd, -SQUAT.back * w);
+  v.y -= SQUAT.down * w;
+  place(b.Body, v);
+  for (const s of ["L", "R"] as const) {
+    pole.copy(ahead).addScaledVector(left, s === "L" ? SQUAT.knees : -SQUAT.knees).normalize();
+    pole.lerpVectors(knees[s], pole, THREE.MathUtils.smoothstep(w, 0, 0.7));
+    reach(b[`UpperLeg${s}`], b[`LowerLeg${s}`], b[`LowerLeg${s}_end`], ankles[s], pole, 1);
+  }
+
+  pitch(b.Hips, SQUAT.bend * 0.4 * w);
+  pitch(b.Abdomen, SQUAT.bend * 0.35 * w);
+  pitch(b.Torso, SQUAT.bend * 0.25 * w);
+  // Still looking ahead.
+  face(b.Neck, b.Neck.getWorldQuaternion(q).slerp(neckQ, 0.5 * w));
+  face(b.Head, b.Head.getWorldQuaternion(q).slerp(headQ, w));
+}
+
+/** Eye height of a character all the way down. Leaves it in that pose. */
+export function crouchedEyeHeight(b: Bones, body: AvatarRuntime): number {
+  axes(body);
+  crouchPose(b, body, 1, 1);
+  return eyeHeight(b);
 }
 
 /** Torso and head of a gesture, and the flinch when an air horn goes off. */
@@ -477,19 +545,24 @@ function report(b: Bones, body: AvatarRuntime): void {
   body.rigged = true;
 }
 
+function axes(body: AvatarRuntime): void {
+  fwd.set(Math.sin(body.yaw), 0, Math.cos(body.yaw));
+  left.set(Math.cos(body.yaw), 0, -Math.sin(body.yaw));
+  right.copy(left).negate();
+}
+
 /**
  * Applies the poses. Call after the animation mixer, with the character's world matrices fresh.
  * `scene` is the model itself: your own is moved so that its eyes are where the camera is.
  */
 export function applyPose(b: Bones, scene: THREE.Object3D, body: AvatarRuntime, w: PoseWeights): void {
-  fwd.set(Math.sin(body.yaw), 0, Math.cos(body.yaw));
-  left.set(Math.cos(body.yaw), 0, -Math.sin(body.yaw));
-  right.copy(left).negate();
+  axes(body);
   // Sideways steps: the legs turn with the direction of travel, the upper body doesn't.
   if (body.stride !== 0) {
     turn(b.Root, q.setFromAxisAngle(UP, body.stride));
     turn(b.Abdomen, q.setFromAxisAngle(UP, -body.stride));
   }
+  if (body.crouch > 0.001) crouchPose(b, body, body.crouch, w.still);
   if (w.lean > 0.001) leanPose(b, body, w.lean);
   torsoPose(b, body);
   if (body === rt.me) {

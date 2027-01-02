@@ -70,6 +70,20 @@ function Stick() {
   );
 }
 
+/** Down and up again with a tap: the thumb goes back to the stick. */
+function Crouch() {
+  const on = useTouch((s) => s.crouch);
+  useEffect(() => () => useTouch.setState({ crouch: false }), []);
+  return (
+    <button type="button" className={cx(styles.key, styles.round)} aria-label="Crouch" aria-pressed={on} onClick={() => useTouch.setState({ crouch: !on })}>
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden>
+        <circle cx="12.5" cy="5" r="2.5" />
+        <path d="M10.5 10L7 16l8.5-1.5-1.5 6h3M10.5 10l3 2.5h4.5" />
+      </svg>
+    </button>
+  );
+}
+
 /** A button that works like a key: it goes down and comes up. */
 function Key({ action, primary, label, children }: { action: KeyAction; primary?: boolean; label?: string; children: ReactNode }) {
   const down = useRef(false);
@@ -189,7 +203,13 @@ export function TouchLeft() {
   const control = useGame((s) => s.control);
   const inHand = useGame((s) => s.game?.ball_in_hand ?? false);
   if (control === "loading") return <span />;
-  if (control !== "aim") return <div className={styles.side}><Stick /></div>;
+  if (control !== "aim")
+    return (
+      <div className={styles.side}>
+        <Crouch />
+        <Stick />
+      </div>
+    );
   return (
     <div className={styles.side}>
       {inHand && (

@@ -125,8 +125,17 @@ function StaticWorld() {
 /** Props bump off the player instead of passing through. */
 function PlayerBody() {
   const body = useRef<RapierRigidBody>(null);
+  const height = useRef(PLAYER_H);
   useFrame(() => {
-    body.current?.setNextKinematicTranslation({ x: rt.me.pos.x, y: PLAYER_H / 2, z: rt.me.pos.z });
+    const b = body.current;
+    if (!b || b.numColliders() === 0) return;
+    // Crouching, things fly over you.
+    const h = PLAYER_H - (rt.eye.height - rt.eye.crouched) * rt.me.crouch;
+    if (Math.abs(h - height.current) > 0.005) {
+      height.current = h;
+      b.collider(0).setHalfHeight(h / 2 - WALK.bodyRadius);
+    }
+    b.setNextKinematicTranslation({ x: rt.me.pos.x, y: h / 2, z: rt.me.pos.z });
   });
   return (
     <RigidBody ref={body} type="kinematicPosition" colliders={false} position={[rt.me.pos.x, PLAYER_H / 2, rt.me.pos.z]}>

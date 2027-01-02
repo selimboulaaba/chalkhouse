@@ -32,6 +32,8 @@ function elevation(x: number, z: number, a: number): number {
 const CARRY = { grip: [-0.29, -0.34, 0.38], up: [-0.02, 0.95, 0.3] } as const;
 /** Other players keep it closer: nobody films them from the inside. */
 const CARRY_OTHER = { grip: [-0.3, -0.42, 0.2], up: [-0.04, 0.97, 0.16] } as const;
+/** Crouching: held further down the shaft, and the butt stays this far off the floor. */
+const LOW = { grip: 1.08, floor: 0.04 };
 /** Chalking: the hand slides up the shaft and the tip comes down in front of the chest, where both arms still bend. */
 const CHALKING = { grip: [-0.1, -0.483, 0.152], up: [0.38, 0.87, 0.33], hold: 0.42 } as const;
 /** Seconds to bring tip and chalk together, to put a full coat on, and for one turn of the chalk. */
@@ -59,10 +61,19 @@ function carried(body: AvatarRuntime, time: number): void {
   eyeFrame(body, frame, true);
   const c = body === rt.me ? CARRY : CARRY_OTHER;
   const k = THREE.MathUtils.smootherstep(body.cue.reach, 0, 1);
-  body.cue.grip = THREE.MathUtils.lerp(CARRY_GRIP, CHALKING.hold, k);
+  body.cue.grip = THREE.MathUtils.lerp(THREE.MathUtils.lerp(CARRY_GRIP, LOW.grip, body.crouch), CHALKING.hold, k);
   toDir(frame, c.up, dir).normalize().lerp(toDir(frame, CHALKING.up, near).normalize(), k).normalize();
   toPoint(frame, c.grip, tip).lerp(toPoint(frame, CHALKING.grip, near), k);
   if (body.speed > 0.2) tip.y += Math.sin(time * 7.5) * 0.008 * Math.min(1, body.speed / 2);
+  if (body.crouch > 0) {
+    // Tilted as far as the floor asks for.
+    const steepest = Math.max(0, tip.y - LOW.floor) / (CUE_LEN - body.cue.grip);
+    const flat = Math.hypot(dir.x, dir.z);
+    if (dir.y > steepest && flat > 1e-4) {
+      const s = Math.sqrt(1 - steepest * steepest) / flat;
+      dir.set(dir.x * s, steepest, dir.z * s);
+    }
+  }
   tip.addScaledVector(dir, body.cue.grip);
   dir.negate();
 }

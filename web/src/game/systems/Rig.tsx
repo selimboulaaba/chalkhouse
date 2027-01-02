@@ -9,6 +9,7 @@ import { getSettings, isBound, ITEM_ACTIONS, type KeyAction } from "@/lib/settin
 import { AIM, CAMERA, ITEM, ROOM, SHOT, TOUCH, WALK } from "../core/constants";
 import { BALL_R, BALL_Y, HX, HZ, TABLE_H } from "../core/tables";
 import { director } from "../core/director";
+import { CROUCH, updateCrouch } from "../core/crouch";
 import { resolveBotCollision, walkBot } from "../core/botWalk";
 import { tipsy } from "../core/emotes";
 import { steerWheel } from "../core/emoteWheel";
@@ -20,7 +21,7 @@ import { isCursed } from "../core/pool";
 import { makeWay } from "../core/makeWay";
 import { rt } from "../core/runtime";
 import { isMyTurn, useGame } from "../core/store";
-import { byTouch, isTouch } from "../core/touch";
+import { byTouch, isTouch, useTouch } from "../core/touch";
 import { mood, reducedMotion, STARTLE_TIME } from "../scene/items/mood";
 import { resolveRoomCollision } from "../scene/room/layout";
 import { unlockAudio } from "./audio";
@@ -69,6 +70,9 @@ function onFeet(): boolean {
   const c = useGame.getState().control;
   return c === "walk" || c === "lobby" || c === "over" || c === "placing" || (c === "shooting" && !atTable());
 }
+
+/** How high your eyes are on your feet: standing, crouching, or on the way. */
+const eyeLevel = (): number => THREE.MathUtils.lerp(rt.eye.height, rt.eye.crouched, rt.me.crouch);
 
 /**
  * Input → intents, your movement, and your eyes. First person is the only view. Update order
@@ -432,6 +436,11 @@ export function Rig() {
     // ---- Movement ----
     const table = atTable();
     const cue = s.game?.balls[0];
+    // A menu leaves you as you are.
+    if (!onFeet()) me.crouching = false;
+    else if (!s.paused) me.crouching = pressed("crouch") || useTouch.getState().crouch;
+    updateCrouch(me, delta);
+    updateCrouch(rt.other, delta);
     if (onFeet()) {
       let fx = 0;
       let fz = 0;
@@ -447,7 +456,8 @@ export function Rig() {
       // Nobody jogs backwards.
       const jog = pressed("jog") || Math.hypot(rt.stick.x, rt.stick.y) > 0.95;
       // The stick can be pushed a little way, for a slow step.
-      const top = Math.min(1, len) * (jog && fz >= 0 ? WALK.jogSpeed : fz < 0 ? WALK.speed * 0.8 : WALK.speed);
+      const pace = me.crouching ? CROUCH.speed : WALK.speed;
+      const top = Math.min(1, len) * (fz < 0 ? pace * 0.8 : jog && !me.crouching ? WALK.jogSpeed : pace);
       const sin = Math.sin(rt.cam.yaw);
       const cos = Math.cos(rt.cam.yaw);
       const vx = len > 0 ? ((-sin * fz + cos * fx) / len) * top : 0;
@@ -534,9 +544,12 @@ export function Rig() {
       const cp = Math.cos(rt.cam.pitch);
       cam.targetDir.set(-Math.sin(rt.cam.yaw) * cp, -Math.sin(rt.cam.pitch), -Math.cos(rt.cam.yaw) * cp);
       const side = Math.sin(cam.bob) * 0.012 * sway;
+      // Up from a shot into a crouch: straight there, not up and down again.
+      const rising = Math.max(0, 1 - cam.stanceTime / BLEND_TIME);
+      const level = THREE.MathUtils.lerp(eyeLevel(), me.crouching ? rt.eye.crouched : rt.eye.height, rising);
       cam.targetPos.set(
         me.pos.x - Math.sin(rt.cam.yaw) * 0.06 + Math.cos(rt.cam.yaw) * side,
-        rt.eye.height + Math.sin(cam.bob * 2) * 0.016 * sway,
+        level + Math.sin(cam.bob * 2) * 0.016 * sway,
         me.pos.z - Math.cos(rt.cam.yaw) * 0.06 - Math.sin(rt.cam.yaw) * side,
       );
     }
@@ -555,7 +568,7 @@ export function Rig() {
     eye.pos.copy(cam.pos);
     eye.yaw = Math.atan2(cam.dir.x, cam.dir.z);
     eye.pitch = -Math.asin(THREE.MathUtils.clamp(cam.dir.y / (cam.dir.length() || 1), -1, 1));
-    eye.lean = THREE.MathUtils.clamp((eye.height - 0.03 - eye.pos.y) / LEAN_DROP, 0, 1);
+    eye.lean = THREE.MathUtils.clamp((eyeLevel() - 0.03 - eye.pos.y) / LEAN_DROP, 0, 1);
     me.yaw = eye.yaw;
     director.broadcast(performance.now());
 
@@ -641,5 +654,5 @@ function followBalls(delta: number): void {
   const dz = z / n - rt.me.pos.z;
   const k = 1 - Math.exp(-FOLLOW_RATE * delta);
   rt.cam.yaw = wrapAngle(rt.cam.yaw + wrapAngle(Math.atan2(-dx, -dz) - rt.cam.yaw) * k);
-  rt.cam.pitch += (Math.atan2(rt.eye.height - TABLE_H, Math.max(0.5, Math.hypot(dx, dz))) - rt.cam.pitch) * k;
+  rt.cam.pitch += (Math.atan2(eyeLevel() - TABLE_H, Math.max(0.5, Math.hypot(dx, dz))) - rt.cam.pitch) * k;
 }

@@ -2,6 +2,7 @@
 // Yours follow where you look, so what you hold stays in view; other players' follow their body.
 
 import * as THREE from "three";
+import { CROUCH } from "../../core/crouch";
 import type { V3 } from "../../core/gestures";
 import { rt, type AvatarRuntime } from "../../core/runtime";
 
@@ -23,7 +24,8 @@ export function eyeFrame(body: AvatarRuntime, out: Frame, level = false): Frame 
     out.eye.copy(rt.eye.pos);
   } else {
     yaw = body.yaw;
-    out.eye.set(body.pos.x + Math.sin(yaw) * 0.08, OTHER_EYE, body.pos.z + Math.cos(yaw) * 0.08);
+    const ahead = 0.08 + body.crouch * CROUCH.head.forward;
+    out.eye.set(body.pos.x + Math.sin(yaw) * ahead, OTHER_EYE - body.crouch * CROUCH.head.down, body.pos.z + Math.cos(yaw) * ahead);
   }
   const s = Math.sin(yaw);
   const c = Math.cos(yaw);

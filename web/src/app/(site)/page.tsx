@@ -33,7 +33,7 @@ const JUNK = [
 ] as const;
 
 const CONTROLS: Array<{ keys: string[]; text: string }> = [
-  { keys: ["W", "A", "S", "D"], text: "Walk around the table. Hold Shift to jog." },
+  { keys: ["W", "A", "S", "D"], text: "Walk around the table. Hold Shift to jog, C to crouch." },
   { keys: ["E"], text: "Step up to the cue ball when it's your turn." },
   { keys: ["Hold", "Pull", "Release"], text: "Pull back to set power, let go to shoot." },
   { keys: ["1 to 5"], text: "Pick a sabotage item at any time. Click to throw it." },

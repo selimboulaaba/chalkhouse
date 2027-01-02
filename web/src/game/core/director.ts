@@ -146,7 +146,9 @@ class Director {
         rt.other.target = rt.other.target ?? rt.other.pos.clone();
         rt.other.target.set(m.x, 0, m.z);
         rt.other.targetYaw = m.yaw;
-        rt.other.anim = m.anim;
+        // Whether they move shows in where they are.
+        rt.other.crouching = m.anim === "crouch";
+        rt.other.anim = m.anim === "crouch" ? "idle" : m.anim;
         rt.other.wants = m.item && handModel(m.item) ? m.item : null;
         // They stood up from the shot, maybe to throw something: the cue goes with them.
         if (m.anim !== "aim" && rt.cue.owner === "other" && useGame.getState().control !== "shooting") rt.cue.visible = false;
@@ -774,7 +776,7 @@ class Director {
     if (!this.net || now - this.lastSent < 80) return;
     this.lastSent = now;
     const c = useGame.getState().control;
-    this.net.send({ t: "avatar", x: +rt.me.pos.x.toFixed(3), z: +rt.me.pos.z.toFixed(3), yaw: +rt.me.yaw.toFixed(3), anim: rt.me.anim, ...(rt.me.wants && { item: rt.me.wants }) });
+    this.net.send({ t: "avatar", x: +rt.me.pos.x.toFixed(3), z: +rt.me.pos.z.toFixed(3), yaw: +rt.me.yaw.toFixed(3), anim: rt.me.crouching ? "crouch" : rt.me.anim, ...(rt.me.wants && { item: rt.me.wants }) });
     if (c === "aim") {
       const { spinX, spinY } = useGame.getState();
       this.net.send({ t: "aim", angle: rt.cue.angle, power: rt.cue.pull, spin_x: spinX, spin_y: spinY });

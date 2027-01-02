@@ -6,12 +6,14 @@ import { createPortal, useFrame } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { animationsUrl, characterUrl, resolveCharacter, resolveClothes, type CharacterInfo } from "@/lib/characters";
+import { CROUCH } from "../core/crouch";
 import { GESTURES } from "../core/gestures";
+import { wrapAngle } from "../core/geometry";
 import type { AvatarRuntime } from "../core/runtime";
 import { rt } from "../core/runtime";
 import { useGame, type AvatarLook } from "../core/store";
 import { buildModel, SCALE } from "./characters/model";
-import { applyPose, eyeHeight, handOnCue, findBones, type PoseWeights } from "./characters/pose";
+import { applyPose, crouchedEyeHeight, eyeHeight, handOnCue, findBones, type PoseWeights } from "./characters/pose";
 import { Glasses } from "./Glasses";
 import { Hat } from "./Hats";
 
@@ -29,6 +31,7 @@ const ORDER = { body: -20, character: -10 };
 /** Pool player: a rigged character with walk and run clips, plus shooting, carrying and item poses. */
 export function Avatar({ body, look, name, showTag = true }: Props) {
   const root = useRef<THREE.Group>(null);
+  const tag = useRef<THREE.Group>(null);
   const info = resolveCharacter(look.character, name ?? look.color);
 
   useFrame((_, delta) => {
@@ -39,6 +42,7 @@ export function Avatar({ body, look, name, showTag = true }: Props) {
     if (useGame.getState().mode !== "bot") follow(body, delta); // the bot walks by itself: botWalk.ts
     r.position.copy(body.pos);
     r.rotation.y = body.yaw;
+    tag.current?.position.set(0, -body.crouch * CROUCH.head.down, body.crouch * CROUCH.head.forward);
   }, ORDER.body);
 
   return (
@@ -49,7 +53,7 @@ export function Avatar({ body, look, name, showTag = true }: Props) {
           <Character info={info} body={body} look={look} />
         </Suspense>
       </ModelBoundary>
-      {showTag && name && <NameTag name={name} />}
+      <group ref={tag}>{showTag && name && <NameTag name={name} />}</group>
     </group>
   );
 }
@@ -70,6 +74,7 @@ class ModelBoundary extends Component<{ children: ReactNode }, { failed: boolean
 
 /** Online: smooths the moves the other player sends. */
 function follow(body: AvatarRuntime, delta: number): void {
+  let heading = 0;
   if (!body.target) {
     if (body.targetYaw !== null) body.yaw = lerpAngle(body.yaw, body.targetYaw, 1 - Math.exp(-8 * delta));
     return;
@@ -78,17 +83,25 @@ function follow(body: AvatarRuntime, delta: number): void {
   const dz = body.target.z - body.pos.z;
   const d = Math.hypot(dx, dz);
   if (d > 0.02) {
-    const step = Math.min(d, Math.max(1.6 * delta, d * Math.min(1, delta * 6)));
+    // Never slower than this, or the last bit takes forever. Crouching is slow anyway.
+    const step = Math.min(d, Math.max((body.crouching ? 0.4 : 1.6) * delta, d * Math.min(1, delta * 6)));
     body.pos.x += (dx / d) * step;
     body.pos.z += (dz / d) * step;
     body.speed = step / Math.max(delta, 1e-3);
-    if (d > 0.15) body.yaw = lerpAngle(body.yaw, Math.atan2(dx, dz), 1 - Math.exp(-10 * delta));
+    if (body.crouching) {
+      // Sneaking along the table, they keep looking at it: the legs go sideways, like yours (Rig.tsx).
+      if (body.targetYaw !== null) body.yaw = lerpAngle(body.yaw, body.targetYaw, 1 - Math.exp(-10 * delta));
+      heading = wrapAngle(Math.atan2(dx, dz) - body.yaw);
+    } else if (d > 0.15) body.yaw = lerpAngle(body.yaw, Math.atan2(dx, dz), 1 - Math.exp(-10 * delta));
     if (body.anim !== "aim") body.anim = "walk";
   } else {
     body.speed = 0;
     if (body.targetYaw !== null) body.yaw = lerpAngle(body.yaw, body.targetYaw, 1 - Math.exp(-8 * delta));
     if (body.anim === "walk") body.anim = "idle";
   }
+  body.backwards = Math.abs(heading) > 1.75;
+  if (body.backwards) heading = wrapAngle(heading + Math.PI);
+  body.stride += (heading - body.stride) * (1 - Math.exp(-10 * delta));
 }
 
 function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRuntime; look: AvatarLook }) {
@@ -135,7 +148,7 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
     rig.paint(look);
   }, [rig, look]);
 
-  const pose = useRef<PoseWeights>({ lean: 0, carry: 0, both: 0, cue: 1, move: 0 });
+  const pose = useRef<PoseWeights>({ lean: 0, still: 1, carry: 0, both: 0, cue: 1, move: 0 });
   const gait = useRef({ walk: 0, run: 0 });
 
   // Runs after Avatar's own frame callback has moved the group.
@@ -149,7 +162,8 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
     g.walk = ease(g.walk, body.anim === "walk" ? 1 : 0, 10);
     g.run = ease(g.run, body.anim === "jog" ? 1 : 0, 10);
     const { idle, walk, run } = rig.actions;
-    idle.setEffectiveWeight(Math.max(0, 1 - g.walk - g.run));
+    p.still = Math.max(0, 1 - g.walk - g.run);
+    idle.setEffectiveWeight(p.still);
     walk.setEffectiveWeight(g.walk);
     run.setEffectiveWeight(g.run);
     // Steps match the ground speed, so the feet don't slide.
@@ -188,6 +202,12 @@ function Character({ info, body, look }: { info: CharacterInfo; body: AvatarRunt
     if (mine && !rig.measured) {
       rig.measured = true;
       rt.eye.height = eyeHeight(rig.bones);
+      rt.eye.crouched = crouchedEyeHeight(rig.bones, body);
+      for (const c of rig.clean) {
+        c.bone.position.copy(c.pos);
+        c.bone.quaternion.copy(c.quat);
+      }
+      rig.scene.updateWorldMatrix(true, true);
     }
     applyPose(rig.bones, rig.scene, body, p);
   }, ORDER.character);

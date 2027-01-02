@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import type { SabotageId } from "@/lib/economy";
+import { CROUCH } from "../../core/crouch";
 import { LAMP_X, LAMP_Y, RAIL_Y, TABLE_H } from "../../core/tables";
 import type { GameEvents } from "../../core/events";
 import { tvCrash } from "../../systems/itemSfx";
@@ -519,7 +520,8 @@ export class ItemEffects {
     if (!g.visible) return;
     // Aiming players lean over the shot: follow the head down.
     const lean = body.anim === "aim" ? 1 : 0;
-    g.position.set(body.pos.x + Math.sin(body.yaw) * 0.5 * lean, 1.92 - lean * 0.5, body.pos.z + Math.cos(body.yaw) * 0.5 * lean);
+    const ahead = 0.5 * lean + body.crouch * CROUCH.head.forward;
+    g.position.set(body.pos.x + Math.sin(body.yaw) * ahead, 1.92 - lean * 0.5 - body.crouch * CROUCH.head.down, body.pos.z + Math.cos(body.yaw) * ahead);
     const t = reducedMotion() ? 0 : this.time * 2.6;
     for (let i = 0; i < g.children.length; i++) {
       const a = t + (i / g.children.length) * Math.PI * 2;

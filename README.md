@@ -102,6 +102,7 @@ Neon is Postgres only and has no file storage. Chalkhouse doesn't need any: avat
 | Walking | |
 |---|---|
 | W A S D | Walk (Shift to jog) |
+| C | Hold to crouch: see the balls from low over the rail, or duck under a flying bottle |
 | Mouse | Look around (click the game to capture the mouse) |
 | 1 to 5 | Take out a sabotage item, at any time. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
@@ -127,6 +128,7 @@ On a phone or tablet the game shows its own controls as soon as you touch it. Si
 | Touch | |
 |---|---|
 | Left stick | Walk (all the way to jog) |
+| Button above the stick | Crouch, and stand up again |
 | Drag on the view | Look around, or aim at the table: slowly for fine aim, a quick swipe to turn far. Up and down changes how low you are |
 | Tap the cloth | Place the cue ball, or throw the item you picked from the bar |
 | Pull bar | Drag down and let go to shoot. Back to the top cancels |

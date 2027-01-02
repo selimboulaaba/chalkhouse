@@ -207,6 +207,7 @@ function Hints() {
       : [
           [[k("forward"), k("left"), k("back"), k("right")], "Walk"],
           [[k("jog")], "Jog"],
+          [[k("crouch")], "Crouch"],
           [[k("interact")], "Pick up, use"],
           [[k("emote")], "Gestures"],
           [["Esc"], "Menu"],
