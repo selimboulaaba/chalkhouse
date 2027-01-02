@@ -7,21 +7,30 @@ import type { RewardGrant, SabotageId } from "@/lib/economy";
 import type { BotLevel, GameState } from "./pool";
 
 export type Mode = "bot" | "practice" | "online";
-export type Control = "loading" | "lobby" | "walk" | "placing" | "aim" | "shooting" | "over";
+export type Control = "loading" | "walk" | "placing" | "aim" | "shooting" | "over";
 export type AvatarLook = { color: string; hat: string; cue: string; cloth?: string; character?: string; top?: string; bottom?: string; shoes?: string; glasses?: string; top_color?: string; bottom_color?: string; shoes_color?: string; hat_color?: string };
 export type SeatInfo = { userId?: string; name: string; avatar: AvatarLook; isBot?: boolean; connected?: boolean };
 export type SeatStats = { shots: number; potted: number; fouls: number };
 export type Banner = { id: number; text: string; tone: "info" | "good" | "foul" | "win" | "lose" };
 
 type GameStore = {
+  /** Something was started: there is a room to show. */
+  ready: boolean;
   mode: Mode;
-  /** Which game this table plays. */
+  /** Number of the table you are at. 0 in the small room. */
+  table: number;
+  /** Which game it plays. */
   rules: Rules;
   botLevel: BotLevel;
   /** Ball the cue points at while aiming. Null with the aim guide off: then you judge it yourself. */
   aimedBall: number | null;
+  /** Your side at this table, or -1 when you only watch. */
   mySeat: number;
+  /** Who plays on each side; in doubles whoever shoots next there. `teams` has all of them. */
   seats: [SeatInfo | null, SeatInfo | null];
+  teams: [SeatInfo[], SeatInfo[]];
+  /** You are the one of your side who shoots next. */
+  up: boolean;
   control: Control;
   game: GameState | null;
   banner: Banner | null;
@@ -31,10 +40,8 @@ type GameStore = {
   canStepUp: boolean;
   pointerLocked: boolean;
   paused: boolean;
-  matchCode: string | null;
   opponentThinking: boolean;
   error: string | null;
-  rematchRequested: boolean;
   /** Per-seat stats for the current rack. */
   stats: [SeatStats, SeatStats];
   /** Item picked from the hotbar, ready to throw or trigger. */
@@ -55,12 +62,16 @@ const emptyStats = (): [SeatStats, SeatStats] => [
 ];
 
 const initial: GameStore = {
+  ready: false,
   mode: "bot",
+  table: 0,
   rules: "eight_ball",
   botLevel: "medium",
   aimedBall: null,
   mySeat: 0,
   seats: [null, null],
+  teams: [[], []],
+  up: true,
   control: "loading",
   game: null,
   banner: null,
@@ -70,10 +81,8 @@ const initial: GameStore = {
   canStepUp: false,
   pointerLocked: false,
   paused: false,
-  matchCode: null,
   opponentThinking: false,
   error: null,
-  rematchRequested: false,
   stats: emptyStats(),
   selectedItem: null,
   itemPhase: null,
@@ -98,9 +107,9 @@ export function resetStats(): void {
   useGame.setState({ stats: emptyStats() });
 }
 
-export function isMyTurn(): boolean {
-  const s = useGame.getState();
-  if (!s.game) return false;
-  if (s.mode === "practice") return true;
-  return s.game.turn === s.mySeat;
-}
+/** It's your shot. Also a selector: `useGame(myTurn)`. */
+export const myTurn = (s: Pick<GameStore, "game" | "mode" | "mySeat" | "up">): boolean => !!s.game && (s.mode === "practice" || (s.game.turn === s.mySeat && s.up));
+export const isMyTurn = (): boolean => myTurn(useGame.getState());
+
+/** "Ann & Ben". */
+export const teamName = (team: readonly SeatInfo[]): string => team.map((p) => p.name).join(" & ");

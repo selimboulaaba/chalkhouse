@@ -72,19 +72,11 @@ const EFFECT_ON_ME: Partial<Record<SabotageId, string>> = {
   butter: "No spin, and the cue slips.",
 };
 
-export function describeUse(item: SabotageId, mine: boolean, blocked: boolean, opponent: string): string {
-  return capital(describe(item, mine, blocked, opponent));
-}
-
-function describe(item: SabotageId, mine: boolean, blocked: boolean, opponent: string): string {
-  if (blocked) {
-    const noun = NOUN[item] ?? itemById(item).name.toLowerCase();
-    return mine ? `${opponent}'s bouncer stopped your ${noun}` : `Your bouncer stopped ${opponent}'s ${noun}`;
-  }
-  if (item === "butter") {
-    return mine ? `You buttered ${opponent}'s cue` : `${opponent} buttered your cue. ${EFFECT_ON_ME.butter}`;
-  }
-  const text = `${mine ? "You" : opponent} ${DID[item]}`;
-  const effect = mine ? undefined : EFFECT_ON_ME[item];
-  return effect ? `${text}. ${effect}` : text;
+/** `by` used it against `at`. Null stands for you. */
+export function describeUse(item: SabotageId, blocked: boolean, by: string | null, at: string | null): string {
+  const whose = (name: string | null) => (name === null ? "your" : `${name}'s`);
+  if (blocked) return capital(`${whose(at)} bouncer stopped ${whose(by)} ${NOUN[item] ?? itemById(item).name.toLowerCase()}`);
+  const text = `${by ?? "you"} ${item === "butter" ? `buttered ${whose(at)} cue` : DID[item]}`;
+  const effect = at === null ? EFFECT_ON_ME[item] : undefined;
+  return capital(effect ? `${text}. ${effect}` : text);
 }

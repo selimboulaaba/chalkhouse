@@ -12,6 +12,7 @@ import { director } from "../core/director";
 import { drinksLeft, onFoot } from "../core/emotes";
 import { bus } from "../core/events";
 import { GESTURES, startGesture, throwOf } from "../core/gestures";
+import { mayTouch } from "../core/hallStore";
 import { twoHanded } from "../core/hands";
 import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
@@ -238,6 +239,12 @@ export function Interact() {
       release(camera, 0);
     }
 
+    // You gave up your place in a public room: it wasn't yours to keep.
+    if (rt.held && !rt.me.gesture && !mayTouch()) {
+      press.current.at = -1;
+      release(camera, 0);
+    }
+
     // Charge meter. Steps of 1/40 keep React updates low.
     if (press.current.at >= 0) {
       if (!foot || !rt.held) {
@@ -274,7 +281,7 @@ export function Interact() {
       };
       if (consider(JUKEBOX_FRONT.x, JUKEBOX_FRONT.y, JUKEBOX_FRONT.z, JUKEBOX_REACH))
         best = { id: "jukebox", kind: "jukebox", label: room.song ? "Stop the music" : "Play music" };
-      for (const p of roomProps.values()) {
+      if (mayTouch()) for (const p of roomProps.values()) {
         if (p.respawnIn >= 0 || p.held || propSync.inOtherHand(p.id)) continue;
         const t = p.body.translation();
         if (consider(t.x, t.y, t.z, REACH)) best = { id: p.id, kind: "prop", label: `Pick up ${PROP_LABELS[p.kind]}` };

@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/immutability -- the R3F render loop mutates runtime objects by design. */
 
-// Moving obstacles for the props: the other player, limb by limb, and the pool balls. They are
+// Moving obstacles for the props: the other players, limb by limb, and the pool balls. They are
 // driven by the game and push props around, never the other way round.
 
 import { BallCollider, CapsuleCollider, RigidBody, type RapierRigidBody } from "@react-three/rapier";
@@ -9,13 +9,15 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { BALL_COUNT } from "../../core/constants";
-import { BALL_Y } from "../../core/tables";
+import { BALL_Y, TABLE_Z } from "../../core/tables";
 import { useTable } from "../../core/useTable";
 import { rt, type AvatarRuntime, type Joint } from "../../core/runtime";
 
-const BODY = "character";
+const BODY = "character:";
 const BALL = "ball:";
-export const isBody = (name?: string): boolean => name === BODY;
+export const isBody = (name = ""): boolean => name.startsWith(BODY);
+/** Slot of the person a collider belongs to, or -1. */
+export const slotOf = (name = ""): number => (isBody(name) ? Number(name.slice(BODY.length)) : -1);
 /** Number of the pool ball a collider belongs to, or -1. */
 export const ballOf = (name = ""): number => (name.startsWith(BALL) ? Number(name.slice(BALL.length)) : -1);
 
@@ -90,7 +92,7 @@ export function CharacterBody({ body }: { body: AvatarRuntime }) {
       colliders={false}
       position={[i, AWAY, 0]}
     >
-      <CapsuleCollider name={BODY} args={[0.1, l.r]} friction={0.6} restitution={0.45} />
+      <CapsuleCollider name={`${BODY}${body.slot}`} args={[0.1, l.r]} friction={0.6} restitution={0.45} />
     </RigidBody>
   ));
 }
@@ -104,7 +106,7 @@ export function BallBodies() {
   useFrame(() => {
     bodies.current.forEach((b, i) => {
       if (!b) return;
-      if (rt.ballUp[i]) moveTo(b, mid.set(rt.ballPos[i * 2], BALL_Y, rt.ballPos[i * 2 + 1]));
+      if (rt.ballUp[i]) moveTo(b, mid.set(rt.ballPos[i * 2], BALL_Y, TABLE_Z + rt.ballPos[i * 2 + 1]));
       else if (b.translation().y > AWAY / 2) moveTo(b, mid.set(i, AWAY, 2));
     });
   });

@@ -1,10 +1,11 @@
 // Room layout: where every piece of furniture stands, its walk blocker (Rig.tsx keeps the
-// player out of these) and its physics colliders. All numbers in meters; the table is at the
-// origin with its long axis on x. Walls: back = -z, front = +z, west = -x, east = +x.
+// player out of these) and its physics colliders. All numbers in meters; the tables are at x = 0 with
+// their long axis on x, and core/rooms.ts says where along z. Walls: back = -z, front = +z, west = -x, east = +x.
 //
 // Rule: nothing stands within LANE of the rails of either table, so a shot can be played from every side.
 
 import { ROOM } from "../../core/constants";
+import { ROOM_SIZE, type RoomKind } from "../../core/rooms";
 import type { TableSpec } from "../../core/tables";
 import type { SurfaceName } from "../../systems/impacts";
 import type { RoomMatKey } from "./materials";
@@ -16,7 +17,12 @@ export type ColliderBox = { x: number; y: number; z: number; hx: number; hy: num
 /** The rug under the table. */
 export const tableRug = (t: TableSpec) => ({ w: t.hx * 2 + 2.4, d: t.hz * 2 + 2.33 });
 
-const { halfX: W, halfZ: D } = ROOM;
+/** Both rooms are as wide as each other. */
+const W = ROOM.halfX;
+/** Half the length of the room. What stands along z is measured from its walls. */
+let D = ROOM.halfZ;
+/** The room that is laid out now. */
+export let KIND: RoomKind = "small";
 
 /** Minimum free floor between the table rails and any furniture. */
 export const LANE = 1.3;
@@ -38,22 +44,25 @@ export const BAR = {
 };
 
 /** Lounge in the back-west corner. */
-export const LOUNGE = {
-  rug: { x: -4.55, z: -3.25, w: 2.9, d: 2.3 },
-  sofa: { x: -4.55, z: -4.12, w: 2.1, d: 0.88, seat: 0.46 },
-  armchair: { x: -5.6, z: -2.7, w: 0.95, d: 0.85, seat: 0.46 },
-  coffee: { x: -4.45, z: -3.05, w: 1.1, d: 0.6, h: 0.42 },
-  lamp: { x: -5.88, z: -4.28 },
-};
+const lounge = () => ({
+  rug: { x: -4.55, z: -D + 1.35, w: 2.9, d: 2.3 },
+  sofa: { x: -4.55, z: -D + 0.48, w: 2.1, d: 0.88, seat: 0.46 },
+  armchair: { x: -5.6, z: -D + 1.9, w: 0.95, d: 0.85, seat: 0.46 },
+  coffee: { x: -4.45, z: -D + 1.55, w: 1.1, d: 0.6, h: 0.42 },
+  lamp: { x: -5.88, z: -D + 0.32 },
+});
+export let LOUNGE = lounge();
 
 /** Jukebox in the front-west corner, facing the room diagonally. */
-export const JUKEBOX = { x: -5.6, z: 3.98, ry: (3 * Math.PI) / 4, w: 0.8, d: 0.5, h: 1.55 };
+const jukebox = () => ({ x: -5.6, z: D - 0.62, ry: (3 * Math.PI) / 4, w: 0.8, d: 0.5, h: 1.55 });
+export let JUKEBOX = jukebox();
 /** Where you stand-target the jukebox from (its front face). */
-export const JUKEBOX_FRONT = {
+const jukeboxFront = () => ({
   x: JUKEBOX.x + Math.sin(JUKEBOX.ry) * 0.36,
   y: 1.0,
   z: JUKEBOX.z + Math.cos(JUKEBOX.ry) * 0.36,
-};
+});
+export let JUKEBOX_FRONT = jukeboxFront();
 
 /** West wall: cue rack and the abacus scoreboard. */
 export const CUE_RACK = { z: -0.6, w: 1.3, ledgeY: 0.3 };
@@ -63,22 +72,47 @@ export const SCOREBOARD = { z: 1.35, y: 1.75, w: 1.5 };
 export const DRINK_RAIL = { hx: 2.3, y: 1.12, depth: 0.24 };
 
 /** Front wall: dartboard, door, trash bin near the bar end. */
-export const DARTBOARD = { x: -2.4, y: 1.73, r: 0.225, faceZ: D - 0.0715 };
+const dartboard = () => ({ x: -2.4, y: 1.73, r: 0.225, faceZ: D - 0.0715 });
+export let DARTBOARD = dartboard();
 export const DOOR = { x: 2.8, w: 1.0, h: 2.15 };
-export const BIN = { x: 4.7, z: 3.2, r: 0.2, h: 0.5 };
+const bin = () => ({ x: 4.7, z: D - 1.4, r: 0.2, h: 0.5 });
+export let BIN = bin();
 
 /** TV cart against the front wall, between the poster and the door. `ry` turns it to the room. */
-export const TV_STAND = { x: 1.25, z: D - 0.3, ry: Math.PI, w: 0.58, d: 0.42, top: 0.62 };
+const tvStand = () => ({ x: 1.25, z: D - 0.3, ry: Math.PI, w: 0.58, d: 0.42, top: 0.62 });
+export let TV_STAND = tvStand();
 
-export const PLANTS: { x: number; z: number; kind: "snake" | "palm" }[] = [
+/** Only in the hall: sofas along the side walls, for whoever watches. `ry`: which way they face. */
+export type Bench = { x: number; z: number; ry: number; w: number; d: number; seat: number };
+const benches = (): Bench[] =>
+  KIND === "hall"
+    ? [
+        { x: -W + 0.5, z: 4.2, ry: Math.PI / 2, w: 2.1, d: 0.88, seat: 0.46 },
+        { x: -W + 0.5, z: -3.6, ry: Math.PI / 2, w: 2.1, d: 0.88, seat: 0.46 },
+        { x: W - 0.5, z: -4.6, ry: -Math.PI / 2, w: 2.1, d: 0.88, seat: 0.46 },
+        { x: W - 0.5, z: 4.6, ry: -Math.PI / 2, w: 2.1, d: 0.88, seat: 0.46 },
+      ]
+    : [];
+export let BENCHES = benches();
+
+type Plant = { x: number; z: number; kind: "snake" | "palm" };
+const plants = (): Plant[] => [
   { x: W - 0.45, z: -D + 0.45, kind: "palm" },
   { x: W - 0.45, z: D - 0.45, kind: "snake" },
   { x: -3.12, z: -D + 0.38, kind: "snake" },
+  ...(KIND === "hall"
+    ? ([
+        { x: W - 0.45, z: 2.85, kind: "palm" },
+        { x: -W + 0.45, z: 2.75, kind: "snake" },
+        { x: -W + 0.45, z: 5.7, kind: "palm" },
+      ] as Plant[])
+    : []),
 ];
+export let PLANTS = plants();
 
 // ---------------------------------------------------------------- walk blockers
 
-const STATIC_BLOCKERS: Blocker[] = [
+const blockers = (): Blocker[] => [
   // Bar counter through to the east wall (the bartender's side is off limits).
   { x: (BAR.x - BAR.hx + W) / 2, z: BAR.z, hx: (W - (BAR.x - BAR.hx)) / 2, hz: BAR.hz },
   ...BAR.stoolZ.map((z) => ({ x: BAR.stoolX, z, hx: 0.17, hz: 0.17 })),
@@ -93,13 +127,14 @@ const STATIC_BLOCKERS: Blocker[] = [
   { x: -W + 0.08, z: CUE_RACK.z, hx: 0.08, hz: CUE_RACK.w / 2 },
   { x: 0, z: -D + DRINK_RAIL.depth / 2, hx: DRINK_RAIL.hx, hz: DRINK_RAIL.depth / 2 },
   { x: TV_STAND.x, z: TV_STAND.z, hx: TV_STAND.w / 2, hz: TV_STAND.d / 2 },
+  ...BENCHES.map((b) => ({ x: b.x, z: b.z, hx: b.d / 2, hz: b.w / 2 })),
   // Bin and plants
   { x: BIN.x, z: BIN.z, hx: BIN.r + 0.02, hz: BIN.r + 0.02 },
   ...PLANTS.map((p) => ({ x: p.x, z: p.z, hx: 0.22, hz: 0.22 })),
 ];
 
 /** Furniture footprints in the x/z plane. Read by Rig.tsx every frame. */
-export const ROOM_BLOCKERS: Blocker[] = [...STATIC_BLOCKERS];
+export let ROOM_BLOCKERS = blockers();
 
 /** Pushes a point (the player's feet) out of every furniture footprint, padded by `radius`. */
 export function resolveRoomCollision(p: { x: number; z: number }, radius: number): void {
@@ -112,8 +147,9 @@ export function resolveRoomCollision(p: { x: number; z: number }, radius: number
   }
 }
 
-/** Where the player is allowed to stand (mirrors the clamp in Rig.tsx). */
-export const PLAYER_BOUNDS = { minX: -W + 0.45, maxX: W - 1.0, minZ: -D + 0.4, maxZ: D - 0.4 };
+/** Where the player is allowed to stand. */
+const bounds = () => ({ minX: -W + 0.45, maxX: W - 1.0, minZ: -D + 0.4, maxZ: D - 0.4 });
+export let PLAYER_BOUNDS = bounds();
 
 // ---------------------------------------------------------------- physics colliders
 
@@ -137,11 +173,19 @@ export function tableColliders({ hx, hz, height, noseHeight, railTop, cushionWid
   ];
 }
 
-const S = LOUNGE.sofa;
-const A = LOUNGE.armchair;
-const C = LOUNGE.coffee;
+/** Seat, back and arms of a sofa against a side wall. */
+function benchColliders({ x, z, ry, w, d, seat }: Bench): ColliderBox[] {
+  const s = Math.sign(ry); // the back is towards -s
+  return [
+    { x: x + s * 0.06, y: seat / 2, z, hx: d / 2 - 0.06, hy: seat / 2, hz: w / 2, on: "soft" },
+    { x: x - s * (d / 2 - 0.12), y: 0.62, z, hx: 0.12, hy: 0.24, hz: w / 2, on: "soft" },
+    ...[-1, 1].map((e): ColliderBox => ({ x, y: 0.31, z: z + e * (w / 2 - 0.09), hx: d / 2, hy: 0.31, hz: 0.09, on: "soft" })),
+  ];
+}
 
-export const FURNITURE_COLLIDERS: ColliderBox[] = [
+const furnitureColliders = (): ColliderBox[] => {
+  const { sofa: S, armchair: A, coffee: C } = LOUNGE;
+  return [
   // Bar counter, back bar cabinet and the bottle shelves
   { x: BAR.x, y: BAR.top / 2, z: BAR.z, hx: BAR.hx + 0.05, hy: BAR.top / 2, hz: BAR.hz + 0.05 },
   { x: BAR.backX, y: 0.45, z: BAR.z, hx: 0.23, hy: 0.45, hz: 1.9 },
@@ -173,7 +217,10 @@ export const FURNITURE_COLLIDERS: ColliderBox[] = [
   { x: TV_STAND.x, y: 0.19, z: TV_STAND.z, hx: TV_STAND.w / 2, hy: 0.1, hz: TV_STAND.d / 2 },
   // Plant pots
   ...PLANTS.map((p) => ({ x: p.x, y: 0.22, z: p.z, hx: 0.19, hy: 0.22, hz: 0.19, on: "pot" as const })),
+  ...BENCHES.flatMap(benchColliders),
 ];
+};
+export let FURNITURE_COLLIDERS = furnitureColliders();
 
 /** Bar stools as cylinders: [halfHeight, radius] at each stool. */
 export const STOOL_COLLIDERS = BAR.stoolZ.map((z) => ({ x: BAR.stoolX, z, hh: BAR.stoolH / 2, r: BAR.stoolR }));
@@ -204,7 +251,9 @@ export const CUE_STICK = 1.42;
 const RACK_WOODS: RoomMatKey[] = ["walnut", "ivory", "walnutDark", "walnut", "leatherDark", "ivory", "walnutDark", "walnut"];
 const TAPE_SKINS: RoomMatKey[] = ["jukeGrille", "leather", "jukeGrille", "fabric", "jukeGrille"];
 
-export const PROP_SPAWNS: PropSpawn[] = [
+const propSpawns = (): PropSpawn[] => {
+  const { sofa: S, coffee: C } = LOUNGE;
+  return [
   { id: "bottle-1", kind: "bottle", skin: "glassAmber", pos: [BAR.x - 0.12, counterY + 0.135, -1.0] },
   { id: "bottle-2", kind: "bottle", skin: "glassGreen", pos: [BAR.x - 0.08, counterY + 0.135, -0.72] },
   { id: "bottle-3", kind: "bottle", skin: "glassAmber", pos: [BAR.x - 0.14, counterY + 0.135, 1.25] },
@@ -212,7 +261,7 @@ export const PROP_SPAWNS: PropSpawn[] = [
   { id: "paper-1", kind: "paper", pos: [C.x + 0.28, C.h + 0.046, C.z + 0.08] },
   { id: "paper-2", kind: "paper", pos: [C.x - 0.2, C.h + 0.046, C.z - 0.1] },
   { id: "paper-3", kind: "paper", pos: [BIN.x - 0.6, 0.046, BIN.z + 0.35] },
-  { id: "rubber-1", kind: "rubber", pos: [-3.5, 0.061, -2.35] },
+  { id: "rubber-1", kind: "rubber", pos: [-3.5, 0.061, -D + 2.25] },
   { id: "chalk-1", kind: "chalk", pos: [0.55, DRINK_RAIL.y + 0.0125, -D + 0.12] },
   { id: "chalk-2", kind: "chalk", pos: [-W + 0.11, CUE_RACK.ledgeY + 0.0125, CUE_RACK.z + 0.45] },
   { id: "cushion-1", kind: "cushion", pos: [S.x + 0.55, S.seat + 0.075, S.z + 0.02], rot: [-0.35, 0.3, 0] },
@@ -249,6 +298,27 @@ export const PROP_SPAWNS: PropSpawn[] = [
   { id: "magazine-1", kind: "magazine", skin: "fabric", pos: [C.x - 0.2, 0.136, C.z + 0.02], rot: [0, 0.2, 0], mounted: true, detail: true },
   { id: "magazine-2", kind: "magazine", skin: "ivory", pos: [C.x - 0.18, 0.148, C.z], rot: [0, -0.1, 0], mounted: true, detail: true },
 ];
+};
+export let PROP_SPAWNS = propSpawns();
+
+/** Lays out the room. What is drawn or simulated from it has to be mounted again afterwards. */
+export function setRoom(kind: RoomKind): void {
+  KIND = kind;
+  Object.assign(ROOM, ROOM_SIZE[kind]);
+  D = ROOM.halfZ;
+  LOUNGE = lounge();
+  JUKEBOX = jukebox();
+  JUKEBOX_FRONT = jukeboxFront();
+  DARTBOARD = dartboard();
+  BIN = bin();
+  TV_STAND = tvStand();
+  BENCHES = benches();
+  PLANTS = plants();
+  ROOM_BLOCKERS = blockers();
+  PLAYER_BOUNDS = bounds();
+  FURNITURE_COLLIDERS = furnitureColliders();
+  PROP_SPAWNS = propSpawns();
+}
 
 export const PROP_LABELS: Record<PropKind, string> = {
   bottle: "bottle",

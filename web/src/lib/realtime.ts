@@ -5,9 +5,9 @@
 //   import { realtime } from '@/lib/realtime';
 //   realtime.connect();
 //   const off = realtime.on('room_state', (m) => ...);
-//   realtime.send({ t: 'join_room', match_id });
+//   realtime.send({ t: 'join_room', room_id, v: PROTOCOL });
 
-import type { ClientMessage, ServerMessage, ServerMessageOf, ServerMessageType } from './types';
+import { PROTOCOL, type ClientMessage, type ServerMessage, type ServerMessageOf, type ServerMessageType } from './types';
 
 export type RealtimeStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed';
 
@@ -23,6 +23,7 @@ const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:8080/ws';
  */
 const VOLATILE: ReadonlySet<ClientMessage['t']> = new Set([
   'avatar', 'aim', 'use_item', 'shoot', 'place_cue', 'chalk', 'emote', 'join_room', 'leave_room', 'props', 'jukebox', 'voice_state', 'voice_signal', 'ping',
+  'table_open', 'table_sit', 'table_queue', 'table_answer', 'table_ready', 'table_leave', 'kick', 'room_public', 'chat',
 ]);
 
 const BACKOFF_MIN_MS = 500;
@@ -109,7 +110,7 @@ class RealtimeClient {
     ws.onopen = () => {
       this.attempt = 0;
       this.setStatus('open');
-      if (this.room) this.rawSend({ t: 'join_room', match_id: this.room });
+      if (this.room) this.rawSend({ t: 'join_room', room_id: this.room, v: PROTOCOL });
       const pending = this.queue;
       this.queue = [];
       for (const m of pending) this.rawSend(m);
@@ -158,7 +159,7 @@ class RealtimeClient {
 
   /** Send a typed message. Queued while disconnected unless it is VOLATILE. */
   send(msg: ClientMessage): void {
-    if (msg.t === 'join_room') this.room = msg.match_id;
+    if (msg.t === 'join_room') this.room = msg.room_id;
     if (msg.t === 'leave_room') this.room = null;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.rawSend(msg);

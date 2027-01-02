@@ -7,8 +7,10 @@ import * as THREE from "three";
 import { useProfile } from "@/lib/profile";
 import { getSettings, isBound, ITEM_ACTIONS, type KeyAction } from "@/lib/settings";
 import { AIM, CAMERA, ITEM, ROOM, SHOT, TOUCH, WALK } from "../core/constants";
-import { BALL_R, BALL_Y, HX, HZ, TABLE_H } from "../core/tables";
+import { BALL_R, BALL_Y, HX, HZ, TABLE_H, TABLE_Z } from "../core/tables";
 import { director } from "../core/director";
+import { hall } from "../core/hall";
+import { useHall } from "../core/hallStore";
 import { CROUCH, updateCrouch } from "../core/crouch";
 import { resolveBotCollision, walkBot } from "../core/botWalk";
 import { tipsy } from "../core/emotes";
@@ -19,10 +21,10 @@ import { distanceToTable, resolveTableCollision, wrapAngle } from "../core/geome
 import { slotItem } from "../core/items";
 import { isCursed } from "../core/pool";
 import { makeWay } from "../core/makeWay";
-import { rt } from "../core/runtime";
+import { rt, type AvatarRuntime } from "../core/runtime";
 import { isMyTurn, useGame } from "../core/store";
 import { byTouch, isTouch, useTouch } from "../core/touch";
-import { mood, reducedMotion, STARTLE_TIME } from "../scene/items/mood";
+import { reducedMotion, STARTLE_TIME } from "../scene/items/mood";
 import { resolveRoomCollision } from "../scene/room/layout";
 import { unlockAudio } from "./audio";
 import { createMouseFilter, grabPointer } from "./mouseLook";
@@ -54,7 +56,7 @@ const ORDER = -30;
 
 const CENTER = new THREE.Vector2(0, 0);
 
-/** Opponents nearer than this (m) to the line from your eyes to the cue ball aren't drawn; `out` stops flicker. */
+/** People nearer than this (m) to the line from your eyes to the cue ball aren't drawn; `out` stops flicker. */
 const BLOCKING = { in: 0.6, out: 0.7, onFeet: 0.3 };
 
 const pressed = (action: KeyAction): boolean => getSettings().keys[action].some((c) => c !== null && rt.keys.has(c));
@@ -62,13 +64,13 @@ const pressed = (action: KeyAction): boolean => getSettings().keys[action].some(
 /** Bent over the cue: lining up, or following through until the cue comes up. */
 function atTable(): boolean {
   const c = useGame.getState().control;
-  return c === "aim" || (c === "shooting" && rt.cue.owner === "me" && rt.cue.visible);
+  return c === "aim" || (c === "shooting" && rt.cue.owner === rt.me && rt.cue.visible);
 }
 
 /** Free to walk and look around. */
 function onFeet(): boolean {
   const c = useGame.getState().control;
-  return c === "walk" || c === "lobby" || c === "over" || c === "placing" || (c === "shooting" && !atTable());
+  return c === "walk" || c === "over" || c === "placing" || (c === "shooting" && !atTable());
 }
 
 /** How high your eyes are on your feet: standing, crouching, or on the way. */
@@ -122,11 +124,13 @@ export function Rig() {
     return cam.raycaster.ray;
   }, [cam, camera, gl]);
 
-  /** Puts where you look, at this height, in `cam.hit`. Null when you look up. */
+  /** Puts where you look, at this height, in `cam.hit`, measured from the table. Null when you look up. */
   const lookAt = useCallback(
     (height: number) => {
       cam.plane.constant = -height;
-      return castRay().intersectPlane(cam.plane, cam.hit);
+      const hit = castRay().intersectPlane(cam.plane, cam.hit);
+      if (hit) hit.z -= TABLE_Z;
+      return hit;
     },
     [cam, castRay],
   );
@@ -168,7 +172,8 @@ export function Rig() {
       if (e.code === "Escape") {
         if (s.selectedItem && !s.paused) return useGame.setState({ selectedItem: null });
         if (s.control === "aim" || s.control === "placing") director.standUp();
-        else if (s.control === "walk" || s.control === "lobby" || s.control === "over") useGame.setState({ paused: !s.paused });
+        else if (useHall.getState().panel !== null && !s.paused) useHall.setState({ panel: null });
+        else if (s.control === "walk" || s.control === "over") useGame.setState({ paused: !s.paused });
         return;
       }
       if (s.paused || e.repeat) return;
@@ -181,7 +186,14 @@ export function Rig() {
       }
       if (s.control === "walk" && isBound(keys, "stepUp", e.code)) {
         e.preventDefault();
-        director.stepUp();
+        if (s.mode === "online") hall.touchTable();
+        else director.stepUp();
+        return;
+      }
+      if (s.mode === "online" && s.control !== "loading" && isBound(keys, "chat", e.code)) {
+        e.preventDefault();
+        if (document.pointerLockElement) document.exitPointerLock();
+        useHall.setState({ typing: true });
         return;
       }
       if (s.control === "aim") {
@@ -387,6 +399,16 @@ export function Rig() {
     [cam],
   );
 
+  // So do the panels of the room.
+  useEffect(
+    () =>
+      useHall.subscribe((s, prev) => {
+        const cursor = (h: typeof s) => h.panel !== null || h.info || h.typing || h.gone !== null;
+        if (cursor(s) && !cursor(prev) && document.pointerLockElement) document.exitPointerLock();
+      }),
+    [],
+  );
+
   // Heavy things landing on the table shake the view.
   useEffect(
     () =>
@@ -412,6 +434,7 @@ export function Rig() {
     const delta = Math.min(rawDelta, 0.05);
     const s = useGame.getState();
     const me = rt.me;
+    hall.update(delta);
     director.update(delta);
     makeWay();
     walkBot(delta);
@@ -440,7 +463,7 @@ export function Rig() {
     if (!onFeet()) me.crouching = false;
     else if (!s.paused) me.crouching = pressed("crouch") || useTouch.getState().crouch;
     updateCrouch(me, delta);
-    updateCrouch(rt.other, delta);
+    for (const b of rt.people) updateCrouch(b, delta);
     if (onFeet()) {
       let fx = 0;
       let fz = 0;
@@ -466,6 +489,7 @@ export function Rig() {
       cam.vel.x += (vx - cam.vel.x) * k;
       cam.vel.y += (vz - cam.vel.y) * k;
       const p = { x: me.pos.x + cam.vel.x * delta, z: me.pos.z + cam.vel.y * delta };
+      if (s.mode === "online") stepAside(p, delta);
       resolveTableCollision(p);
       resolveRoomCollision(p, WALK.bodyRadius);
       p.x = THREE.MathUtils.clamp(p.x, -ROOM.halfX + 0.45, ROOM.halfX - 1.0);
@@ -491,14 +515,14 @@ export function Rig() {
       // Feet behind the cue ball, as close as the table lets you.
       if (cue && table) {
         const a = rt.cue.angle;
-        const p = { x: cue.pos.x - Math.cos(a), z: cue.pos.z - Math.sin(a) };
+        const p = { x: cue.pos.x - Math.cos(a), z: TABLE_Z + cue.pos.z - Math.sin(a) };
         resolveTableCollision(p);
         me.pos.x += (p.x - me.pos.x) * (1 - Math.exp(-8 * delta));
         me.pos.z += (p.z - me.pos.z) * (1 - Math.exp(-8 * delta));
         me.anim = "aim";
         // When you stand up again you'll be looking at the cue ball.
         rt.cam.yaw = Math.atan2(-Math.cos(a), -Math.sin(a));
-        rt.cam.pitch = Math.atan2(rt.eye.height - BALL_Y, Math.max(0.6, Math.hypot(cue.pos.x - me.pos.x, cue.pos.z - me.pos.z)));
+        rt.cam.pitch = Math.atan2(rt.eye.height - BALL_Y, Math.max(0.6, Math.hypot(cue.pos.x - me.pos.x, TABLE_Z + cue.pos.z - me.pos.z)));
       }
       cam.vel.set(0, 0);
       me.speed = 0;
@@ -532,12 +556,12 @@ export function Rig() {
       cam.targetPos.set(
         cue.pos.x - Math.cos(a) * d * Math.cos(p),
         Math.min(BALL_Y + Math.max(CAMERA.aimHeight + d * Math.sin(p), clear), rt.eye.height),
-        cue.pos.z - Math.sin(a) * d * Math.cos(p),
+        TABLE_Z + cue.pos.z - Math.sin(a) * d * Math.cos(p),
       );
-      cam.targetDir.set(cue.pos.x + Math.cos(a) * 0.15, BALL_Y, cue.pos.z + Math.sin(a) * 0.15).sub(cam.targetPos).normalize();
+      cam.targetDir.set(cue.pos.x + Math.cos(a) * 0.15, BALL_Y, TABLE_Z + cue.pos.z + Math.sin(a) * 0.15).sub(cam.targetPos).normalize();
     } else {
       // Your shot is rolling: watch it, unless you'd rather look around.
-      if (s.control === "shooting" && rt.cue.owner === "me" && rt.playback && !cam.looked) followBalls(delta);
+      if (s.control === "shooting" && rt.cue.owner === rt.me && rt.playback && !cam.looked) followBalls(delta);
       const moving = Math.min(1, me.speed / WALK.speed);
       cam.bob += delta * (me.speed > 2.6 ? 11 : 7.5) * moving;
       const sway = calm ? 0 : moving;
@@ -573,7 +597,8 @@ export function Rig() {
     director.broadcast(performance.now());
 
     camera.position.copy(cam.pos);
-    rt.other.blocking = blocksView(cam.pos, stance === "table" && cue ? cue.pos : cam.pos);
+    const to = stance === "table" && cue ? { x: cue.pos.x, z: TABLE_Z + cue.pos.z } : cam.pos;
+    for (const b of rt.people) b.blocking = blocksView(b, cam.pos, to);
     // The neck bends, and item moves take the head with them.
     const upright = 1 - eye.lean;
     const down = Math.max(0, Math.sin(eye.pitch)) * upright;
@@ -584,7 +609,7 @@ export function Rig() {
     camera.position.z += Math.cos(eye.yaw) * push;
     camera.position.y -= down * down * NECK.down + Math.max(0, m.bend) * 0.12 * feel;
 
-    const scare = calm ? 0 : mood.startle.me / STARTLE_TIME;
+    const scare = calm ? 0 : me.startle / STARTLE_TIME;
     const shake = Math.max(cam.shake, scare * 0.9);
     if (shake > 0.001) {
       const t = state.clock.elapsedTime;
@@ -608,7 +633,7 @@ export function Rig() {
     eye.mouth.set(...MOUTH).applyQuaternion(camera.quaternion).add(camera.position);
 
     // FOV: tension while drawing the cue back, a punch on the strike.
-    const striking = rt.cue.owner === "me" && rt.cue.strike >= 0 && rt.cue.strike < SHOT.strikeTime + 0.03;
+    const striking = rt.cue.owner === rt.me && rt.cue.strike >= 0 && rt.cue.strike < SHOT.strikeTime + 0.03;
     const fovTarget = calm ? 0 : striking ? 3 : s.control === "aim" ? -rt.cue.pull * 4 : 0;
     cam.fovOffset = smoothDamp(cam.fovOffset, fovTarget, cam.fovVel, striking ? 0.04 : 0.22, delta);
     if (camera instanceof THREE.PerspectiveCamera) {
@@ -626,9 +651,25 @@ export function Rig() {
   return null;
 }
 
-/** The opponent stands on the line from your eyes to `to` (on foot: right where your eyes are). */
-function blocksView(eyes: THREE.Vector3, to: { x: number; z: number }): boolean {
-  const { pos, blocking } = rt.other;
+/** People closer than this (m) gently push you off, so nobody stands inside anybody. */
+const ROOM_FOR_ONE = 0.45;
+
+/** Out of the others' way, slowly: they can't block a door or your shot. */
+function stepAside(p: { x: number; z: number }, delta: number): void {
+  for (const b of rt.people) {
+    if (!b.visible) continue;
+    const dx = p.x - b.pos.x;
+    const dz = p.z - b.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= ROOM_FOR_ONE) continue;
+    const push = Math.min(ROOM_FOR_ONE - d, 1.2 * delta);
+    p.x += (d > 1e-3 ? dx / d : 1) * push;
+    p.z += (d > 1e-3 ? dz / d : 0) * push;
+  }
+}
+
+/** Somebody stands on the line from your eyes to `to` (on foot: right where your eyes are). */
+function blocksView({ pos, blocking }: AvatarRuntime, eyes: THREE.Vector3, to: { x: number; z: number }): boolean {
   const dx = to.x - eyes.x;
   const dz = to.z - eyes.z;
   const len2 = dx * dx + dz * dz;
@@ -651,7 +692,7 @@ function followBalls(delta: number): void {
   }
   if (n === 0) return;
   const dx = x / n - rt.me.pos.x;
-  const dz = z / n - rt.me.pos.z;
+  const dz = TABLE_Z + z / n - rt.me.pos.z;
   const k = 1 - Math.exp(-FOLLOW_RATE * delta);
   rt.cam.yaw = wrapAngle(rt.cam.yaw + wrapAngle(Math.atan2(-dx, -dz) - rt.cam.yaw) * k);
   rt.cam.pitch += (Math.atan2(eyeLevel() - TABLE_H, Math.max(0.5, Math.hypot(dx, dz))) - rt.cam.pitch) * k;

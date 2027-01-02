@@ -7,15 +7,18 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { ROOM } from "../../core/constants";
+import { TABLE_SPOTS } from "../../core/rooms";
 import { Kit } from "./kit";
 import {
   BAR,
+  BENCHES,
   BIN,
   CUE_RACK,
   DARTBOARD,
   DOOR,
   DRINK_RAIL,
   JUKEBOX,
+  KIND,
   LOUNGE,
   PLANTS,
   SCOREBOARD,
@@ -26,7 +29,8 @@ import { NEON_UV, POSTER_UV, roomMaterials, type RoomMatKey } from "./materials"
 type K = Kit<RoomMatKey>;
 type V3 = [number, number, number];
 
-const { halfX: W, halfZ: D, height: H } = ROOM;
+/** Half the size of the room being built, and its height. */
+let { halfX: W, halfZ: D, height: H } = ROOM;
 const PI = Math.PI;
 
 function rand(seed: number): () => number {
@@ -55,8 +59,8 @@ function walls(k: K): void {
       k.box("walnut", [w, 0.1, 0.06], [0, H - 0.05, 0.03]);
     });
   }
-  // Ceiling beams; the middle one carries the table lamp.
-  for (const z of [-2.7, 0, 2.7]) k.box("beam", [W * 2, 0.2, 0.18], [0, H - 0.1, z]);
+  // Ceiling beams; every table lamp hangs from one.
+  for (const z of KIND === "hall" ? [-6.6, ...TABLE_SPOTS, -2.1, 2.1, 6.6] : [-2.7, 0, 2.7]) k.box("beam", [W * 2, 0.2, 0.18], [0, H - 0.1, z]);
 }
 
 // ---------------------------------------------------------------- bar
@@ -323,6 +327,17 @@ function frontWall(k: K, detail: boolean): void {
   }
 }
 
+/** Sofas along the walls of the hall, a picture and two lamps over each. */
+function benches(k: K, detail: boolean): void {
+  BENCHES.forEach((b, i) => {
+    k.at([b.x, 0, b.z], b.ry, () => sofa(k, b.w, b.d, 2, detail));
+    if (!detail) return;
+    const wall = Math.sign(b.x) * W;
+    poster(k, [wall, 1.78, b.z], b.ry, 0.6, 0.9, i % 4);
+    for (const s of [-0.85, 0.85]) sconce(k, [wall, 1.95, b.z + s], b.ry);
+  });
+}
+
 // ---------------------------------------------------------------- props on the floor
 
 function trashBin(k: K): void {
@@ -384,22 +399,27 @@ function plant(k: K, x: number, z: number, kind: "snake" | "palm", seed: number)
 
 // ---------------------------------------------------------------- component
 
+/** The room that is laid out now (layout.ts). */
+function build(detail: boolean) {
+  ({ halfX: W, halfZ: D, height: H } = ROOM);
+  const k = new Kit<RoomMatKey>();
+  walls(k);
+  bar(k, detail);
+  lounge(k, detail);
+  jukebox(k, detail);
+  cueRack(k);
+  scoreboard(k, detail);
+  backWall(k, detail);
+  frontWall(k, detail);
+  benches(k, detail);
+  trashBin(k);
+  tvStand(k);
+  if (detail) PLANTS.forEach((p, i) => plant(k, p.x, p.z, p.kind, 31 + i * 17));
+  return k.build();
+}
+
 export function Furniture({ detail, shadows }: { detail: boolean; shadows: boolean }) {
-  const parts = useMemo(() => {
-    const k = new Kit<RoomMatKey>();
-    walls(k);
-    bar(k, detail);
-    lounge(k, detail);
-    jukebox(k, detail);
-    cueRack(k);
-    scoreboard(k, detail);
-    backWall(k, detail);
-    frontWall(k, detail);
-    trashBin(k);
-    tvStand(k);
-    if (detail) PLANTS.forEach((p, i) => plant(k, p.x, p.z, p.kind, 31 + i * 17));
-    return k.build();
-  }, [detail]);
+  const parts = useMemo(() => build(detail), [detail]);
 
   useEffect(() => () => parts.forEach((p) => p.geometry.dispose()), [parts]);
 

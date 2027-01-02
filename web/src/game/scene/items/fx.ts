@@ -4,12 +4,13 @@
 import * as THREE from "three";
 import type { SabotageId } from "@/lib/economy";
 import { CROUCH } from "../../core/crouch";
-import { LAMP_X, LAMP_Y, RAIL_Y, TABLE_H } from "../../core/tables";
+import { LAMP_X, LAMP_Y, RAIL_Y, TABLE_H, TABLE_Z } from "../../core/tables";
+import { rt, type AvatarRuntime } from "../../core/runtime";
 import type { GameEvents } from "../../core/events";
 import { tvCrash } from "../../systems/itemSfx";
 import { hasModel, type ItemModelKind } from "./ItemModel";
 import { returnItem, takeItem } from "./itemPool";
-import { bodyOf, cursed, mood, reducedMotion, sideOfSeat, STARTLE_TIME, type Side } from "./mood";
+import { cursed, mood, reducedMotion, STARTLE_TIME } from "./mood";
 import { PuffBurst, SolidPool } from "./particles";
 
 const rnd = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
@@ -17,6 +18,7 @@ const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.
 
 const RINGS = 6;
 const WORD_TIME = 1.15;
+const DIZZY = 2;
 
 const from = new THREE.Vector3();
 const to = new THREE.Vector3();
@@ -119,7 +121,8 @@ export class ItemEffects {
   private starAge = 9;
   private starPeak = 1;
   private starSize = 1;
-  private dizzy: Record<Side, THREE.Group>;
+  /** Stars around the heads of players who see spots, as many as can at once: one a side and table. */
+  private dizzy: THREE.Group[];
   private dizzyGeo = starGeometry();
   private dizzyMat = new THREE.MeshBasicMaterial({ color: "#FFD23A", side: THREE.DoubleSide, toneMapped: false });
   private lastSmash = -9;
@@ -164,7 +167,7 @@ export class ItemEffects {
       g.visible = false;
       return g;
     };
-    this.dizzy = { me: orbit(), other: orbit() };
+    this.dizzy = Array.from({ length: DIZZY }, orbit);
     this.group.add(
       this.shards.mesh,
       this.chunks.mesh,
@@ -175,8 +178,7 @@ export class ItemEffects {
       this.honk,
       this.denied,
       this.star,
-      this.dizzy.me,
-      this.dizzy.other,
+      ...this.dizzy,
     );
   }
 
@@ -184,9 +186,9 @@ export class ItemEffects {
 
   impact(e: GameEvents["item:impact"]): void {
     const { item } = e.use;
-    const { x, z } = e.outcome.pos;
-    const attacker = sideOfSeat(e.use.seat);
-    const victim: Side = attacker === "me" ? "other" : "me";
+    const { x } = e.outcome.pos;
+    const z = TABLE_Z + e.outcome.pos.z;
+    const { by: attacker, at: victim } = e;
     if (e.outcome.blocked) {
       this.block(item, x, z, attacker, victim);
       return;
@@ -233,13 +235,13 @@ export class ItemEffects {
         this.flash(attacker);
         break;
       case "blackout":
-        for (const lx of [-LAMP_X, 0, LAMP_X]) this.sparkle(lx, LAMP_Y - 0.06, 0, 9, 1.3, ["#FFE6B8", "#FFB057", "#FFFFFF"]);
+        for (const lx of [-LAMP_X, 0, LAMP_X]) this.sparkle(lx, LAMP_Y - 0.06, TABLE_Z, 9, 1.3, ["#FFE6B8", "#FFB057", "#FFFFFF"]);
         break;
       case "butter":
         this.grease(victim);
         break;
       case "bouncer": {
-        const b = bodyOf(attacker).pos;
+        const b = attacker.pos;
         for (let i = 0; i < 3; i++) this.ring(b.x, 0.03 + i * 0.6, b.z, FLAT, 0.75, 0.5, 0.7, "#6FA8F0", 0.8, i * 0.09);
         break;
       }
@@ -299,8 +301,8 @@ export class ItemEffects {
     this.glow(x, y + 0.05, z, 1.3, reducedMotion() ? 0.35 : 1);
   }
 
-  private block(item: SabotageId, x: number, z: number, attacker: Side, victim: Side): void {
-    const v = bodyOf(victim).pos;
+  private block(item: SabotageId, x: number, z: number, attacker: AvatarRuntime, victim: AvatarRuntime): void {
+    const v = victim.pos;
     const instant = !hasModel(item);
     const px = instant ? v.x : x;
     const pz = instant ? v.z : z;
@@ -310,16 +312,16 @@ export class ItemEffects {
       this.ring(px, TABLE_H + 0.005, pz, FLAT, 0.05, 0.45, 0.45, "#6FA8F0", 0.8);
       // Straight back to whoever threw it.
       if (item !== "tv" && item !== "spit") {
-        const b = bodyOf(attacker).pos;
+        const b = attacker.pos;
         const d = Math.hypot(b.x - px, b.z - pz) || 1;
         this.throwLeftover(item, px, TABLE_H + 0.15, pz, ((b.x - px) / d) * 2.2, 2.7, ((b.z - pz) / d) * 2.2);
       }
     }
   }
 
-  private blast(attacker: Side, victim: Side): void {
-    const a = bodyOf(attacker);
-    const b = bodyOf(victim);
+  private blast(attacker: AvatarRuntime, victim: AvatarRuntime): void {
+    const a = attacker;
+    const b = victim;
     if (a.rigged) from.set(0, 0.09, 0.15).applyQuaternion(a.hand.quat).add(a.hand.pos); // the trumpet
     else from.set(a.pos.x + Math.sin(a.yaw) * 0.45, 1.45, a.pos.z + Math.cos(a.yaw) * 0.45);
     to.set(b.pos.x, 1.5, b.pos.z).sub(from).normalize();
@@ -327,22 +329,20 @@ export class ItemEffects {
       const r = this.ring(from.x, from.y, from.z, to, 0.06, 0.75, 0.7, i % 2 ? "#FFD23A" : "#FF7A4A", 0.8, i * 0.13);
       r.vel.copy(to).multiplyScalar(3.4);
     }
-    this.say(0, a.pos.x, attacker === "me" ? 2.1 : 2.42, a.pos.z); // clears the name tag
-    mood.startle[victim] = STARTLE_TIME;
+    this.say(0, a.pos.x, attacker === rt.me ? 2.1 : 2.42, a.pos.z); // clears the name tag
+    victim.startle = STARTLE_TIME;
   }
 
-  private flash(attacker: Side): void {
-    const b = bodyOf(attacker);
+  private flash(b: AvatarRuntime): void {
     const calm = reducedMotion();
     // Smaller when it's in your own hands, so it doesn't blind the attacker too.
     if (b.rigged) from.set(0.045, 0.095, 0.06).applyQuaternion(b.hand.quat).add(b.hand.pos); // the flash unit
     else from.set(b.pos.x + Math.sin(b.yaw) * 0.5, 1.5, b.pos.z + Math.cos(b.yaw) * 0.5);
-    this.glow(from.x, from.y, from.z, attacker === "me" ? 0.9 : 1.9, calm ? 0.35 : 1);
+    this.glow(from.x, from.y, from.z, b === rt.me ? 0.9 : 1.9, calm ? 0.35 : 1);
     if (!calm) mood.flash = 1;
   }
 
-  private grease(victim: Side): void {
-    const b = bodyOf(victim);
+  private grease(b: AvatarRuntime): void {
     const hx = b.pos.x + Math.sin(b.yaw) * 0.4;
     const hz = b.pos.z + Math.cos(b.yaw) * 0.4;
     for (let i = 0; i < 26 * this.budget; i++) {
@@ -423,7 +423,7 @@ export class ItemEffects {
 
   /** Hops off toward the nearest long rail, away from the balls. */
   private bounceOff(kind: SabotageId, x: number, z: number, up: number): void {
-    this.throwLeftover(kind, x, RAIL_Y, z, rnd(-0.5, 0.5), up, (z >= 0 ? 1 : -1) * rnd(1.2, 1.6));
+    this.throwLeftover(kind, x, RAIL_Y, z, rnd(-0.5, 0.5), up, (z >= TABLE_Z ? 1 : -1) * rnd(1.2, 1.6));
   }
 
   private wipe(x: number, z: number): void {
@@ -443,8 +443,7 @@ export class ItemEffects {
     this.drops.update(dt);
     this.sparks.update(dt);
     this.puffs.update(dt, light);
-    this.updateSide("me", dt, camera);
-    this.updateSide("other", dt, camera);
+    this.orbitHeads(camera);
     mood.flash = Math.max(0, mood.flash - dt * 4);
 
     for (const r of this.rings) {
@@ -511,13 +510,16 @@ export class ItemEffects {
     }
   }
 
-  /** Avatar timers, and the stars circling the head of a player who is still seeing spots. */
-  private updateSide(side: Side, dt: number, camera: THREE.Camera): void {
-    mood.startle[side] = Math.max(0, mood.startle[side] - dt);
-    const g = this.dizzy[side];
-    const body = bodyOf(side);
-    g.visible = body.visible && cursed("flash", side);
-    if (!g.visible) return;
+  /** The stars circling the heads of players who are still seeing spots. */
+  private orbitHeads(camera: THREE.Camera): void {
+    let used = 0;
+    if (rt.me.visible && cursed("flash", rt.me)) this.orbit(this.dizzy[used++], rt.me, camera);
+    for (const body of rt.people) if (used < DIZZY && body.visible && cursed("flash", body)) this.orbit(this.dizzy[used++], body, camera);
+    for (; used < DIZZY; used++) this.dizzy[used].visible = false;
+  }
+
+  private orbit(g: THREE.Group, body: AvatarRuntime, camera: THREE.Camera): void {
+    g.visible = true;
     // Aiming players lean over the shot: follow the head down.
     const lean = body.anim === "aim" ? 1 : 0;
     const ahead = 0.5 * lean + body.crouch * CROUCH.head.forward;

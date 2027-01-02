@@ -4,6 +4,7 @@
 /** Cue ball, 1-15 (pool balls or reds), 16-21 (snooker colors). Unused ones are off the table. */
 export const BALL_COUNT = 22;
 
+/** The room you are in. `setRoom` (scene/room/layout.ts) changes it, so never copy it into a constant. */
 export const ROOM = { halfX: 6.2, halfZ: 4.6, height: 3.4 };
 
 export const WALK = {

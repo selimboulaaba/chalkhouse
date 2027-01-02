@@ -1,8 +1,7 @@
 // What part of the room a prop just touched, for the sound it makes. Colliders carry a name.
 
 import { ROOM } from "../../core/constants";
-import { useGame } from "../../core/store";
-import { TABLE_H, tableFor } from "../../core/tables";
+import { ROOM_TABLES } from "../../core/tables";
 import { surfaceOfProp, type SurfaceName } from "../../systems/impacts";
 import { ballOf, isBody } from "./Hitboxes";
 import { BAR, BIN, DARTBOARD, LOUNGE, tableRug, type PropKind } from "./layout";
@@ -24,7 +23,9 @@ export const onTablePart = (name = ""): boolean => name.startsWith(TABLE) || bal
 
 /** The lower part of the walls is paneled. */
 const WAINSCOT = 1;
-const rugs = () => [{ x: 0, z: 0, ...tableRug(tableFor(useGame.getState().rules)) }, LOUNGE.rug];
+const rugs = () => [...ROOM_TABLES.map((t) => ({ x: 0, z: t.z, ...tableRug(t.spec) })), LOUNGE.rug];
+/** Height of the cloth nearest to `p`. */
+const clothAt = (p: P): number => ROOM_TABLES.reduce((a, b) => (Math.abs(b.z - p.z) < Math.abs(a.z - p.z) ? b : a)).spec.height;
 
 type P = { x: number; y: number; z: number };
 
@@ -39,7 +40,7 @@ export function surfaceAt(name: string | undefined, p: P): SurfaceName {
   if (ballOf(name) >= 0) return "ball";
   if (name.startsWith(PROP)) return surfaceOfProp(name.slice(PROP.length) as PropKind);
   if (name.startsWith(PART)) return name.slice(PART.length) as SurfaceName;
-  if (name.startsWith(TABLE)) return p.y < TABLE_H ? "wood" : (name.slice(TABLE.length) as SurfaceName); // below the cloth: the frame
+  if (name.startsWith(TABLE)) return p.y < clothAt(p) ? "wood" : (name.slice(TABLE.length) as SurfaceName); // below the cloth: the frame
   if (name === STOOL) return p.y > BAR.stoolH - 0.04 ? "soft" : "metal";
   if (name === WALL) return atDartboard(p) ? "dartboard" : p.y < WAINSCOT ? "wood" : "wall";
   if (inBin(p)) return "bin";

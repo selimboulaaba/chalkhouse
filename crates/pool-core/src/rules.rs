@@ -361,6 +361,20 @@ impl Game {
         Ok(())
     }
 
+    /// The shooter took too long: the other seat shoots from where the balls lie. Not a foul.
+    pub fn pass_turn(&mut self) {
+        if self.phase == Phase::Over {
+            return;
+        }
+        self.turn = 1 - self.turn.min(1);
+        if self.snooker.is_some() {
+            let on = self.start_of_visit();
+            if let Some(s) = &mut self.snooker {
+                *s = Snooker { scores: s.scores, on, ..Snooker::default() };
+            }
+        }
+    }
+
     /// Runs the shot and applies the rules. On error the game is unchanged.
     pub fn apply_shot(&mut self, shot: &Shot, record_frames: bool) -> Result<(SimResult, ShotOutcome), RuleError> {
         self.apply_shot_knocked(shot, &[], record_frames)

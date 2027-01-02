@@ -24,7 +24,7 @@ import { api, errorMessage } from '@/lib/api';
 import { displayName } from '@/lib/session';
 import type { Friend, FriendRequest, FriendsResponse, PublicUser, User } from '@/lib/types';
 import { RequireAuth } from '../../_components/RequireAuth';
-import { inviteFriendToNewMatch, useFriends } from '../../_components/data';
+import { inviteFriendToNewRoom, useFriends } from '../../_components/data';
 import site from '../../_components/site.module.css';
 import styles from './friends.module.css';
 
@@ -229,9 +229,9 @@ function FriendList({ friends, onChanged }: { friends: Friend[]; onChanged: () =
   const invite = async (f: Friend) => {
     setInviting(f.user.id);
     try {
-      const matchId = await inviteFriendToNewMatch(f.user.id);
+      const roomId = await inviteFriendToNewRoom(f.user.id);
       toast.success(`Invite sent to ${displayName(f.user)}`);
-      router.push(`/play/online/${matchId}`);
+      router.push(`/play/online/${roomId}`);
     } catch (err) {
       toast.error("Couldn't send the invite", errorMessage(err));
       setInviting(null);

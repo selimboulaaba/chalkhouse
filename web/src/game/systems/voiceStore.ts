@@ -5,37 +5,43 @@ import { create } from "zustand";
 import { keep } from "../core/keep";
 
 export type MicState = "off" | "opening" | "live" | "denied" | "missing" | "busy" | "unsupported";
-/** "waiting": on here, but the other player hasn't switched it on (or isn't there). */
-export type VoiceStatus = "off" | "waiting" | "connecting" | "connected" | "failed";
+/** "waiting": they lost the connection to the room. */
+export type PeerStatus = "waiting" | "connecting" | "connected" | "failed";
+export type Peer = { status: PeerStatus; muted: boolean; speaking: boolean };
 
 type VoiceStore = {
   mic: MicState;
-  /** In an online match on a server that supports voice chat. */
+  /** You play with others in a private room. */
   available: boolean;
-  status: VoiceStatus;
+  /** Switched on here. */
+  on: boolean;
   /** Switched off by yourself, with an open mic. */
   muted: boolean;
   /** You are being heard right now. */
   speaking: boolean;
-  peerMuted: boolean;
-  peerSpeaking: boolean;
-  /** You don't want to hear the other player in this match. */
-  silenced: boolean;
+  /** People at your table who have it on too, by user id. */
+  peers: Readonly<Record<string, Peer>>;
   notice: { id: number; text: string } | null;
 };
 
 export const VOICE_IDLE: Omit<VoiceStore, "mic"> = {
   available: false,
-  status: "off",
+  on: false,
   muted: false,
   speaking: false,
-  peerMuted: false,
-  peerSpeaking: false,
-  silenced: false,
+  peers: {},
   notice: null,
 };
 
 export const useVoice = keep("voice-store", () => create<VoiceStore>(() => ({ mic: "off", ...VOICE_IDLE })));
+
+/** Null: no longer connected to them. */
+export function setPeer(userId: string, patch: Partial<Peer> | null): void {
+  useVoice.setState(({ peers }) => {
+    const { [userId]: old = { status: "connecting", muted: false, speaking: false } satisfies Peer, ...rest } = peers;
+    return { peers: patch ? { ...rest, [userId]: { ...old, ...patch } } : rest };
+  });
+}
 
 let noticeId = 0;
 export function voiceNotice(text: string): void {

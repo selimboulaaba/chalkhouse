@@ -1,10 +1,12 @@
-//! Realtime: `GET /ws` upgrade, presence, and match rooms.
+//! Realtime: `GET /ws` upgrade, presence, and rooms.
 
 pub mod hub;
 pub mod protocol;
 pub mod props;
 pub mod room;
+pub mod save;
 mod session;
+pub mod table;
 pub mod ticket;
 
 use axum::extract::ws::WebSocketUpgrade;

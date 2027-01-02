@@ -3,9 +3,9 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { useSettings } from "@/lib/settings";
-import { TABLE_H } from "../../core/tables";
+import type { TableSpec } from "../../core/tables";
+import { gameAt } from "../../core/sides";
 import type { Curse } from "../../core/pool";
-import { useGame } from "../../core/store";
 import { mood } from "./mood";
 import { PuffCloud } from "./particles";
 
@@ -21,7 +21,7 @@ class SmokeLayer {
   private clouds: Cloud[] = Array.from({ length: CLOUDS }, () => ({ x: 0, z: 0, age: 0, clearing: -1, on: false }));
   private seen: Curse[] | null = null;
 
-  constructor(private per: number) {
+  constructor(private per: number, private y: number) {
     this.puffs = new PuffCloud(CLOUDS * per);
     const tints = ["#B9BDC6", "#A4A9B4", "#CDD0D6", "#969CA8"];
     for (let i = 0; i < CLOUDS * per; i++) this.puffs.setTint(i, tints[i % tints.length]);
@@ -63,7 +63,7 @@ class SmokeLayer {
         const turn = i % 2 ? 1 : -1;
         const a = i * 2.39996 + c.age * (0.22 + 0.12 * (i % 3)) * turn;
         const spread = 0.155 * Math.sqrt((i * 0.618) % 1) * g * (1 + out * 1.4);
-        const y = TABLE_H + 0.045 + layer * 0.12 + Math.sin(c.age * 0.8 + i) * 0.012 + out * (0.12 + 0.2 * layer);
+        const y = this.y + 0.045 + layer * 0.12 + Math.sin(c.age * 0.8 + i) * 0.012 + out * (0.12 + 0.2 * layer);
         const size = (0.105 + 0.045 * ((i * 0.37) % 1)) * (0.3 + 0.7 * g) * (1 + out * 0.8);
         this.puffs.set(slot, c.x + Math.cos(a) * spread, y, c.z + Math.sin(a) * spread, size, 0.72 * Math.min(1, c.age * 5) * (1 - out) ** 1.3, i + c.age * 0.12 * turn);
       }
@@ -74,10 +74,10 @@ class SmokeLayer {
 
 const NONE: Curse[] = [];
 
-export function SmokeClouds() {
+export function SmokeClouds({ table, spec }: { table: number; spec: TableSpec }) {
   const fancy = useSettings((s) => s.shadows !== "off");
-  const layer = useMemo(() => new SmokeLayer(fancy ? 34 : 18), [fancy]);
+  const layer = useMemo(() => new SmokeLayer(fancy ? 34 : 18, spec.height), [fancy, spec]);
   useEffect(() => () => layer.puffs.dispose(), [layer]);
-  useFrame((_, dt) => layer.update(useGame.getState().game?.curses ?? NONE, Math.min(dt, 0.05)));
+  useFrame((_, dt) => layer.update(gameAt(table)?.curses ?? NONE, Math.min(dt, 0.05)));
   return <primitive object={layer.puffs.mesh} name="smoke" />;
 }

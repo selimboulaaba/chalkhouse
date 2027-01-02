@@ -97,6 +97,20 @@
   text-overflow: ellipsis;
 }
 
+.plateMate {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-00);
+  line-height: 1.2;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.plateRight .plateMate {
+  justify-content: flex-end;
+}
+
 .plateScore {
   font-family: var(--font-display);
   font-size: var(--fs-3);
@@ -547,6 +561,8 @@ button.prompt kbd {
   position: absolute;
   top: max(94px, calc(env(safe-area-inset-top) + 94px));
   right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  gap: 10px;
 }
 
 .menuButton button {

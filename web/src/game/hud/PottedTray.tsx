@@ -38,8 +38,8 @@ export function usePotted(): Potted | null {
         shotId.current += 1;
         setTray({ balls: [], isBreak: g?.phase === "break", id: shotId.current });
       }),
-      bus.on("ball:pocket", ({ ball }) => {
-        setTray((t) => (t && !t.balls.includes(ball) ? { ...t, balls: [...t.balls, ball] } : t));
+      bus.on("ball:pocket", ({ ball, table }) => {
+        if (table === useGame.getState().table) setTray((t) => (t && !t.balls.includes(ball) ? { ...t, balls: [...t.balls, ball] } : t));
       }),
       // Balls a thrown item knocks in don't count: they go back on the table.
       bus.on("item:impact", () => setTray(null)),

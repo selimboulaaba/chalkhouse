@@ -1,4 +1,4 @@
-//! Chalkhouse server: REST + WebSocket backend for online 8-ball.
+//! Chalkhouse server: REST + WebSocket backend for rooms with pool and snooker tables.
 
 mod auth;
 mod catalog;
@@ -10,6 +10,7 @@ mod friends;
 mod invites;
 mod mail;
 mod matches;
+mod rooms;
 mod users;
 mod voice;
 mod ws;
@@ -42,6 +43,7 @@ pub struct AppState {
     pub hub: Arc<Hub>,
     pub tickets: Arc<ws::ticket::Tickets>,
     pub voice: Arc<voice::Relay>,
+    pub guesses: Arc<rooms::Guesses>,
 }
 
 fn router(state: AppState) -> Result<Router> {
@@ -74,8 +76,8 @@ fn router(state: AppState) -> Result<Router> {
         .route("/friends/{id}/accept", post(friends::accept))
         .route("/friends/{id}/decline", post(friends::decline))
         .route("/friends/{id}", delete(friends::remove))
-        .route("/matches", post(matches::create))
-        .route("/matches/join/{code}", post(matches::join_by_code))
+        .route("/rooms", get(rooms::list).post(rooms::create))
+        .route("/rooms/join/{code}", post(rooms::join_by_code))
         .route("/matches/history", get(matches::history))
         .route("/voice/ice", post(voice::ice))
         .route("/invites", get(invites::list).post(invites::create))
@@ -105,17 +107,16 @@ async fn main() -> Result<()> {
     let cfg = Config::from_env()?;
     let db = db::connect(&cfg.database_url, &cfg.db_schema).await?;
     tracing::info!(schema = %cfg.db_schema, "database connected, migrations applied");
-    db::spawn_cleanup(db.clone());
 
     let mailer = Mailer::new(&cfg)?;
     let hub = Arc::new(Hub::new());
-    hub.spawn_janitor();
 
     let port = cfg.port;
     let tickets = Arc::new(ws::ticket::Tickets::default());
     ws::ticket::spawn_sweeper(tickets.clone(), Duration::from_secs(60));
     let voice = Arc::new(voice::Relay::new(cfg.turnix_token.clone())?);
-    let state = AppState { db, cfg: Arc::new(cfg), mailer: Arc::new(mailer), hub, tickets, voice };
+    let state = AppState { db, cfg: Arc::new(cfg), mailer: Arc::new(mailer), hub, tickets, voice, guesses: Arc::default() };
+    db::spawn_cleanup(state.clone());
     let app = router(state)?;
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));

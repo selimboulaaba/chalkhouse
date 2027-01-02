@@ -14,7 +14,7 @@ export type GameEvents = {
   "shot:strike": { power: number };
   "ball:hit": SoundSpot & { speed: number };
   "ball:cushion": SoundSpot & { speed: number };
-  "ball:pocket": SoundSpot & { ball: number; pocket: number };
+  "ball:pocket": SoundSpot & { ball: number; pocket: number; table: number };
   /** Every playback frame: summed speed of the rolling balls (m/s). */
   "balls:roll": { speed: number };
   "shot:settled": { message: string };
@@ -30,11 +30,14 @@ export type GameEvents = {
   "cigarette:exhale": { who: AvatarRuntime; deep: boolean };
   /** Their cigarette is done. `flicked`: thrown from the hand, or it just fell from the lips. */
   "cigarette:out": { who: AvatarRuntime; flicked: boolean };
-  /** An item left someone's hand or mouth (or was triggered), after the wind-up. `mine`: this player did it. */
-  "item:used": { use: ItemUse; outcome: ItemOutcome; mine: boolean };
+  /** An item left the hand or mouth of `by` (or was triggered), after the wind-up. */
+  "item:used": ItemEvent;
   /** It landed or took effect, ITEM.flightTime after item:used for thrown ones. */
-  "item:impact": { use: ItemUse; outcome: ItemOutcome; mine: boolean };
+  "item:impact": ItemEvent;
 };
+
+/** `at`: who it is meant for, the one who shoots next on the other side. */
+export type ItemEvent = { use: ItemUse; outcome: ItemOutcome; by: AvatarRuntime; at: AvatarRuntime };
 
 type Handler<T> = (payload: T) => void;
 

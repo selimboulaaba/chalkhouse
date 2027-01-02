@@ -6,6 +6,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
+import { usePeople } from "../usePeople";
 import { BURNS, DRAG } from "../../core/emotes";
 import { bus } from "../../core/events";
 import { rt, type AvatarRuntime } from "../../core/runtime";
@@ -173,23 +174,26 @@ class Smoker {
 }
 
 export function Cigarettes() {
-  const { parts, smokers } = useMemo(() => {
-    const parts = makeParts();
-    return { parts, smokers: [new Smoker(rt.me, parts), new Smoker(rt.other, parts)] };
-  }, []);
+  const others = usePeople();
+  const parts = useMemo(() => makeParts(), []);
+  const smokers = useMemo(() => new Map([rt.me, ...others].map((who) => [who, new Smoker(who, parts)])), [others, parts]);
   useEffect(() => {
-    const of = (who: AvatarRuntime) => smokers[who === rt.me ? 0 : 1];
     const offs = [
-      bus.on("cigarette:out", ({ who, flicked }) => of(who).drop(flicked)),
-      bus.on("cigarette:exhale", ({ who, deep }) => of(who).exhale(deep)),
+      bus.on("cigarette:out", ({ who, flicked }) => smokers.get(who)?.drop(flicked)),
+      bus.on("cigarette:exhale", ({ who, deep }) => smokers.get(who)?.exhale(deep)),
     ];
     return () => {
       for (const off of offs) off();
       smokers.forEach((s) => s.dispose());
+    };
+  }, [smokers]);
+  useEffect(
+    () => () => {
       for (const m of Object.values(parts.materials)) m.dispose();
       for (const g of Object.values(parts.geometry)) g.dispose();
-    };
-  }, [parts, smokers]);
+    },
+    [parts],
+  );
   useEffect(
     () =>
       bus.on("gesture:beat", ({ who, what }) => {
@@ -201,12 +205,12 @@ export function Cigarettes() {
   );
   // After the characters (Avatar.tsx) have moved their hands.
   useFrame(({ clock }, delta) => {
-    for (const s of smokers) s.update(Math.min(delta, 0.05), clock.elapsedTime);
+    for (const s of smokers.values()) s.update(Math.min(delta, 0.05), clock.elapsedTime);
   }, -5);
   return (
     <>
-      {smokers.map((s, i) => (
-        <primitive key={i} object={s.group} />
+      {[...smokers].map(([who, s]) => (
+        <primitive key={who.slot} object={s.group} />
       ))}
     </>
   );

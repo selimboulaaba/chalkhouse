@@ -132,22 +132,27 @@ GET  /api/friends             -> {friends:[{user, online}], incoming:[..], outgo
 POST /api/friends/request     {username}
 POST /api/friends/{id}/accept | /decline | DELETE /api/friends/{id}
 GET  /api/users/search?q=
-POST /api/matches             -> {match_id, code}          (create a room; share /join/{code})
-POST /api/matches/join/{code} -> {match_id}
-POST /api/invites             {friend_id, match_id}
+GET  /api/rooms               -> public rooms with somebody in them
+POST /api/rooms               {name?, public?} -> {room_id, code}   (share /join/{code})
+POST /api/rooms/join/{code}   -> {room_id}
+POST /api/invites             {friend_id, room_id}
 GET  /api/invites             POST /api/invites/{id}/accept | /decline
 GET  /api/matches/history
 WS   /ws                      (auth by cookie)
 ```
-WebSocket messages (`{"t": "...", ...}`):
-- Client→server: `join_room{match_id}`, `leave_room`, `avatar{x,z,yaw,anim,item?}` (≤15 Hz; `item` is the hotbar item in their hand), `aim{angle,power,spin_x,spin_y}` (≤15 Hz, shown to the opponent), `shoot{shot}`, `place_cue{x,z}`, `chat{text}`, `ping`.
-- Server→client: `presence{user_id,online}`, `invite{invite}`, `friend_request{..}`, `room_state{players, game, your_seat}`, `avatar{user_id,...}`, `aim{...}`, `shot{shot, seq}` (every client simulates it locally with the same WASM), `shot_result{state, outcome, seq}` (authoritative, clients snap to it), `game_over{winner}`, `chat`, `error{msg}`.
+WebSocket messages (`{"t": "...", ...}`, full list in `server/src/ws/protocol.rs`). `PROTOCOL` is the version; older tabs
+are told to reload. A room has people (each with a `slot`, 0-15) and three tables (0 is snooker, 1 and 2 are pool).
+- Room, client→server: `join_room{room_id, v}`, `leave_room`, `avatar{x,z,yaw,anim,item?}` (≤15 Hz; `item` is the hotbar item in their hand), `chat{text}`, and for the host `kick{user_id, ban}`, `room_public{on}`.
+- Table, client→server: `table_open{table, rules, mode: alone|singles|doubles, sabotage}`, `table_sit{table, side?}`, `table_queue{table, on}` (next rack, or asking someone who practices), `table_answer{user_id, yes}`, `table_ready`, `table_leave`, `aim{angle,power,spin_x,spin_y}` (≤15 Hz), `shoot{shot}`, `place_cue{x,z}`. The server knows the sender's table.
+- Server→client: `room_state{code, name, public, host, people, you, voice}`, `table_state{table, stage: free|waiting|playing|between, ...}` per table, `moves{m}` (everyone who moved, 10 times a second), `shot{table, shot, seq, by}` (every client simulates it locally with the same WASM), `shot_result{table, state, outcome, seq, up, clock?}` (authoritative, clients snap to it), `game_over{table, winner_side}`, `kicked{ban}`, `chat`, `error{msg}`, and outside rooms `presence`, `invite`, `friend_request`.
+- A rack is a row in `matches`, saved after every shot, so a restart of the server carries on. Ball positions are relative to their table; people and props are in room coordinates.
 - The server validates the turn, ball-in-hand position and shot bounds, and runs `pool-core` natively. Clients never send positions of balls.
 
 DB (migrations): `users(id uuid, email citext unique, username unique, avatar jsonb, created_at)`,
 `login_codes(email, code_hash, expires_at, attempts)`, `sessions(token_hash, user_id, expires_at)`,
-`friendships(requester, addressee, status, created_at)`, `matches(id, code, status, p1, p2, winner, created_at, ended_at)`,
-`invites(id, from_user, to_user, match_id, status, created_at)`.
+`friendships(requester, addressee, status, created_at)`, `rooms(id, code, name, is_public, host, seen_at, closed_at)`,
+`room_members(room_id, user_id, banned)`, `matches(id, room_id, table_no, doubles, status, winner_side, shooters, ...)`,
+`match_players(match_id, user_id, side, place)`, `invites(id, from_user, to_user, room_id, status, created_at)`.
 
 ---
 
@@ -184,8 +189,8 @@ air horn, flash, blackout, butter). *Defense*: towel wipes a hazard, bouncer blo
 
 **Limits.** Either player, at any time until the rack ends. The table has to be still, so the client holds an item used
 while balls roll and sends it when they stop. Curses wait for the opponent's next shot. Four attacks per rack; per-item
-uses per rack. TV and spit are free for everyone. Everything else is a consumable: buy it, put
-it in one of 4 loadout slots. A miss costs nothing. A match can be created as a clean game (`sabotage: false`).
+uses per rack. In 2 vs 2 both count for the side. TV and spit are free for everyone. Everything else is a consumable: buy it, put
+it in one of 4 loadout slots. A miss costs nothing. A table can be opened as a clean game (`sabotage: false`).
 Practice has no sabotage. The bot fights back.
 
 **Economy.** `economy.rs`: win 120 chips/100 XP, loss 45/50, +5/+5 per potted ball, +15/+10 per sabotage followed by a
@@ -201,7 +206,6 @@ POST /api/profile/loadout   {loadout: [id]}                -> Profile   max 4, n
 POST /api/profile/consume   {item}                         -> Profile   solo use of an owned consumable
 POST /api/shop/buy          {kind: item|hat|cue|cloth|character|top|bottom|shoes|glasses, id, qty?} -> Profile   400 unknown, 403 level, 409 chips/owned/max
 POST /api/rewards/solo      {level: easy|medium|hard, game: Game} -> RewardGrant   429 when capped
-POST /api/matches           {sabotage?: bool = true}       -> as before (body stays optional)
 ```
 PATCH /api/me rejects cosmetics the player doesn't own (free ones are always fine). `avatar.cloth` defaults to "blue".
 `avatar.top`, `avatar.bottom` and `avatar.shoes` are named after the character they come from; empty means the character's
@@ -211,21 +215,21 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
 
 **WebSocket**
 - Client: `use_item{item,x,z}`.
-- Server to the room: `item_used{seq, use:{item,seat,x,z,seed}, state_before, state, outcome}`. Like a shot: clients load
+- Server to the room: `item_used{table, by, seq, use:{item,seat,x,z,seed}, state_before, state, outcome}`. Like a shot: clients load
   `state_before`, replay `use` for the frames, then snap to `state`. The server picks `seed`.
 - Client: `knock{seq, knock:{step,ball,dv:{x,z}}, prop}`: something thrown hit a ball of shot `seq`, `step`/1200 s after
-  the strike. Server to the room: `knocked{seq, seat, prop, knocks, state, outcome}`. Everyone runs the shot again from
+  the strike. Server to the room: `knocked{table, seq, by, prop, knocks, state, outcome}`. Everyone runs the shot again from
   its `state_before` with all `knocks`; the frames before the new one are identical, so playback carries on from where it
   is. Props are simulated only by the player who touched them last, so the server can't check the hit itself. It checks who and
   when, caps each push at 3 m/s and allows 8 per shot. A rack is closed and paid once its last shot stops rolling.
 - Client: `props{ev:[{t,id,rev,st,p?,q?,on?,v?}]}`, up to 12 times a second: what this player did with the things in the
   room. Whoever touched a thing last simulates it and streams where it is (`held`, `move`, `rest`, `mount`, `home`,
   `gone`) and their own arm moves (`grab`, `wind`, `slack`, `throw`). `rev` goes up each time it changes hands; on a tie
-  the lower seat keeps it. Server to the other seat: `props{seat, sync:false, ev}`, played back 0.16 s late so it moves
-  smoothly. On joining you get one `props{sync:true}` per seat with the last known place of everything touched.
+  the lower slot keeps it. Server to the others: `props{slot, sync:false, ev}`, played back 0.16 s late so it moves
+  smoothly. On joining you get one `props{sync:true}` per person with the last known place of everything touched.
 - Client: `jukebox{on}`. Server to the room, and to whoever joins: `jukebox{on, seed, at}`. Every note follows from `seed`
   and the beat, and `at` is how many seconds in the song is, so everyone hears the same music at the same point.
-- Client: `chalk`, sent on to the other player as `chalk{user_id}`: they are chalking their cue. Only for looks.
+- Client: `chalk`, sent on to the others as `chalk{user_id}`: they are chalking their cue. Only for looks.
 - Client: `emote{name}`, sent on as `emote{user_id,name}`: `finger`, `clap`, `beckon`, `thumbs_up`, `facepalm`, `throat`, `cigarette`, `cigarette_out`, `puff` or `drink`. Only for looks; about one a second.
 - Server to one player: `profile{profile}` after a consumable is spent, `rewards{grant}` when a rack ends.
 - Shots and items are locked while either is still playing out (thrown items fly 0.55 s, then the shock runs).
@@ -234,16 +238,18 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
 
 ## 10. Voice chat
 
-Two players per room, so the audio is peer to peer (WebRTC) and only the setup goes through the server. Code:
-`web/src/game/systems/{voice,mic,voiceStore}.ts`, `server/src/voice.rs`.
+Players at the same table of a private room, so at most four. Audio is peer to peer (WebRTC), one connection per pair, and
+only the setup goes through the server. Public rooms have none: a direct connection shows strangers each other's address.
+Code: `web/src/game/systems/{voice,mic,voiceStore}.ts`, `server/src/voice.rs`.
 
-- `room_state.voice: true`: this server relays voice messages. The browser sends none to a server that doesn't say so.
+- `room_state.voice`: whether this room has voice chat.
 - Client: `voice_state{on, id, muted, claim}`. `id` is random per tab and session. A player has voice on in one tab;
-  `claim` (just switched on here) takes it over. Server to the other seat, and after a claim to both:
-  `voice_state{seat, on, id, muted}`. A tab that sees another `id` on its own seat switches off.
-- Client: `voice_signal{from, to, data}`, passed on when `from` and `to` are the current ids of the two seats. `data` is
-  `{sdp}`, `{ice}` or `{restart: true}`. Seat 0 makes every offer; seat 1 asks for a new one with `restart`.
+  `claim` (just switched on here) takes it over. Server to the room: `voice_state{slot, on, id, muted}`. A tab that sees
+  another `id` on its own slot switches off.
+- Client: `voice_signal{from, to, data}`, passed on when `from` and `to` are the current ids of two people at the same
+  table. `data` is `{sdp}`, `{ice}` or `{restart: true}`. In each pair the lower slot makes every offer; the other asks
+  for a new one with `restart`.
 - An unknown `id` means a new connection, and is answered with one's own `voice_state`.
-- `POST /api/voice/ice {match_id}` -> `{iceServers, relay}`, players of the match only. One-hour Turnix credentials, reused
+- `POST /api/voice/ice {room_id}` -> `{iceServers, relay}`, people in the room only. One-hour Turnix credentials, reused
   per player and address; STUN only when Turnix refuses or `TURNIX_API_TOKEN` is unset.
-- Volume: full within 2 m, then falling evenly in dB to 10 % at 12.4 m (the length of the hall) and never below.
+- Volume: full within 2 m, then falling evenly in dB to 10 % and never below.

@@ -18,7 +18,6 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
-use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
 
@@ -139,19 +138,19 @@ fn client_ip(headers: &HeaderMap) -> Option<IpAddr> {
 
 #[derive(Deserialize)]
 pub struct IceRequest {
-    match_id: Uuid,
+    room_id: Uuid,
 }
 
-/// `POST /api/voice/ice {match_id}` → `{iceServers, relay}`, for the players of that match only.
+/// `POST /api/voice/ice {room_id}` → `{iceServers, relay}`, for people in that room only.
 pub async fn ice(
     State(state): State<AppState>,
     user: AuthUser,
     headers: HeaderMap,
     Json(req): Json<IceRequest>,
 ) -> AppResult<Json<IceConfig>> {
-    let row = db::match_by_id(&state.db, req.match_id).await?.ok_or_else(|| AppError::not_found("match not found"))?;
-    if !row.has_player(user.user.id) {
-        return Err(AppError::forbidden("you are not in this match"));
+    let Some(room) = state.hub.room(req.room_id) else { return Err(AppError::not_found("there is no such room")) };
+    if room.lock().await.person(user.user.id).is_err() {
+        return Err(AppError::forbidden("you are not in this room"));
     }
     Ok(Json(state.voice.servers_for(user.user.id, client_ip(&headers)).await))
 }

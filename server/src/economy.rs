@@ -286,7 +286,6 @@ async fn pay(
 pub async fn grant_match(
     db: &PgPool,
     user: Uuid,
-    opponent: Option<Uuid>,
     match_id: Uuid,
     rewards: Rewards,
 ) -> sqlx::Result<Option<RewardGrant>> {
@@ -294,14 +293,27 @@ pub async fn grant_match(
     // The lock makes parallel matches count each other's payouts.
     let xp = lock_user(&mut tx, user).await?;
     let recent = sqlx::query_as::<_, OnlineCount>(
-        "SELECT count(*) AS today, \
-                count(*) FILTER (WHERE $2 IN (m.p1, m.p2)) AS same_opponent, \
-                COALESCE(bool_or(l.created_at > clock_timestamp() - make_interval(secs => $3)), false) AS just_now \
-         FROM reward_ledger l JOIN matches m ON m.id = l.match_id \
-         WHERE l.user_id = $1 AND l.chips > 0 AND l.created_at > clock_timestamp() - interval '1 day'",
+        // `same_opponent`: the most racks already paid against any one of today's opponents.
+        "WITH paid AS ( \
+             SELECT l.match_id, l.created_at, me.side FROM reward_ledger l \
+             JOIN match_players me ON me.match_id = l.match_id AND me.user_id = l.user_id \
+             WHERE l.user_id = $1 AND l.chips > 0 AND l.created_at > clock_timestamp() - interval '1 day' \
+         ), against AS ( \
+             SELECT count(*) AS racks FROM paid \
+             JOIN match_players o ON o.match_id = paid.match_id AND o.side <> paid.side \
+             WHERE o.user_id IN ( \
+                 SELECT b.user_id FROM match_players b \
+                 JOIN match_players a ON a.match_id = b.match_id AND a.user_id = $1 AND a.side <> b.side \
+                 WHERE b.match_id = $2) \
+             GROUP BY o.user_id \
+         ) \
+         SELECT count(*) AS today, \
+                COALESCE((SELECT max(racks) FROM against), 0) AS same_opponent, \
+                COALESCE(bool_or(created_at > clock_timestamp() - make_interval(secs => $3)), false) AS just_now \
+         FROM paid",
     )
     .bind(user)
-    .bind(opponent)
+    .bind(match_id)
     .bind(f64::from(ONLINE_SPACING_SECONDS))
     .fetch_one(&mut *tx)
     .await?;
@@ -324,6 +336,12 @@ pub async fn spend_item(db: &PgPool, user: Uuid, item: Item, from_loadout: bool)
     .execute(db)
     .await?;
     Ok(res.rows_affected() > 0)
+}
+
+/// Undoes `spend_item`.
+pub async fn give_back(db: &PgPool, user: Uuid, item: Item) -> sqlx::Result<()> {
+    sqlx::query("UPDATE inventory SET qty = qty + 1 WHERE user_id = $1 AND item = $2").bind(user).bind(item_id(item)).execute(db).await?;
+    Ok(())
 }
 
 /// Rejects an avatar wearing something the player hasn't bought.

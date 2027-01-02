@@ -1,29 +1,32 @@
-// Proximity voice chat for online matches. The audio goes straight from browser to browser (WebRTC);
-// the game's socket only carries the messages that set the connection up (PLAN.md §10).
+// Proximity voice chat between the players at one table of a private room: up to four, each connected
+// to each. The audio goes straight from browser to browser (WebRTC); the game's socket only carries
+// the messages that set the connections up (PLAN.md §10).
 //
-// Seat 0 always makes the offer, so the two sides never talk over each other while connecting. Each
-// side names its voice session with a random id: an unknown id means a fresh connection.
+// Of two people the one with the lower slot makes the offer, so they never talk over each other while
+// connecting. Everybody names their voice session with a random id: an unknown id means a fresh
+// connection.
 
 import { api } from "@/lib/api";
 import { getSettings, isBound, useSettings } from "@/lib/settings";
-import type { ServerMessageOf, VoiceSignal } from "@/lib/types";
+import type { RoomPerson, ServerMessageOf, VoiceSignal } from "@/lib/types";
 import { realtime } from "@/lib/realtime";
 import { ROOM } from "../core/constants";
 import { CROUCH } from "../core/crouch";
 import { bus } from "../core/events";
 import { keep } from "../core/keep";
-import { rt } from "../core/runtime";
+import { nameById, players, seatOf, useHall } from "../core/hallStore";
+import { bodyOfUser } from "../core/sides";
 import { getAudioOut } from "./audio";
 import { bearing } from "./ear";
 import { loudness, mic } from "./mic";
-import { MIC_PROBLEM, useVoice, VOICE_IDLE, voiceNotice } from "./voiceStore";
+import { MIC_PROBLEM, setPeer, useVoice, VOICE_IDLE, voiceNotice } from "./voiceStore";
 
 const TICK_MS = 50;
-/** Full volume up to here (m), then quieter and duller until FAR. */
+/** Full volume up to here (m), then quieter and duller until far(). */
 const NEAR = 2;
-/** From one end of the hall to the other. */
-const FAR = ROOM.halfX * 2;
-/** Volume at FAR and beyond. Never zero: you can always talk over a shot. */
+/** From one end of the room to the other. */
+const far = () => Math.max(ROOM.halfX, ROOM.halfZ) * 2;
+/** Volume at far() and beyond. Never zero: you can always talk over a shot. */
 const FAR_LEVEL = 0.1;
 const NEAR_CUTOFF = 14000;
 const FAR_CUTOFF = 3500;
@@ -41,11 +44,11 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =
 
 /** Volume of a voice `dist` meters away. */
 export function voiceLevel(dist: number): number {
-  const t = Math.min(1, Math.max(0, (dist - NEAR) / (FAR - NEAR)));
+  const t = Math.min(1, Math.max(0, (dist - NEAR) / (far() - NEAR)));
   return FAR_LEVEL ** t;
 }
 
-/** The other player's voice, placed where they stand. */
+/** Somebody's voice, placed where they stand. */
 class Speaker {
   private element = new Audio();
   private source: MediaStreamAudioSourceNode;
@@ -55,7 +58,7 @@ class Speaker {
   private pan: StereoPannerNode;
   private buf = new Float32Array(1024);
 
-  constructor(private ctx: AudioContext, out: AudioNode, track: MediaStreamTrack) {
+  constructor(private ctx: AudioContext, out: AudioNode, track: MediaStreamTrack, private userId: string) {
     const stream = new MediaStream([track]);
     // Chrome only feeds a remote stream to Web Audio while an element plays it too.
     this.element.muted = true;
@@ -78,14 +81,15 @@ class Speaker {
   }
 
   place(silenced: boolean): void {
-    const { other } = rt;
+    const other = bodyOfUser(this.userId);
+    if (!other) return;
     const at = bearing(other.pos.x, HEAD_HEIGHT - other.crouch * CROUCH.head.down, other.pos.z);
     const level = voiceLevel(at.dist);
     const t = this.ctx.currentTime;
     this.gain.gain.setTargetAtTime(silenced ? 0 : level, t, 0.08);
     this.pan.pan.setTargetAtTime(at.pan, t, 0.08);
-    const far = Math.log(level) / Math.log(FAR_LEVEL);
-    this.air.frequency.setTargetAtTime(NEAR_CUTOFF * (FAR_CUTOFF / NEAR_CUTOFF) ** far, t, 0.08);
+    const away = Math.log(level) / Math.log(FAR_LEVEL);
+    this.air.frequency.setTargetAtTime(NEAR_CUTOFF * (FAR_CUTOFF / NEAR_CUTOFF) ** away, t, 0.08);
   }
 
   close(): void {
@@ -95,7 +99,7 @@ class Speaker {
   }
 }
 
-/** The connection to one voice session of the other player. */
+/** The connection to one voice session of somebody else. */
 class Link {
   private pc: RTCPeerConnection | null = null;
   private speaker: Speaker | null = null;
@@ -103,15 +107,19 @@ class Link {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private tries = 0;
   private closed = false;
+  private given = false;
+  /** When they were last heard (ms). */
+  spokeAt = -Infinity;
 
   constructor(
     readonly peer: string,
+    readonly userId: string,
     private me: string,
     private offers: boolean,
-    private matchId: string,
+    private roomId: string,
     private present: () => boolean,
   ) {
-    useVoice.setState({ status: "connecting" });
+    setPeer(userId, { status: "connecting", speaking: false });
     this.run(async () => {
       await this.create();
       if (this.offers) await this.offer(false);
@@ -137,7 +145,7 @@ class Link {
 
   private async config(): Promise<RTCConfiguration> {
     const hidden = getSettings().hideIp;
-    const { iceServers, relay } = await api.voice.ice(this.matchId);
+    const { iceServers, relay } = await api.voice.ice(this.roomId);
     if (hidden && !relay) voiceNotice("Voice can't connect while your IP address is hidden: the relay isn't available");
     return { iceServers, iceTransportPolicy: hidden ? "relay" : "all" };
   }
@@ -151,7 +159,7 @@ class Link {
     pc.ontrack = (e) => {
       const audio = getAudioOut();
       this.speaker?.close();
-      this.speaker = audio ? new Speaker(audio.ctx, audio.voice, e.track) : null;
+      this.speaker = audio ? new Speaker(audio.ctx, audio.voice, e.track, this.userId) : null;
     };
     pc.onconnectionstatechange = () => this.changed();
     if (this.offers) await this.attach(pc.addTransceiver("audio", { direction: "sendrecv" }));
@@ -202,7 +210,8 @@ class Link {
     if (state === "connected") {
       this.stopWatch();
       this.tries = 0;
-      useVoice.setState({ status: "connected" });
+      this.given = false;
+      setPeer(this.userId, { status: "connected" });
     } else if (state === "disconnected") this.watch(DROPPED_MS);
     else if (state === "failed") this.watch(0);
   }
@@ -220,13 +229,13 @@ class Link {
   private retry(): void {
     if (this.closed || this.pc?.connectionState === "connected") return;
     // They have left. revive() carries on when they're back.
-    if (!this.present()) return useVoice.setState({ status: "waiting", peerSpeaking: false });
+    if (!this.present()) return this.rest("waiting");
     if (this.tries >= MAX_TRIES) {
-      if (useVoice.getState().status !== "failed") voiceNotice("Voice chat couldn't connect. The game goes on without it");
-      return useVoice.setState({ status: "failed", peerSpeaking: false });
+      if (!this.given) voiceNotice(`Voice chat with ${nameById(this.userId)} couldn't connect. The game goes on without it`);
+      return this.rest("failed");
     }
     this.tries++;
-    useVoice.setState({ status: "connecting" });
+    setPeer(this.userId, { status: "connecting" });
     if (this.offers) this.run(() => this.renew());
     else {
       if (!this.pc) this.run(() => this.create());
@@ -235,10 +244,15 @@ class Link {
     this.watch(CONNECT_MS);
   }
 
-  /** The other player is (back) in the room, or you are. */
+  /** Stops trying, until revive(). */
+  private rest(status: "waiting" | "failed"): void {
+    this.given = true;
+    setPeer(this.userId, { status, speaking: false });
+  }
+
+  /** They are (back) in the room, or you are. */
   revive(): void {
-    const { status } = useVoice.getState();
-    if (status !== "waiting" && status !== "failed") return;
+    if (!this.given) return;
     this.tries = 0;
     this.retry();
   }
@@ -253,6 +267,7 @@ class Link {
 
   close(): void {
     this.closed = true;
+    setPeer(this.userId, null);
     this.stopWatch();
     this.speaker?.close();
     this.pc?.close();
@@ -260,31 +275,33 @@ class Link {
 }
 
 class VoiceChat {
-  private matchId: string | null = null;
-  private seat: number | null = null;
-  private peerHere = false;
+  private roomId: string | null = null;
+  /** Everybody else in the room who has voice chat on, by slot. */
+  private others = new Map<number, { id: string; userId: string; muted: boolean }>();
   /** This tab's voice session, while voice chat is on. */
   private id: string | null = null;
-  private link: Link | null = null;
+  /** Connections to the people at your table, by slot. */
+  private links = new Map<number, Link>();
   private offs: (() => void)[] = [];
   private tick: ReturnType<typeof setInterval> | null = null;
   private held = false;
   /** Voice chat went on in another tab: don't take it back until asked to. */
   private replaced = false;
   private spokeAt = -Infinity;
-  private peerSpokeAt = -Infinity;
   private sentMuted = false;
 
-  enter(matchId: string): void {
+  enter(roomId: string): void {
     this.leave();
-    this.matchId = matchId;
+    this.roomId = roomId;
     this.replaced = false;
     useVoice.setState(VOICE_IDLE);
     this.offs = [
-      realtime.on("room_state", (m) => this.onRoom(m)),
+      useHall.subscribe((s, prev) => {
+        if (s.people !== prev.people || s.tables !== prev.tables || s.voice !== prev.voice) this.onRoom(s.people !== prev.people ? s.people : null);
+      }),
       realtime.on("voice_state", (m) => this.onState(m)),
       realtime.on("voice_signal", (m) => {
-        if (m.to === this.id && m.from === this.link?.peer) this.link.receive(m.data);
+        if (m.to === this.id) for (const link of this.links.values()) if (link.peer === m.from) link.receive(m.data);
       }),
       useSettings.subscribe((s, prev) => {
         if (s.voice !== prev.voice) {
@@ -328,20 +345,20 @@ class VoiceChat {
     this.stop();
     this.offs.forEach((off) => off());
     this.offs = [];
-    this.matchId = null;
-    this.seat = null;
-    this.peerHere = false;
+    this.roomId = null;
+    this.others.clear();
     useVoice.setState(VOICE_IDLE);
   }
 
   private start(claim: boolean): void {
-    if (this.id || !this.matchId || this.seat === null || !useVoice.getState().available) return;
+    if (this.id || !this.roomId || !useVoice.getState().available) return;
     this.replaced = false;
     this.id = newId();
-    useVoice.setState({ status: "waiting", muted: false });
+    useVoice.setState({ on: true, muted: false });
     void mic.use("call");
     this.announce(claim);
     this.tick = setInterval(() => this.update(), TICK_MS);
+    this.connect();
   }
 
   private stop(): void {
@@ -353,18 +370,43 @@ class VoiceChat {
   private end(): void {
     this.id = null;
     this.held = false;
-    this.unlink();
+    for (const slot of [...this.links.keys()]) this.unlink(slot);
     if (this.tick) clearInterval(this.tick);
     this.tick = null;
     mic.transmit(false);
     mic.done("call");
-    useVoice.setState({ status: "off", speaking: false });
+    useVoice.setState({ on: false, speaking: false });
   }
 
-  private unlink(): void {
-    this.link?.close();
-    this.link = null;
-    useVoice.setState({ peerSpeaking: false, peerMuted: false, ...(this.id ? { status: "waiting" as const } : null) });
+  private unlink(slot: number): void {
+    this.links.get(slot)?.close();
+    this.links.delete(slot);
+  }
+
+  /** Who plays at your table besides you. */
+  private tableMates(): string[] {
+    const { tables, myId } = useHall.getState();
+    const seat = seatOf(tables, myId);
+    return seat ? players(tables[seat.table]).filter((id) => id !== myId) : [];
+  }
+
+  /** A connection to everybody at your table who has voice chat on, and to nobody else. */
+  private connect(): void {
+    const { id, roomId } = this;
+    if (!id || !roomId) return;
+    const mates = this.tableMates();
+    for (const [slot, link] of this.links) {
+      const o = this.others.get(slot);
+      if (o?.id !== link.peer || !mates.includes(o.userId)) this.unlink(slot);
+    }
+    const fresh = [...this.others].filter(([slot, o]) => !this.links.has(slot) && mates.includes(o.userId));
+    // They may not know of us yet, and must before the first signal.
+    if (fresh.length > 0) this.announce();
+    for (const [slot, o] of fresh) {
+      const here = () => useHall.getState().people.some((p) => p.slot === slot && p.connected);
+      this.links.set(slot, new Link(o.id, o.userId, id, useHall.getState().you < slot, roomId, here));
+      setPeer(o.userId, { muted: o.muted });
+    }
   }
 
   private get silentMic(): boolean {
@@ -382,39 +424,47 @@ class VoiceChat {
     if (this.id && this.silentMic !== this.sentMuted) this.announce();
   }
 
-  private onRoom(m: ServerMessageOf<"room_state">): void {
-    this.seat = m.your_seat;
-    this.peerHere = m.players.some((p) => p.seat !== m.your_seat && p.connected);
-    const available = !!m.voice && m.your_seat !== null;
-    useVoice.setState({ available });
-    if (!available) return;
+  /** `people`: who is in the room, if that is news. */
+  private onRoom(people: RoomPerson[] | null): void {
+    const s = useHall.getState();
+    const seat = seatOf(s.tables, s.myId);
+    const available = s.voice && seat !== null && s.tables[seat.table].mode !== "alone";
+    if (available !== useVoice.getState().available) useVoice.setState({ available });
+    for (const [slot, o] of this.others) if (!s.people.some((p) => p.slot === slot && p.user.id === o.userId)) this.others.delete(slot);
+    if (!available) {
+      if (!this.id) return;
+      // Nothing to tell where there is no voice chat.
+      return s.voice ? this.stop() : this.end();
+    }
     if (this.id) {
-      // Someone came or went, or the socket is back: make sure both sides know of each other.
+      this.connect();
+      if (!people) return;
+      // Someone came or went, or the socket is back: make sure everybody knows of each other.
       this.announce();
-      if (this.peerHere) this.link?.revive();
+      for (const link of this.links.values()) link.revive();
     } else if (getSettings().voice === "on" && !this.replaced) this.start(true);
   }
 
   private onState(m: ServerMessageOf<"voice_state">): void {
-    if (m.seat === this.seat) {
+    const s = useHall.getState();
+    if (m.slot === s.you) {
       if (!this.id || !m.on || m.id === this.id) return;
       this.end();
       this.replaced = true;
       voiceNotice("Voice chat is on in your other tab");
       return;
     }
-    if (!this.id || !this.matchId) return;
-    if (!m.on) {
-      if (this.link?.peer === m.id) this.unlink();
-      return;
+    const userId = s.people.find((p) => p.slot === m.slot)?.user.id;
+    const known = this.others.get(m.slot);
+    if (!m.on || !userId) {
+      if (known?.id === m.id) this.others.delete(m.slot);
+    } else {
+      this.others.set(m.slot, { id: m.id, userId, muted: m.muted });
+      // So that whoever switches it on later hears of you too.
+      if (known?.id !== m.id) this.announce();
     }
-    if (this.link?.peer !== m.id) {
-      this.unlink();
-      // They may not know of us yet, and must before the first signal.
-      this.announce();
-      this.link = new Link(m.id, this.id, this.seat === 0, this.matchId, () => this.peerHere);
-    }
-    useVoice.setState({ peerMuted: m.muted });
+    this.connect();
+    if (userId && this.links.has(m.slot)) setPeer(userId, { muted: m.muted });
   }
 
   private onKey(e: KeyboardEvent, down: boolean): void {
@@ -447,13 +497,16 @@ class VoiceChat {
     const open = getSettings().voiceMode === "ptt" ? this.held : !s.muted;
     mic.transmit(open);
     if (open && s.mic === "live" && mic.level() > SPEAKING) this.spokeAt = now;
-    if (this.link) {
-      this.link.place(s.silenced);
-      if (this.link.level() > SPEAKING) this.peerSpokeAt = now;
+    const { silenced } = useHall.getState();
+    for (const link of this.links.values()) {
+      link.place(silenced.includes(link.userId));
+      if (link.level() > SPEAKING) link.spokeAt = now;
+      const peer = s.peers[link.userId];
+      const speaking = peer?.status === "connected" && now - link.spokeAt < SPEAKING_HOLD_MS;
+      if (peer && speaking !== peer.speaking) setPeer(link.userId, { speaking });
     }
     const speaking = open && now - this.spokeAt < SPEAKING_HOLD_MS;
-    const peerSpeaking = s.status === "connected" && now - this.peerSpokeAt < SPEAKING_HOLD_MS;
-    if (speaking !== s.speaking || peerSpeaking !== s.peerSpeaking) useVoice.setState({ speaking, peerSpeaking });
+    if (speaking !== s.speaking) useVoice.setState({ speaking });
   }
 }
 

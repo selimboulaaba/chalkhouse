@@ -69,8 +69,8 @@ export function ItemBar() {
   const keys = useSettings((s) => s.keys);
   const keyLabel = useKeyLabel();
 
-  if (!game?.sabotage || mode === "practice" || game.phase === "over") return null;
-  if (control === "loading" || control === "lobby" || control === "over") return null;
+  if (!game?.sabotage || mySeat < 0 || mode === "practice" || game.phase === "over") return null;
+  if (control === "loading" || control === "over") return null;
 
   const me = game.items[mySeat];
   const left = Math.max(0, MAX_ATTACKS_PER_RACK - me.attacks);

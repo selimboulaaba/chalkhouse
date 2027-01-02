@@ -6,7 +6,7 @@ import { WALK } from "./constants";
 import { resolveTableCollision, wrapAngle } from "./geometry";
 import { rt } from "./runtime";
 import { useGame } from "./store";
-import { BLOCK_X, BLOCK_Z } from "./tables";
+import { BLOCK_X, BLOCK_Z, TABLE_Z } from "./tables";
 
 export type Spot = { x: number; z: number };
 
@@ -50,7 +50,7 @@ type Box = Spot & { hx: number; hz: number };
 /** Everything that stands in the room, grown by the radius of a body, and the corners to walk around. */
 function mapRoom() {
   const boxes: Box[] = [
-    { x: 0, z: 0, hx: BLOCK_X, hz: BLOCK_Z },
+    { x: 0, z: TABLE_Z, hx: BLOCK_X, hz: BLOCK_Z },
     ...ROOM_BLOCKERS.map((b) => ({ x: b.x, z: b.z, hx: b.hx + WALK.bodyRadius, hz: b.hz + WALK.bodyRadius })),
   ];
   const corners: Spot[] = boxes

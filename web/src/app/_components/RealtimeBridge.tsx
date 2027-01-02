@@ -3,7 +3,6 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Avatar, useToast } from '@/ui';
-import { gameName } from '@/lib/games';
 import { api, errorMessage } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
 import { displayName } from '@/lib/session';
@@ -19,19 +18,18 @@ export function RealtimeBridge() {
       toast.show({
         id: `invite-${invite.id}`,
         icon: <Avatar avatar={invite.from.avatar} name={invite.from.username} size={36} decorative />,
-        title: `${name} invited you to ${gameName(invite.rules)}`,
-        description: 'Join their table now, or decline.',
+        title: `${name} invited you to play`,
+        description: `Their room is called ${invite.room}.`,
         duration: 30000,
         actions: [
           {
             label: 'Accept',
             onClick: async () => {
               try {
-                const res = await api.invites.accept(invite.id);
-                const matchId = (res && 'match_id' in res && res.match_id) || invite.match_id;
-                router.push(`/play/online/${matchId}`);
+                const { room_id } = await api.invites.accept(invite.id);
+                router.push(`/play/online/${room_id}`);
               } catch (err) {
-                toast.error("Couldn't join that game", errorMessage(err));
+                toast.error("Couldn't enter that room", errorMessage(err));
                 throw err;
               }
             },

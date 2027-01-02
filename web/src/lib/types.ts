@@ -7,7 +7,7 @@ export type Hat = 'none' | 'cap' | 'fedora' | 'beanie' | 'crown' | 'party' | 'co
 export type Cue = 'walnut' | 'ebony' | 'maple' | 'bamboo' | 'cherry' | 'carbon' | 'ice' | 'neon' | 'gold';
 export type Cloth = 'blue' | 'green' | 'burgundy' | 'charcoal' | 'purple' | 'gold';
 
-/** Shown to the other player, for looks only. `Emote` in server/src/ws/protocol.rs has the same names. */
+/** Shown to the others, for looks only. `Emote` in server/src/ws/protocol.rs has the same names. */
 export type EmoteName = 'finger' | 'clap' | 'beckon' | 'thumbs_up' | 'facepalm' | 'throat' | 'cigarette' | 'cigarette_out' | 'puff' | 'drink';
 
 export interface Avatar {
@@ -15,7 +15,7 @@ export interface Avatar {
   color: string;
   hat: Hat;
   cue: Cue;
-  /** Table cloth you see at your own table. Missing on old accounts: blue. */
+  /** Table cloth you see on every table. Missing on old accounts: blue. */
   cloth?: Cloth;
   /** 3D character model id (lib/characters.ts). Missing or empty: a free one. */
   character?: string;
@@ -66,26 +66,39 @@ export type InviteStatus = 'pending' | 'accepted' | 'declined' | 'expired';
 export interface Invite {
   id: string;
   from: PublicUser;
-  match_id: string;
-  /** Match code, for display. */
+  room_id: string;
+  /** Room code, for display. */
   code?: string;
-  /** Missing on older servers: 8-ball. */
-  rules?: Rules;
+  /** The room's name. */
+  room: string;
   status?: InviteStatus;
   created_at: string;
 }
 
-export type MatchStatus = 'waiting' | 'playing' | 'finished' | 'abandoned';
-
 export interface MatchSummary {
   match_id: string;
-  code: string;
   rules?: Rules;
-  /** The other player, when there was one. */
-  opponent: PublicUser | null;
+  /** Whoever played on the other side: one, or two in doubles. */
+  opponents: PublicUser[];
+  partner: PublicUser | null;
   result: 'win' | 'loss';
   created_at: string;
   ended_at: string | null;
+}
+
+/** "alone" is practice: one player takes every shot. */
+export type TableMode = 'alone' | 'singles' | 'doubles';
+/** "between": the rack is over and the players decide about the next one. */
+export type TableStage = 'free' | 'waiting' | 'playing' | 'between';
+
+/** A public room on the home page. */
+export interface RoomSummary {
+  room_id: string;
+  name: string;
+  host: PublicUser | null;
+  people: number;
+  max: number;
+  tables: { stage: TableStage; rules: Rules; mode: TableMode; sabotage: boolean; players: number }[];
 }
 
 export interface VerifyResponse {
@@ -93,13 +106,9 @@ export interface VerifyResponse {
   needs_username: boolean;
 }
 
-export interface CreateMatchResponse {
-  match_id: string;
+export interface CreateRoomResponse {
+  room_id: string;
   code: string;
-}
-
-export interface JoinMatchResponse {
-  match_id: string;
 }
 
 export interface ApiErrorBody {
@@ -132,10 +141,52 @@ export type GameStateJson = Record<string, unknown>;
 /** pool-core `ShotOutcome` serialized as JSON. */
 export type ShotOutcomeJson = Record<string, unknown>;
 
-export interface RoomPlayer {
+/** Somebody in the room. Their slot names them in messages that come often. */
+export interface RoomPerson {
+  slot: number;
   user: PublicUser;
-  seat: 0 | 1;
-  connected?: boolean;
+  connected: boolean;
+}
+
+export interface TablePlace {
+  user_id: string;
+  ready: boolean;
+}
+type Pair<T> = [T, T];
+
+/** One table of the room, as the server sends it. Times are seconds from now. */
+export interface TableState {
+  table: number;
+  stage: TableStage;
+  rules: Rules;
+  mode: TableMode;
+  sabotage: boolean;
+  /** By side, then place. */
+  places: Pair<Pair<TablePlace | null>>;
+  /** Who shoots next on each side. */
+  up: Pair<string | null>;
+  /** Waiting for a place in the next rack. */
+  queue: string[];
+  /** Asking to join somebody who practices alone. */
+  asks: string[];
+  seq: number;
+  game: GameStateJson | null;
+  next_in?: number;
+  clock?: number;
+  /** A shot that is still rolling. Only when you come in. `at`: seconds since it was struck. */
+  rolling?: { shot: Shot; knocks: Knock[]; before: GameStateJson; at: number };
+}
+
+/** Where somebody is, and how they hold their cue: angle, pull, spin x and y. */
+export interface MoveJson {
+  s: number;
+  x: number;
+  z: number;
+  /** Which way they face. */
+  y: number;
+  a: AvatarAnim;
+  i?: SabotageId;
+  c?: [number, number, number, number];
 }
 
 export type AvatarAnim = 'idle' | 'walk' | 'jog' | 'crouch' | 'aim' | 'shoot' | (string & {});
@@ -166,9 +217,20 @@ export type VoiceSignal =
   /** The side that can't make offers asks for a new attempt. */
   | { restart: true };
 
+/** Goes up when older pages can't follow anymore; the server then asks them to reload. Same as `PROTOCOL` in server/src/ws/protocol.rs. */
+export const PROTOCOL = 2;
+
 export type ClientMessage =
-  | { t: 'join_room'; match_id: string }
+  | { t: 'join_room'; room_id: string; v: number }
   | { t: 'leave_room' }
+  | { t: 'table_open'; table: number; rules: Rules; mode: TableMode; sabotage: boolean }
+  | { t: 'table_sit'; table: number; side?: number }
+  | { t: 'table_queue'; table: number; on: boolean }
+  | { t: 'table_answer'; user_id: string; yes: boolean }
+  | { t: 'table_ready' }
+  | { t: 'table_leave' }
+  | { t: 'kick'; user_id: string; ban: boolean }
+  | { t: 'room_public'; on: boolean }
   | { t: 'avatar'; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
   | { t: 'aim'; angle: number; power: number; spin_x: number; spin_y: number }
   | { t: 'shoot'; shot: Shot }
@@ -184,38 +246,42 @@ export type ClientMessage =
   | { t: 'voice_signal'; from: string; to: string; data: VoiceSignal }
   | { t: 'ping' };
 
+type Up = { up: Pair<string | null>; clock?: number };
+
 export type ServerMessage =
   | { t: 'presence'; user_id: string; online: boolean }
   | { t: 'invite'; invite: Invite }
   | { t: 'friend_request'; from: PublicUser }
   | { t: 'friend_accepted'; user: PublicUser }
-  | { t: 'rematch_requested'; seat: number }
   | {
       t: 'room_state';
-      match_id: string;
+      v: number;
+      room_id: string;
       code: string;
-      players: RoomPlayer[];
-      game: GameStateJson | null;
-      rules?: Rules;
-      your_seat: 0 | 1 | null;
-      status: 'waiting' | 'playing' | 'finished';
-      seq: number;
-      rematch: [boolean, boolean];
-      /** The server relays voice messages. Missing on older ones. */
-      voice?: boolean;
+      name: string;
+      public: boolean;
+      host: string | null;
+      people: RoomPerson[];
+      /** Your slot. */
+      you: number;
+      /** Players at the same table can talk. */
+      voice: boolean;
     }
-  | { t: 'cue_placed'; x: number; z: number }
-  | { t: 'avatar'; user_id: string; x: number; z: number; yaw: number; anim: AvatarAnim; item?: SabotageId }
-  | { t: 'aim'; user_id?: string; angle: number; power: number; spin_x: number; spin_y: number }
+  | ({ t: 'table_state' } & TableState)
+  | { t: 'moves'; m: MoveJson[] }
+  | { t: 'kicked'; ban: boolean }
+  | { t: 'cue_placed'; table: number; x: number; z: number }
   | { t: 'chalk'; user_id: string }
   | { t: 'emote'; user_id: string; name: EmoteName }
-  | { t: 'shot'; shot: Shot; seq: number; shooter: number; state_before: GameStateJson }
-  | { t: 'shot_result'; state: GameStateJson; outcome: ShotOutcomeJson; seq: number }
-  | { t: 'knocked'; seq: number; seat: number; prop: string; knocks: Knock[]; state: GameStateJson; outcome: ShotOutcomeJson }
-  | { t: 'props'; seat: number; sync: boolean; ev: PropEvent[] }
+  | { t: 'shot'; table: number; shot: Shot; seq: number; shooter: number; by: string; state_before: GameStateJson }
+  | ({ t: 'shot_result'; table: number; state: GameStateJson; outcome: ShotOutcomeJson; seq: number } & Up)
+  | ({ t: 'knocked'; table: number; seq: number; by: string; prop: string; knocks: Knock[]; state: GameStateJson; outcome: ShotOutcomeJson } & Up)
+  | { t: 'props'; slot: number; sync: boolean; ev: PropEvent[] }
   | { t: 'jukebox'; on: boolean; seed: number; at: number }
   | {
       t: 'item_used';
+      table: number;
+      by: string;
       seq: number;
       use: { item: SabotageId; seat: number; x: number; z: number; seed: number };
       state_before: GameStateJson;
@@ -224,9 +290,9 @@ export type ServerMessage =
     }
   | { t: 'profile'; profile: Profile }
   | { t: 'rewards'; grant: RewardGrant }
-  | { t: 'game_over'; winner_seat: number; winner_user_id: string }
-  | { t: 'chat'; user_id: string; text: string; at?: string }
-  | { t: 'voice_state'; seat: number; on: boolean; id: string; muted: boolean }
+  | { t: 'game_over'; table: number; winner_side: number }
+  | { t: 'chat'; user_id: string; text: string }
+  | { t: 'voice_state'; slot: number; on: boolean; id: string; muted: boolean }
   | { t: 'voice_signal'; from: string; to: string; data: VoiceSignal }
   | { t: 'error'; msg: string }
   | { t: 'pong' };

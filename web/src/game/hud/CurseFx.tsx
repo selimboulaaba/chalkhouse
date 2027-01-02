@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { SabotageId } from "@/lib/economy";
 import { ItemIcon } from "@/ui";
 import { bus } from "../core/events";
+import { rt } from "../core/runtime";
 import { useGame } from "../core/store";
 import styles from "./curse.module.css";
 
@@ -20,7 +21,7 @@ export function CurseNotes() {
   const game = useGame((s) => s.game);
   const mySeat = useGame((s) => s.mySeat);
   const control = useGame((s) => s.control);
-  if (!game || game.turn !== mySeat || control === "shooting" || control === "over") return null;
+  if (!game || mySeat < 0 || game.turn !== mySeat || control === "shooting" || control === "over") return null;
   const mine = game.curses.filter((c) => c.seat === mySeat && NOTES[c.kind]);
   if (mine.length === 0) return null;
   return (
@@ -40,8 +41,8 @@ export function CurseFx() {
   const [flash, setFlash] = useState(0);
   useEffect(
     () =>
-      bus.on("item:impact", ({ use, outcome, mine }) => {
-        if (use.item === "flash" && !mine && !outcome.blocked) setFlash((n) => n + 1);
+      bus.on("item:impact", ({ use, outcome, at }) => {
+        if (use.item === "flash" && at === rt.me && !outcome.blocked) setFlash((n) => n + 1);
       }),
     [],
   );

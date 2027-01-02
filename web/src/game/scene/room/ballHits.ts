@@ -2,8 +2,7 @@
 // out here and handed to the director as a change in the ball's velocity.
 
 import * as THREE from "three";
-import { KNOCK } from "../../core/constants";
-import { BALL_MASS, BALL_Y } from "../../core/tables";
+import { BALL_MASS, BALL_Y, TABLE_Z } from "../../core/tables";
 import { director } from "../../core/director";
 import { rt } from "../../core/runtime";
 import type { PropKind } from "./layout";
@@ -38,7 +37,7 @@ export function hitBall(p: PropEntry, ball: number, normal: { x: number; y: numb
   if (!rt.ballMoving[ball] || now - p.lastKnock < GAP) return;
   const at = p.body.translation();
   n.set(normal.x, normal.y, normal.z);
-  rel.set(rt.ballPos[ball * 2] - at.x, BALL_Y - at.y, rt.ballPos[ball * 2 + 1] - at.z);
+  rel.set(rt.ballPos[ball * 2] - at.x, BALL_Y - at.y, TABLE_Z + rt.ballPos[ball * 2 + 1] - at.z);
   if (n.lengthSq() < 0.5) n.copy(rel);
   n.normalize();
   if (n.dot(rel) < 0) n.negate(); // from the prop to the ball

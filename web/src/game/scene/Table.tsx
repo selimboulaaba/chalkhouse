@@ -198,8 +198,7 @@ function sightGeometry(): THREE.BufferGeometry {
 }
 
 /** `cloth` is the color of the bed and cushions; the default is the tournament blue. */
-export function Table({ table, cloth = CLOTH_BLUE }: { table: TableGeometry; cloth?: string }) {
-  const spec = useTable();
+export function Table({ table, spec, cloth = CLOTH_BLUE }: { table: TableGeometry; spec: TableSpec; cloth?: string }) {
   const snooker = spec.kind === "snooker";
   const geo = useTableGeometry(table, spec);
   const felt = useMemo(() => {

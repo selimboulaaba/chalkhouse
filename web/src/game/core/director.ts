@@ -2,15 +2,19 @@
 // Systems and React components read state; only the director advances it.
 
 import * as THREE from "three";
-import { parseRules, type Rules } from "@/lib/games";
+import type { Rules } from "@/lib/games";
 import type { EmoteName, Knock } from "@/lib/types";
-import { itemById, type RewardGrant, type SabotageId } from "@/lib/economy";
+import { itemById, type SabotageId } from "@/lib/economy";
 import { useProfile } from "@/lib/profile";
-import { propSync, PROP_DELAY } from "../scene/room/propSync";
-import { handModel } from "../scene/items/ItemModel";
+import { propSync } from "../scene/room/propSync";
+import { setRoom } from "../scene/room/layout";
 import { roomProps, roomToast, useRoom } from "../scene/room/store";
 import { BALL_COUNT, BOT_REWARD, FRAME_STRIDE, ITEM, KNOCK, SHOT } from "./constants";
-import { HEAD_SPOT_X, setTable, TABLE_H } from "./tables";
+import { HEAD_SPOT_X, placeTables, setTable, TABLE_H, TABLE_Z } from "./tables";
+import { nameById, seatOf, sideUsers, personById, useHall, type TableInfo } from "./hallStore";
+import { TABLE_SPOTS, type RoomKind } from "./rooms";
+import { bodies, bodyOfUser, seatBodies, shooterBody } from "./sides";
+import { newPlayback, since, type ItemMsg, type Result, type Rolling, type TableLog } from "./sideTable";
 import { botArrived } from "./botWalk";
 import { canPuff, emoteProblem, perform, performOther, resetEmotes, updateEmotes, type EmoteId } from "./emotes";
 import { bus } from "./events";
@@ -20,8 +24,8 @@ import { handPoint, standPoint, wrapAngle, yawFacing } from "./geometry";
 import { describeUse, limitProblem, sentence, stockProblem } from "./items";
 import { isCursed, PoolEngine, type BotLevel, type GameState, type ItemOutcome, type ItemUse, type Shot, type ShotOutcome, type SimEvent } from "./pool";
 import { keep } from "./keep";
-import { resetRuntime, rt, type Projectile } from "./runtime";
-import { isMyTurn, resetGameStore, resetStats, showBanner, useGame, type AvatarLook, type Mode, type SeatInfo } from "./store";
+import { resetRuntime, rt, type AvatarRuntime, type Projectile } from "./runtime";
+import { isMyTurn, myTurn, resetGameStore, resetStats, showBanner, useGame, teamName, type Mode, type SeatInfo } from "./store";
 import { isTouch } from "./touch";
 
 /** Minimal realtime surface the director needs (lib/realtime.ts provides it). */
@@ -30,22 +34,6 @@ export type Net = {
   on(type: string, handler: (msg: any) => void): () => void; // eslint-disable-line @typescript-eslint/no-explicit-any
 };
 
-type ServerPlayer = { seat: number; user: { id: string; username: string | null; avatar: AvatarLook }; connected: boolean };
-
-type RoomStateMsg = {
-  match_id: string;
-  code: string;
-  players: ServerPlayer[];
-  game: GameState | null;
-  /** Missing on older servers, which only know 8-ball. */
-  rules?: Rules;
-  your_seat: number | null;
-  status: "waiting" | "playing" | "finished";
-};
-type ShotMsg = { shot: Shot; seq: number; shooter: number; state_before: GameState };
-type ItemUsedMsg = { seq: number; use: ItemUse; state_before: GameState; state: GameState; outcome: ItemOutcome };
-type Settled = { state: GameState; outcome: ShotOutcome };
-type KnockedMsg = Settled & { seq: number; seat: number; prop: string; knocks: Knock[] };
 type Sim = { frames: Float32Array; events: SimEvent[]; duration: number };
 /** The shot now playing: everything needed to run it again when something hits a ball. */
 type LiveShot = { shot: Shot; before: GameState; knocks: Knock[]; sim: Sim; outcome: ShotOutcome; seq: number | null };
@@ -63,6 +51,8 @@ const CHALK_WEAR = 0.3;
 /** More steps than this waiting (tab was in the background): skip their animations. */
 const MAX_BACKLOG = 2;
 
+/** A shot seen this many seconds after it was struck starts in the middle. */
+const LATE = 0.6;
 /** Seconds the bot holds an item before it throws it. */
 const BOT_SHOWS = 1;
 const kindOf = (propId: string | null) => (propId ? (roomProps.get(propId)?.kind ?? null) : null);
@@ -73,9 +63,8 @@ class Director {
   private engine: PoolEngine | null = null;
   private alive = 0;
   private net: Net | null = null;
-  private unsubs: (() => void)[] = [];
-  private matchId: string | null = null;
   private lastSent = 0;
+  private sentPose = "";
   private sabotage = false;
   private steps: Step[] = [];
   /** A step is playing: the balls, or an item in the air. */
@@ -87,7 +76,7 @@ class Director {
   private projectileId = 0;
   private flights: { p: Projectile; done: () => void }[] = [];
   /** Server results for shots that are still queued or playing, by seq. */
-  private results = new Map<number, Settled>();
+  private results = new Map<number, Result>();
   private waitingShots = new Set<number>();
   private live: LiveShot | null = null;
   /** Knocks on shots that haven't started playing here, by seq. */
@@ -100,15 +89,9 @@ class Director {
   /** Used while the balls were rolling: goes off once the table is still. */
   private queued: QueuedItem | null = null;
 
-  get currentMatchId(): string | null {
-    return this.matchId;
-  }
-
   async startSolo(mode: Exclude<Mode, "online">, level: BotLevel, me: SeatInfo, sabotage = true, rules: Rules = "eight_ball"): Promise<void> {
-    const token = this.begin();
-    resetGameStore();
-    setTable(rules);
-    useGame.setState({ mode, rules, botLevel: level, control: "loading" });
+    const token = this.begin("small", rules);
+    useGame.setState({ mode, rules, botLevel: level, control: "loading", ready: true });
     const engine = await PoolEngine.create();
     if (token !== this.alive) return engine.dispose();
     this.engine = engine;
@@ -124,100 +107,44 @@ class Director {
       control: "walk",
     });
     rt.other.visible = mode === "bot";
+    if (mode === "bot") rt.people = [rt.other];
     showBanner(isTouch() ? "Walk to the table to break" : "Walk to the table and press E to break", "info");
   }
 
-  async startOnline(matchId: string, net: Net): Promise<void> {
-    const token = this.begin();
-    resetGameStore();
-    setTable(useGame.getState().rules);
-    useGame.setState({ mode: "online", control: "loading" });
+  /** Into the hall. What happens there comes in through hall.ts; false if you left in the meantime. */
+  async startOnline(net: Net): Promise<boolean> {
+    const token = this.begin("hall");
+    useGame.setState({ mode: "online", control: "loading", ready: true, mySeat: -1, up: false });
     const engine = await PoolEngine.create();
-    if (token !== this.alive) return engine.dispose();
+    if (token !== this.alive) {
+      engine.dispose();
+      return false;
+    }
     this.engine = engine;
     rt.engine = engine;
     this.net = net;
-    this.matchId = matchId;
-    propSync.start(net);
-    void useProfile.getState().refresh().catch(() => {});
-    this.unsubs.push(
-      net.on("room_state", (m) => this.onRoomState(m)),
-      net.on("avatar", (m) => {
-        rt.other.target = rt.other.target ?? rt.other.pos.clone();
-        rt.other.target.set(m.x, 0, m.z);
-        rt.other.targetYaw = m.yaw;
-        // Whether they move shows in where they are.
-        rt.other.crouching = m.anim === "crouch";
-        rt.other.anim = m.anim === "crouch" ? "idle" : m.anim;
-        rt.other.wants = m.item && handModel(m.item) ? m.item : null;
-        // They stood up from the shot, maybe to throw something: the cue goes with them.
-        if (m.anim !== "aim" && rt.cue.owner === "other" && useGame.getState().control !== "shooting") rt.cue.visible = false;
-      }),
-      net.on("aim", (m) => {
-        const s = useGame.getState();
-        if (s.control === "shooting" || s.itemPhase === "shock" || isMyTurn()) return;
-        rt.cue.owner = "other";
-        rt.cue.visible = true;
-        rt.cue.angle = m.angle;
-        rt.cue.pull = m.power;
-      }),
-      net.on("chalk", () => {
-        // Picking the chalk up may still be playing here; an item being used goes first.
-        if (!rt.other.gesture?.item) startGesture(rt.other, "chalk");
-      }),
-      // No sooner than the things they pick up: the bottle has to be in the hand that drinks.
-      net.on("emote", (m: { name: EmoteName }) => void sleep(PROP_DELAY).then(() => token === this.alive && performOther(m.name))),
-      net.on("cue_placed", (m) => this.enqueue(() => this.onCuePlaced(m))),
-      net.on("shot", (m: ShotMsg) => {
-        this.shotSent = false;
-        this.waitingShots.add(m.seq);
-        this.enqueue(() => this.replayShot(m));
-      }),
-      net.on("shot_result", (m: Settled & { seq: number }) => {
-        if (this.waitingShots.has(m.seq)) this.results.set(m.seq, m);
-        // Its shot already played (or was never seen): only the state is news.
-        else this.enqueue(() => this.settle(m.state));
-      }),
-      net.on("props", (m) => propSync.receive(m)),
-      net.on("jukebox", (m: { on: boolean; seed: number; at: number }) =>
-        useRoom.setState({ song: m.on ? { seed: m.seed, began: performance.now() / 1000 - m.at } : null }),
-      ),
-      net.on("knocked", (m: KnockedMsg) => this.onKnocked(m)),
-      net.on("item_used", (m: ItemUsedMsg) => this.onItemUsed(m)),
-      net.on("profile", (m) => useProfile.getState().setProfile(m.profile)),
-      net.on("rewards", (m: { grant: RewardGrant }) => {
-        useProfile.getState().setProfile(m.grant.profile);
-        useGame.setState({ reward: m.grant, rewardStatus: "idle" });
-      }),
-      net.on("game_over", () => useGame.setState({ rematchRequested: false })),
-      net.on("rematch_requested", (m) => {
-        if (m.seat !== useGame.getState().mySeat) showBanner("Your friend wants a rematch", "info");
-      }),
-      net.on("error", (m) => this.onError(m.msg ?? "Something went wrong")),
-    );
-    net.send({ t: "join_room", match_id: matchId });
+    return true;
   }
 
   stop(): void {
-    this.begin();
-    resetGameStore();
+    this.begin("small");
   }
 
-  private begin(): number {
+  private begin(kind: RoomKind, rules: Rules = "eight_ball"): number {
     this.alive += 1;
-    this.unsubs.forEach((u) => u());
-    this.unsubs = [];
-    if (this.net && this.matchId) this.net.send({ t: "leave_room" });
     this.net = null;
     propSync.stop();
     useRoom.setState({ song: null });
-    this.matchId = null;
     this.sabotage = false;
     this.clearSteps();
     this.engine?.dispose();
     this.engine = null;
     rt.engine = null;
-    resetRuntime();
+    resetGameStore();
+    placeTables(kind, rules);
+    setRoom(kind);
+    setTable(rules);
+    resetRuntime(kind === "hall");
     resetEmotes();
     return this.alive;
   }
@@ -270,29 +197,24 @@ class Director {
     return this.steps.length > MAX_BACKLOG;
   }
 
-  private playback(sim: Sim): Promise<void> {
+  /** `from`: seconds into it. */
+  private playback(sim: Sim, from = 0): Promise<void> {
     rt.ballDrop.fill(-1);
     if (this.behind || sim.frames.length === 0) return Promise.resolve();
     return new Promise((done) => {
-      rt.playback = {
-        frames: sim.frames,
-        events: sim.events,
-        duration: sim.duration,
-        t: 0,
-        nextEvent: 0,
-        shift: new Float32Array(BALL_COUNT * 2),
-        onDone: () => {
-          rt.playback = null;
-          done();
-        },
-      };
+      rt.playback = newPlayback(sim, from, () => {
+        rt.playback = null;
+        done();
+      });
     });
   }
 
   /** Per-frame: plays the item moves and what they threw (called from the render loop). */
   update(delta: number): void {
-    advanceGesture(rt.me, delta);
-    advanceGesture(rt.other, delta);
+    for (const b of bodies()) {
+      advanceGesture(b, delta);
+      b.startle = Math.max(0, b.startle - delta);
+    }
     updateEmotes(delta);
     this.fireQueued();
     const { selectedItem } = useGame.getState();
@@ -300,9 +222,9 @@ class Director {
     const waiting = this.itemSent && !this.itemSent.landed ? this.itemSent.item : rt.held ? undefined : this.queued?.item;
     const item = selectedItem ?? (waiting && itemById(waiting).use === "throw" ? waiting : null);
     rt.me.wants = item && item !== "spit" ? item : null;
-    const { heldId, otherHeldId } = useRoom.getState();
+    const { heldId, othersHold } = useRoom.getState();
     updateHands(rt.me, kindOf(heldId));
-    updateHands(rt.other, kindOf(otherHeldId));
+    for (const b of rt.people) updateHands(b, kindOf(othersHold[b.slot] ?? null));
     if (this.flights.length === 0) return;
     for (const f of this.flights) f.p.t = Math.min(1, f.p.t + delta / ITEM.flightTime);
     const landed = this.flights.filter((f) => f.p.t >= 1);
@@ -316,10 +238,9 @@ class Director {
   }
 
   /** Wind-up. Resolves the moment the item leaves the hand (or goes off in it). */
-  private async windUp(item: SabotageId, mine: boolean): Promise<void> {
+  private async windUp(item: SabotageId, who: AvatarRuntime): Promise<void> {
     if (this.behind) return;
-    const who = mine ? rt.me : rt.other;
-    if (!mine && !this.net && itemById(item).use !== "instant" && item !== "spit") {
+    if (who !== rt.me && !this.net && itemById(item).use !== "instant" && item !== "spit") {
       // The bot has nothing picked yet: let it be seen with the thing first.
       const token = this.alive;
       who.wants = item;
@@ -333,9 +254,8 @@ class Director {
     });
   }
 
-  private fly(item: SabotageId, mine: boolean, to: THREE.Vector3): Promise<void> {
+  private fly(item: SabotageId, who: AvatarRuntime, to: THREE.Vector3): Promise<void> {
     if (this.behind) return Promise.resolve();
-    const who = mine ? rt.me : rt.other;
     const from = new THREE.Vector3();
     if (!who.rigged) handPoint(who, from);
     else if (item === "spit") from.copy(who.mouth);
@@ -355,11 +275,13 @@ class Director {
     if (!engine || !state) return;
     engine.loadState(state);
     state = engine.state(); // fills in fields an older saved game lacks
+    this.syncSeats();
     const s = useGame.getState();
-    const mine = s.mode === "practice" || state.turn === s.mySeat;
+    const mine = myTurn({ ...s, game: state });
     let control = s.control;
-    if (state.phase === "over") control = "over";
-    else if (control === "loading" || control === "lobby" || control === "over") control = "walk";
+    // In a room you stay on your feet after a rack: there is more to do.
+    if (state.phase === "over") control = this.net ? "walk" : "over";
+    else if (control === "loading" || control === "over") control = "walk";
     else if (control === "aim" && !mine) control = "walk";
     else if (control === "placing" && !(mine && state.ball_in_hand)) control = "walk";
     else if (control === "shooting" && !this.shotSent) control = "walk";
@@ -377,7 +299,7 @@ class Director {
     if (!this.engine || !s.game || s.control !== "walk") return;
     if (s.game.phase === "over") return showBanner("This rack is over", "info");
     if (s.itemPhase === "shock") return showBanner("Wait for the balls to stop", "info");
-    if (!isMyTurn()) return showBanner("It's your opponent's shot. Wait for your turn.", "info");
+    if (!isMyTurn()) return showBanner(this.net ? `It's ${this.upName(s.game.turn)}'s shot. Wait for your turn.` : "It's your opponent's shot. Wait for your turn.", "info");
     if (!s.canStepUp) return showBanner("Walk up to the table first", "info");
     if (rt.me.gesture?.item || (this.itemSent && !this.itemSent.landed)) return roomToast("Finish your throw first.");
     useGame.setState({ selectedItem: null });
@@ -415,7 +337,7 @@ class Director {
   /** Turns your head to this spot on the table. */
   private lookAtCloth(x: number, z: number): void {
     const dx = x - rt.me.pos.x;
-    const dz = z - rt.me.pos.z;
+    const dz = TABLE_Z + z - rt.me.pos.z;
     rt.cam.yaw = Math.atan2(-dx, -dz);
     rt.cam.pitch = Math.atan2(rt.eye.height - TABLE_H, Math.max(0.6, Math.hypot(dx, dz)));
   }
@@ -425,10 +347,10 @@ class Director {
     if (!s.game) return;
     const cue = s.game.balls[0].pos;
     rt.placing.active = false;
-    rt.cue.angle = Math.atan2(cue.z - rt.me.pos.z, cue.x - rt.me.pos.x);
+    rt.cue.angle = Math.atan2(TABLE_Z + cue.z - rt.me.pos.z, cue.x - rt.me.pos.x);
     rt.cue.pull = 0;
     rt.cue.visible = true;
-    rt.cue.owner = "me";
+    rt.cue.owner = rt.me;
     rt.cam.aimPitch = 0.2;
     useGame.setState({ control: "aim", power: 0 });
   }
@@ -546,14 +468,14 @@ class Director {
     const s = useGame.getState();
     if (this.busy || s.control !== "shooting") return; // a playing step settles this when it ends
     if (!isMyTurn()) return this.settle(s.game);
-    rt.cue.owner = "me";
+    rt.cue.owner = rt.me;
     rt.cue.visible = true;
     rt.cue.pull = 0;
     rt.cue.strike = -1;
     useGame.setState({ control: "aim", power: 0 });
   }
 
-  private onError(msg: string): void {
+  onError(msg: string): void {
     if (this.itemSent) {
       const { landed, ...use } = this.itemSent;
       this.itemSent = null;
@@ -562,6 +484,7 @@ class Director {
       else roomToast(sentence(msg));
       return;
     }
+    if (this.net && !this.shotSent) return roomToast(sentence(msg));
     showBanner(sentence(msg), "foul");
     if (this.shotSent) {
       this.shotSent = false;
@@ -576,6 +499,7 @@ class Director {
     const s = useGame.getState();
     if (!this.engine || !s.game) return "the game hasn't started";
     if (s.mode === "practice") return "no sabotage in practice";
+    if (s.mySeat < 0) return "you're only watching";
     if (this.itemSent || this.queued) return "one at a time";
     // The engine may already be ahead of what's on screen, so don't ask it mid-shot.
     if (this.unsettled) return stockProblem(item) ?? limitProblem(s.game, s.mySeat, item);
@@ -675,13 +599,15 @@ class Director {
     if (use.seat === useGame.getState().mySeat && !itemById(use.item).free) {
       void useProfile.getState().consume(use.item).catch(() => {});
     }
-    this.enqueue(() => this.playItem(full, result.outcome, result, after, landed));
+    const [by, at] = full.seat === useGame.getState().mySeat ? [rt.me, rt.other] : [rt.other, rt.me];
+    this.enqueue(() => this.playItem(full, result.outcome, result, after, landed, by, at));
     return null;
   }
 
-  private onItemUsed(m: ItemUsedMsg): void {
+  onItemUsed(m: ItemMsg): void {
     const sent = this.itemSent;
-    const mine = m.use.seat === useGame.getState().mySeat;
+    const by = bodyOfUser(m.by);
+    const mine = by === rt.me;
     if (mine) this.itemSent = null;
     this.enqueue(async () => {
       // You see the TV from the room fly: wait for it to come down instead of showing a second one.
@@ -702,54 +628,55 @@ class Director {
       }
       engine.loadState(m.state_before);
       useGame.setState({ game: engine.state() });
-      return this.playItem(m.use, m.outcome, sim, m.state, seen || (mine && sent?.item === m.use.item && sent.landed));
+      const at = shooterBody(useGame.getState().table, 1 - m.use.seat);
+      // Gone since: there is nobody left to show it.
+      if (!by || !at) return this.settle(m.state);
+      return this.playItem(m.use, m.outcome, sim, m.state, seen || (mine && sent?.item === m.use.item && sent.landed), by, at);
     });
   }
 
   /** Throw, impact, balls scattering, then `after` becomes the state. */
-  private async playItem(use: ItemUse, outcome: ItemOutcome, sim: Sim, after: GameState, landed: boolean): Promise<void> {
+  private async playItem(use: ItemUse, outcome: ItemOutcome, sim: Sim, after: GameState, landed: boolean, by: AvatarRuntime, at: AvatarRuntime): Promise<void> {
     const token = this.alive;
-    const s = useGame.getState();
-    const mine = use.seat === s.mySeat;
+    const { mySeat } = useGame.getState();
     this.itemCount += 1;
-    if (!mine) {
+    if (by !== rt.me) {
       // Look at where it's going, or at the player it's for.
-      const instant = itemById(use.item).use === "instant";
-      const at = instant ? { x: rt.me.pos.x, z: rt.me.pos.z } : outcome.pos;
-      rt.other.targetYaw = yawFacing(at.x - rt.other.pos.x, at.z - rt.other.pos.z);
+      const to = itemById(use.item).use === "instant" ? at.pos : { x: outcome.pos.x, z: TABLE_Z + outcome.pos.z };
+      by.targetYaw = yawFacing(to.x - by.pos.x, to.z - by.pos.z);
     }
     if (!landed) {
       useGame.setState({ itemPhase: "flight" });
-      await this.windUp(use.item, mine);
+      await this.windUp(use.item, by);
       if (token !== this.alive) return;
     }
-    bus.emit("item:used", { use, outcome, mine });
+    bus.emit("item:used", { use, outcome, by, at });
     if (use.item === "butter") {
       // At the cue it's for.
-      const { tip, dir } = (mine ? rt.other : rt.me).cue;
-      await this.fly(use.item, mine, tip.clone().addScaledVector(dir, 0.8));
+      const { tip, dir } = at.cue;
+      await this.fly(use.item, by, tip.clone().addScaledVector(dir, 0.8));
       if (token !== this.alive) return;
     } else if (itemById(use.item).use !== "instant" && !landed) {
-      await this.fly(use.item, mine, new THREE.Vector3(outcome.pos.x, TABLE_H, outcome.pos.z));
+      await this.fly(use.item, by, new THREE.Vector3(outcome.pos.x, TABLE_H, TABLE_Z + outcome.pos.z));
       if (token !== this.alive) return;
     }
-    bus.emit("item:impact", { use, outcome, mine });
-    const attack = itemById(use.item).group === "attack";
-    const good = mine !== outcome.blocked;
-    showBanner(describeUse(use.item, mine, outcome.blocked, this.opponentName()), attack ? (good ? "good" : "foul") : "info");
+    bus.emit("item:impact", { use, outcome, by, at });
+    const good = (use.seat === mySeat) !== outcome.blocked;
+    const tone = itemById(use.item).group !== "attack" || mySeat < 0 ? "info" : good ? "good" : "foul";
+    showBanner(describeUse(use.item, outcome.blocked, this.nameOf(by), this.nameOf(at)), tone);
 
     let resume: "aim" | "placing" | null = null;
     if (sim.frames.length > 0) {
       // Whoever is at the table steps back until the balls stop.
       const now = useGame.getState();
       if (now.control === "aim" || now.control === "placing") resume = now.control;
-      else if (now.control === "shooting" && rt.cue.owner === "me") resume = "aim"; // shot sent, about to be rejected
+      else if (now.control === "shooting" && rt.cue.owner === rt.me) resume = "aim"; // shot sent, about to be rejected
       rt.cue.visible = false;
       rt.cue.pull = 0;
       rt.placing.active = false;
       rt.mouse.down = false;
       rt.mouse.pullPx = 0;
-      if (resume) rt.cue.owner = "me";
+      if (resume) rt.cue.owner = rt.me;
       useGame.setState({ itemPhase: "shock", power: 0, ...(resume ? { control: "shooting" } : null) });
       await this.playback(sim);
       if (token !== this.alive) return;
@@ -765,32 +692,39 @@ class Director {
     if (resume === "placing") rt.placing.valid = this.engine?.canPlaceCue(rt.placing) ?? false;
   }
 
-  private opponentName(): string {
-    const { seats, mySeat } = useGame.getState();
-    const o = seats[1 - mySeat];
-    return o?.isBot ? "the bot" : (o?.name ?? "your friend");
+  /** Null for you. */
+  private nameOf(body: AvatarRuntime): string | null {
+    if (body === rt.me) return null;
+    return this.net ? nameById(body.userId) : "the bot";
   }
 
-  /** Throttled aim/avatar broadcast for online play (called from the render loop). */
+  /** Where you are and how you hold your cue, for everybody in the room (called from the render loop). */
   broadcast(now: number): void {
-    if (!this.net || now - this.lastSent < 80) return;
-    this.lastSent = now;
-    const c = useGame.getState().control;
-    this.net.send({ t: "avatar", x: +rt.me.pos.x.toFixed(3), z: +rt.me.pos.z.toFixed(3), yaw: +rt.me.yaw.toFixed(3), anim: rt.me.crouching ? "crouch" : rt.me.anim, ...(rt.me.wants && { item: rt.me.wants }) });
-    if (c === "aim") {
-      const { spinX, spinY } = useGame.getState();
-      this.net.send({ t: "aim", angle: rt.cue.angle, power: rt.cue.pull, spin_x: spinX, spin_y: spinY });
+    if (!this.net || now - this.lastSent < 100) return;
+    const pose = {
+      x: +rt.me.pos.x.toFixed(3),
+      z: +rt.me.pos.z.toFixed(3),
+      yaw: +rt.me.yaw.toFixed(2),
+      anim: rt.me.crouching ? "crouch" : rt.me.anim,
+      ...(rt.me.wants && { item: rt.me.wants }),
+    };
+    const text = JSON.stringify(pose);
+    // Standing still is worth saying only now and then.
+    if (text !== this.sentPose || now - this.lastSent > 1500) {
+      this.sentPose = text;
+      this.lastSent = now;
+      this.net.send({ t: "avatar", ...pose });
     }
+    const { control, spinX, spinY } = useGame.getState();
+    if (control !== "aim") return;
+    this.lastSent = now;
+    this.net.send({ t: "aim", angle: rt.cue.angle, power: rt.cue.pull, spin_x: spinX, spin_y: spinY });
   }
 
+  /** Another rack against the bot, or in practice. */
   rematch(): void {
     const s = useGame.getState();
-    if (this.net) {
-      this.net.send({ t: "rematch" });
-      useGame.setState({ rematchRequested: true });
-      return;
-    }
-    if (!this.engine) return;
+    if (!this.engine || this.net) return;
     this.alive += 1; // cancels the bot's turn and anything still playing
     this.clearSteps();
     // You and the bot take turns to break. Reracking an unfinished rack doesn't pass the break on.
@@ -814,14 +748,14 @@ class Director {
   // ---- Playback and settling ------------------------------------------------
 
   /** Runs a shot and shows it. Resolves with how it really ended, thrown objects included, or
-   *  null if the game was left in the meantime. */
-  private async playShot(engine: PoolEngine, shot: Shot, seq: number | null = null): Promise<ShotOutcome | null> {
+   *  null if the game was left in the meantime. `from`: seconds since it was struck. */
+  private async playShot(engine: PoolEngine, shot: Shot, seq: number | null = null, from = 0): Promise<ShotOutcome | null> {
     const before = engine.state();
     const knocks = (seq !== null && this.earlyKnocks.get(seq)) || [];
     const { outcome, ...sim } = engine.applyShot(shot, knocks);
     const live: LiveShot = { shot, before, knocks, sim, outcome, seq };
     this.live = live;
-    if (!(await this.strike(shot, sim))) return null;
+    if (!(await this.strike(shot, sim, from))) return null;
     this.live = null;
     return live.outcome;
   }
@@ -860,7 +794,8 @@ class Director {
 
   /** May players throw things at the balls rolling now? Mirrors `Game::can_knock`. */
   private canKnock(live: LiveShot): boolean {
-    return useGame.getState().mode === "practice" || (live.before.sabotage && live.before.phase !== "over");
+    const { mode, mySeat } = useGame.getState();
+    return mode === "practice" || (mySeat >= 0 && live.before.sabotage && live.before.phase !== "over");
   }
 
   /**
@@ -883,8 +818,8 @@ class Director {
     return true;
   }
 
-  private onKnocked(m: KnockedMsg): void {
-    const mine = m.seat === useGame.getState().mySeat;
+  onKnocked(m: { seq: number; by: string; prop: string; knocks: Knock[]; state: GameState; outcome: ShotOutcome }): void {
+    const mine = m.by === rt.me.userId;
     if (!this.waitingShots.has(m.seq)) {
       // Already over on this screen: only the result is news.
       this.enqueue(() => {
@@ -907,14 +842,19 @@ class Director {
   }
 
   /** Cue stroke, then the balls. False if the game was left in the meantime. */
-  private async strike(shot: Shot, sim: Sim): Promise<boolean> {
+  private async strike(shot: Shot, sim: Sim, from: number): Promise<boolean> {
     const token = this.alive;
-    const { cue } = rt.cue.owner === "me" ? rt.me : rt.other;
-    cue.chalk = Math.max(0, cue.chalk - CHALK_WEAR);
+    const cue = rt.cue.owner?.cue;
+    if (from > SHOT.strikeTime) {
+      await this.playback(sim, from - SHOT.strikeTime);
+      return token === this.alive;
+    }
+    if (cue) cue.chalk = Math.max(0, cue.chalk - CHALK_WEAR);
     if (!this.behind) {
       rt.cue.angle = shot.angle;
-      rt.cue.visible = true;
-      rt.cue.strike = 0;
+      // Nobody to swing it: they left, or you came in later.
+      rt.cue.visible = rt.cue.owner !== null;
+      rt.cue.strike = rt.cue.owner ? 0 : -1;
       rt.ballDrop.fill(-1);
       bus.emit("shot:strike", { power: shot.power });
       await sleep(SHOT.strikeTime);
@@ -950,9 +890,9 @@ class Director {
     if (!missed || game.shot_number < this.botQuietUntil || Math.random() > BOT_REACTS.chance) return;
     this.botQuietUntil = game.shot_number + BOT_REACTS.rest;
     const { pos } = rt.me;
-    if (outcome.shooter === 1) return performOther("facepalm");
+    if (outcome.shooter === 1) return performOther(rt.other, "facepalm");
     rt.other.targetYaw = yawFacing(pos.x - rt.other.pos.x, pos.z - rt.other.pos.z);
-    performOther(Math.random() < 0.6 ? "clap" : "beckon");
+    performOther(rt.other, Math.random() < 0.6 ? "clap" : "beckon");
   }
 
   /** Runs once per rack: only the shot that ends it gets here. */
@@ -983,14 +923,18 @@ class Director {
     }
     if (game.phase === "over" && game.winner !== null) {
       const won = game.winner === mySeat || useGame.getState().mode === "practice";
-      showBanner(outcome.message || (won ? "You win" : "You lose"), won ? "win" : "lose");
+      if (mySeat < 0) showBanner(`${outcome.message} ${this.teamText(game.winner)} won.`.trim(), "info");
+      else showBanner(outcome.message || (won ? "You win" : "You lose"), won ? "win" : "lose");
       bus.emit("game:over", { winnerSeat: game.winner });
       return;
     }
+    if (this.net) this.syncSeats();
+    const alone = useGame.getState().mode === "practice" || this.alone;
     const tone = outcome.foul ? "foul" : outcome.continues ? "good" : "info";
     let text = outcome.message;
-    if (!text) text = game.turn === mySeat ? "Your shot" : "Opponent's shot";
-    else if (!outcome.continues && useGame.getState().mode !== "practice") text += game.turn === mySeat ? " Your shot." : " Opponent's shot.";
+    const next = myTurn({ ...useGame.getState(), game }) ? "Your shot" : this.net ? `${this.upName(game.turn)}'s shot` : "Opponent's shot";
+    if (!text) text = next;
+    else if (!alone && (!outcome.continues || (this.net && next !== "Your shot"))) text += ` ${next}.`;
     if (outcome.sabotaged_by === mySeat) showBanner(`Your sabotage worked! ${text}`, "good");
     else showBanner(text, tone);
     bus.emit("turn:changed", { seat: game.turn });
@@ -1044,7 +988,7 @@ class Director {
     while (!botArrived()) if (!(await this.botWait(0.05, token, plan))) return false;
 
     // Line up: sweep the cue toward the chosen angle, then pull back.
-    rt.cue.owner = "other";
+    rt.cue.owner = rt.other;
     rt.cue.visible = true;
     const from = move.shot.angle + (Math.random() - 0.5) * 0.5;
     const steps = 40;
@@ -1085,78 +1029,139 @@ class Director {
 
   // ---- Online ---------------------------------------------------------------
 
-  private onRoomState(m: RoomStateMsg): void {
-    if (!this.engine || m.your_seat === null) return;
-    // A rematch is a new match row: follow it so reconnects rejoin the right room.
-    if (this.net && m.match_id && m.match_id !== this.matchId) {
-      this.matchId = m.match_id;
-      this.net.send({ t: "join_room", match_id: m.match_id });
-      window.history.replaceState(null, "", `/play/online/${m.match_id}`);
-      useGame.setState({ rematchRequested: false });
-    }
-    const seats: [SeatInfo | null, SeatInfo | null] = [null, null];
-    for (const p of m.players) {
-      seats[p.seat] = { userId: p.user.id, name: p.user.username ?? "Player", avatar: p.user.avatar, connected: p.connected };
-    }
-    const mySeat = m.your_seat;
-    const other = seats[1 - mySeat];
-    rt.other.visible = !!other?.connected;
-    if (!rt.other.visible) propSync.adopt();
-    const before = useGame.getState().seats[1 - mySeat];
-    if (before?.connected && other && !other.connected && m.game?.phase === "play") {
-      roomToast(`${other.name} left. You win the rack if they're not back in 2 minutes.`);
-    }
-    const rules = parseRules(m.rules);
-    setTable(rules);
-    useGame.setState({ seats, mySeat, matchCode: m.code, rules });
-    // The game in it is newer than everything already queued, so it waits its turn.
-    this.enqueue(() => this.onRoomGame(m.game, mySeat));
+  private get info(): TableInfo {
+    const { table } = useGame.getState();
+    return useHall.getState().tables[table];
   }
 
-  private onRoomGame(game: GameState | null, mySeat: number): void {
-    const was = useGame.getState().control;
-    if (!game) return useGame.setState({ control: "lobby" });
-    if (was === "over" && game.phase !== "over") {
-      this.newRack();
-      showBanner(game.turn === mySeat ? "New rack. Your break." : "New rack. Opponent breaks.", "info");
+  private get alone(): boolean {
+    return this.net !== null && this.info.mode === "alone";
+  }
+
+  /** Who shoots next on that side. */
+  private upName(side: number): string {
+    return useGame.getState().seats[side]?.name ?? "the other side";
+  }
+
+  private teamText(side: number): string {
+    return teamName(useGame.getState().teams[side]) || "The other side";
+  }
+
+  /** Who plays here, for the HUD and the bodies. */
+  syncSeats(): void {
+    if (!this.net) return;
+    const { info } = this;
+    const { myId } = useHall.getState();
+    const seat = (userId: string | null): SeatInfo | null => {
+      const p = personById(userId);
+      return p ? { userId: p.user.id, name: nameById(userId), avatar: p.user.avatar, connected: p.connected } : null;
+    };
+    const teams = [0, 1].map((side) => sideUsers(info, side).flatMap((id) => seat(id) ?? [])) as [SeatInfo[], SeatInfo[]];
+    const mine = seatOf([info], myId);
+    seatBodies(info.table, info);
+    useGame.setState({
+      teams,
+      seats: [seat(info.up[0]) ?? teams[0][0] ?? null, seat(info.up[1]) ?? teams[1][0] ?? null],
+      mySeat: mine ? mine.side : -1,
+      up: !!mine && info.up[mine.side] === myId,
+    });
+  }
+
+  /** Nothing plays, so news about who is here can show at once. */
+  get still(): boolean {
+    return !this.busy;
+  }
+
+  /** You are at this table now: everything about it comes from its log. */
+  showTable(table: number, log: TableLog): void {
+    this.alive += 1;
+    this.clearSteps();
+    const info = useHall.getState().tables[table];
+    const rules = log.game?.rules ?? info.rules;
+    setTable(rules, TABLE_SPOTS[table]);
+    resetStats();
+    useGame.setState({ table, rules, game: null, control: "walk", banner: null, power: 0, selectedItem: null, itemPhase: null, reward: null, rewardStatus: "idle", canStepUp: false });
+    this.syncSeats();
+    const r = log.rolling;
+    if (r) this.onShot(r);
+    else this.onTable(log.game);
+  }
+
+  /** The server's word on this table: a new rack, somebody came or went, or nobody plays. */
+  onTable(game: GameState | null): void {
+    this.enqueue(() => this.takeState(game));
+  }
+
+  private takeState(game: GameState | null): void {
+    const before = useGame.getState().game;
+    const rules = game?.rules ?? this.info.rules;
+    if (rules !== useGame.getState().rules) {
+      setTable(rules, TABLE_Z);
+      useGame.setState({ rules });
     }
-    if (was !== "over" && was !== "loading" && game.phase === "over") {
-      // It ended without a shot being shown here: a forfeit, or we were cut off.
-      const other = useGame.getState().seats[1 - mySeat];
-      const left = game.winner === mySeat && other?.connected === false;
-      showBanner(left ? `${other.name} left, so the rack is yours.` : "The rack ended while you were away.", "info");
+    if (!game) {
+      this.standUp();
+      useGame.setState({ game: null, control: "walk", itemPhase: null });
+      return this.syncSeats();
     }
-    if (was === "loading" || was === "lobby") {
-      if (game.phase === "break") showBanner(game.turn === mySeat ? isTouch() ? "You break. Walk to the table." : "You break. Press E at the table." : "Your friend breaks first.", "info");
-    }
+    const fresh = game.phase === "break" && (before === null || before.phase === "over");
+    if (fresh) this.newRack();
     this.settle(game);
+    const s = useGame.getState();
+    if (fresh && (s.mySeat >= 0 || before)) {
+      const mine = myTurn(s);
+      showBanner(mine ? (isTouch() ? "You break. Walk to the table." : "You break. Press E at the table.") : `${this.upName(game.turn)} breaks.`, "info");
+    } else if (before && before.phase !== "over" && game.phase === "over" && game.winner !== null && !this.alone) {
+      // It ended without a shot being shown here: everybody on one side left, or we were cut off.
+      showBanner(s.mySeat === game.winner ? "The rack is yours." : `${this.teamText(game.winner)} won the rack.`, s.mySeat === game.winner ? "win" : "info");
+      bus.emit("game:over", { winnerSeat: game.winner });
+    }
   }
 
-  private onCuePlaced(m: { x: number; z: number }): void {
-    const engine = this.engine;
-    if (!engine) return;
-    engine.placeCue({ x: m.x, z: m.z });
-    useGame.setState({ game: engine.state() });
-    if (useGame.getState().control === "placing") this.enterAim();
+  onCuePlaced(m: { x: number; z: number }): void {
+    this.enqueue(() => {
+      const engine = this.engine;
+      if (!engine || !useGame.getState().game) return;
+      engine.placeCue({ x: m.x, z: m.z });
+      useGame.setState({ game: engine.state() });
+      if (useGame.getState().control === "placing") this.enterAim();
+    });
   }
 
-  private async replayShot(m: ShotMsg): Promise<void> {
+  /** A shot somebody here just played, or one that was rolling when you came. */
+  onShot(r: Rolling): void {
+    if (r.by === rt.me.userId) this.shotSent = false;
+    this.waitingShots.add(r.seq);
+    if (r.knocks.length) this.earlyKnocks.set(r.seq, r.knocks);
+    if (r.result) this.results.set(r.seq, r.result);
+    this.enqueue(() => this.replayShot(r));
+  }
+
+  onShotResult(seq: number, result: Result): void {
+    if (this.waitingShots.has(seq)) this.results.set(seq, result);
+    // Its shot already played (or was never seen): only the state is news.
+    else this.enqueue(() => this.settle(result.state));
+  }
+
+  private async replayShot(r: Rolling): Promise<void> {
     const engine = this.engine;
     if (!engine) return;
-    engine.loadState(m.state_before);
+    engine.loadState(r.before);
     const before = engine.state();
-    rt.cue.owner = m.shooter === useGame.getState().mySeat ? "me" : "other";
+    rt.cue.owner = bodyOfUser(r.by);
     rt.placing.active = false;
     useGame.setState({ game: before, control: "shooting", power: 0 });
-    const outcome = await this.playShot(engine, m.shot, m.seq);
+    // Late by more than it takes to get here: somebody was on the way already.
+    const late = since(r);
+    const outcome = await this.playShot(engine, r.shot, r.seq, late > LATE ? late : 0);
     if (!outcome) return;
-    const r = this.results.get(m.seq) ?? { state: engine.state(), outcome };
-    this.earlyKnocks.delete(m.seq);
-    this.results.delete(m.seq);
-    this.waitingShots.delete(m.seq);
+    const end = this.results.get(r.seq) ?? { state: engine.state(), outcome };
+    this.earlyKnocks.delete(r.seq);
+    this.results.delete(r.seq);
+    this.waitingShots.delete(r.seq);
     rt.cue.visible = false;
-    this.announce(r.outcome, r.state);
-    this.settle(r.state); // authoritative snap
+    this.announce(end.outcome ?? outcome, end.state);
+    this.settle(end.state); // authoritative snap
   }
 }
 

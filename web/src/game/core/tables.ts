@@ -3,6 +3,7 @@
 
 import { isSnooker, type Rules } from "@/lib/games";
 import { WALK } from "./constants";
+import { TABLE_SPOTS, type RoomKind } from "./rooms";
 
 export type TableSpec = {
   kind: "pool" | "snooker";
@@ -69,8 +70,10 @@ const snooker: TableSpec = {
 
 export const tableFor = (rules: Rules): TableSpec => (isSnooker(rules) ? snooker : pool);
 
-// The table in the room, for everything that runs in the frame loop. These change when a game on
-// the other table starts, so never copy them into a constant. React components use `useTable`.
+// The table you are at, for everything that runs in the frame loop. These change when you walk to
+// another one, so never copy them into a constant. React components use `useTable`.
+/** Where its middle is in the room, along z. Balls, hazards and aims are measured from there. */
+export let TABLE_Z = 0;
 export let BALL_R: number;
 export let BALL_MASS: number;
 export let HX: number;
@@ -94,9 +97,10 @@ export let LAMP_Y: number;
 /** Lamps hang 40 inches above the cloth, the least the WPA allows. */
 export const lampHeight = (t: TableSpec): number => t.height + 40 * INCH;
 
-/** Puts the table of this game in the room. */
-export function setTable(rules: Rules): void {
+/** Makes the table of this game, in the middle of the room or at `z`, the one you are at. */
+export function setTable(rules: Rules, z = 0): void {
   const t = tableFor(rules);
+  TABLE_Z = z;
   BALL_R = t.ballR;
   BALL_MASS = t.ballMass;
   HX = t.hx;
@@ -114,3 +118,18 @@ export function setTable(rules: Rules): void {
   LAMP_Y = lampHeight(t);
 }
 setTable("eight_ball");
+
+export type PlacedTable = { spec: TableSpec; z: number };
+/** Every table in the room, for what can bump into them. */
+export let ROOM_TABLES: readonly PlacedTable[] = [];
+
+export const specOf = (table: number): TableSpec => (table === 0 ? snooker : pool);
+
+/** Before `setRoom`. The small room has the table of `rules`, the hall always the same three. */
+export function placeTables(kind: RoomKind, rules: Rules): void {
+  ROOM_TABLES = kind === "small" ? [{ spec: tableFor(rules), z: 0 }] : TABLE_SPOTS.map((z, i) => ({ spec: specOf(i), z }));
+}
+placeTables("small", "eight_ball");
+
+/** Half of a table with its wood. */
+export const outerHalf = (t: TableSpec): { x: number; z: number } => ({ x: t.hx + t.cushionWidth + t.railWidth, z: t.hz + t.cushionWidth + t.railWidth });

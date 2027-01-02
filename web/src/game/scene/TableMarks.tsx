@@ -2,13 +2,13 @@
 
 import { useMemo } from "react";
 import * as THREE from "three";
-import { useTable } from "../core/useTable";
+import type { TableSpec } from "../core/tables";
 
 const LINE = 0.0035;
 
 /** What is drawn on the cloth: the foot spot in pool; baulk line, D and color spots in snooker. */
-export function TableMarks() {
-  const { kind, height, hz, baulkX, dRadius, spots } = useTable();
+export function TableMarks({ spec }: { spec: TableSpec }) {
+  const { kind, height, hz, baulkX, dRadius, spots } = spec;
   const snooker = kind === "snooker";
   const ink = useMemo(
     () => new THREE.MeshBasicMaterial({ color: snooker ? "#F5F5F6" : "#101012", transparent: true, opacity: snooker ? 0.6 : 0.45, depthWrite: false }),

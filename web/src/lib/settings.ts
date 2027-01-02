@@ -34,7 +34,8 @@ export type KeyAction =
   | 'item3'
   | 'item4'
   | 'item5'
-  | 'talk';
+  | 'talk'
+  | 'chat';
 
 /** Two slots per action, as KeyboardEvent.code values (layout-independent). */
 export type KeyBindings = Record<KeyAction, [string | null, string | null]>;
@@ -65,6 +66,7 @@ export const DEFAULT_KEYS: KeyBindings = {
   item4: ['Digit4', null],
   item5: ['Digit5', null],
   talk: ['KeyV', null],
+  chat: ['KeyT', null],
 };
 
 /** Actions used while walking and while aiming can share keys (e.g. arrows walk and spin). */
@@ -93,6 +95,7 @@ export const KEY_CONTEXT: Record<KeyAction, 'walk' | 'aim' | 'both'> = {
   item4: 'both',
   item5: 'both',
   talk: 'both',
+  chat: 'both',
 };
 
 /** Hotbar slots in order. */

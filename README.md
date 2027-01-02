@@ -2,7 +2,7 @@
 
 8-ball, 9-ball and snooker with your friends, in the browser. You walk your player around a real table in a
 first-person pool hall, step up to the cue ball, and shoot. Play solo against the house bot,
-practice alone, or invite friends online.
+practice alone, or meet up to 15 others in a room with three tables.
 
 - **Frontend**: Next.js 16 + React Three Fiber (`web/`). Every control is a custom component from `web/src/ui`.
 - **Backend**: Rust, axum + sqlx (`server/`)
@@ -81,10 +81,33 @@ Google limits this to 100 recipients a day on a personal account, 1,500 on paid 
 To use an SMTP server instead, leave the `MAIL_SCRIPT_*` variables empty and set `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`.
 
+## Rooms
+
+Create a room on the home page and give it a name. Every room has three tables: one for snooker and two for 8-ball or
+9-ball. Up to 16 people can be in it, walk around and watch.
+
+- **Private** rooms open with their code, their link or an invite. **Public** rooms are listed on the home page and any
+  signed-in player can walk in. The host can switch between the two at any time.
+- Walk up to a free table and press E: pick the game, alone, 1 vs 1 or 2 vs 2, and sabotage on or off. The sign above
+  each table says what's going on there.
+- At a table that waits for players, take a free place on either side. If somebody practices there, ask to join; they
+  have to accept, and then a new rack starts. During a rack you can watch, or wait in line for the next one.
+- After a rack, play again, change the game or leave the table. The next rack starts after 25 seconds, or as soon as
+  everybody is ready, and people waiting in line get the free places.
+- In 2 vs 2, teammates take turns at the table and share the four attacks. If one of them drops out the other plays on.
+  A side loses the rack once everyone on it has been gone for two minutes.
+- Practicing alone pays nothing. Playing somebody does.
+- In public rooms a shot takes at most 60 seconds (90 in snooker), only players can pick things up, and there's no voice
+  chat. The host can kick or ban people, and anyone can mute somebody for themselves.
+- Whoever made the room is its host. If they leave, it's whoever has been there longest. A room closes after ten empty
+  minutes.
+
+The bot is in the solo game only, in its own small room.
+
 ## Voice chat
 
-In online matches the two players can talk. It's off until a player presses V or turns it on in Settings, Voice. Voices
-get quieter with distance, down to a tenth across the hall, never silent.
+In private rooms the people playing at the same table can talk. It's off until a player presses V or turns it on in Settings, Voice. Voices
+get quieter with distance, down to a tenth, never silent.
 
 The audio goes straight from browser to browser (WebRTC), so it costs the servers nothing. Some networks block that;
 those calls go through a relay by [Turnix](https://turnix.io) (free plan: 10 GB a month, no credit card). Create a
@@ -140,10 +163,11 @@ writes its release notes. To undo a bad release, use Instant Rollback on Vercel,
 | Mouse | Look around (click the game to capture the mouse) |
 | 1 to 5 | Take out a sabotage item, at any time. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
-| V | Voice chat in online matches: turn it on, then mute and unmute, or hold to talk |
+| V | Voice chat at a table in a private room: turn it on, then mute and unmute, or hold to talk |
 | R | Use what you hold: chalk your cue (there's a chalk on the drink rail and one at the cue rack), or drink from a bottle |
 | Q | Hold for the gesture wheel: move the mouse to one and let go. Tap to repeat the last one. Needs an empty right hand |
-| E | Step up to the shot when it's your turn and you're at the table |
+| E | Step up to the shot when it's your turn and you're at the table, or open the panel of the table you're at |
+| T | Chat with the room |
 | Esc | Menu |
 
 | At the table | |
@@ -173,11 +197,11 @@ Where you walk to matters: stepping up aims the cue from where you're standing.
 
 ## Rules
 
-Pick the game on the home page. It applies to bot games, practice and the tables you open. The game shows the rules
+Pick the game on the home page. It applies to bot games and practice; in a room you pick it at the table. The game shows the rules
 before the break and which ball to hit on your turn; **Show game instructions** in Settings, Controls turns that off. Rules are in
 `crates/pool-core/src/rules.rs` and `snooker.rs`.
 
-The first break of an online match is drawn at random; against the bot it is yours. After that the players take turns to
+The first break at a table in a room is drawn at random; against the bot it is yours. After that the players take turns to
 break, whoever won the last rack.
 
 ### 8-ball
@@ -254,8 +278,10 @@ Prices and levels are in `web/src/lib/catalog.json` (also compiled into the serv
 | `POST /api/profile/consume` | `{item}`: spend one in a bot game |
 | `POST /api/shop/buy` | `{kind, id, qty?}` |
 | `POST /api/rewards/solo` | `{level, game}`: claim a bot rack |
-| `POST /api/matches` | `{sabotage?, rules?}`: `sabotage: false` opens a clean table, `rules` is `eight_ball` (default), `nine_ball`, `snooker`, `snooker_ten` or `snooker_six` |
-| `POST /api/voice/ice` | `{match_id}`: servers for a voice connection |
+| `GET /api/rooms` | Public rooms with somebody in them |
+| `POST /api/rooms` | `{name?, public?}`: create a room |
+| `POST /api/rooms/join/{code}` | Come in with a code |
+| `POST /api/voice/ice` | `{room_id}`: servers for a voice connection |
 
 ## Development
 

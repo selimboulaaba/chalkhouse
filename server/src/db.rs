@@ -11,6 +11,8 @@ use sqlx::types::Json;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
+use crate::{rooms, AppState};
+
 /// Neon's free plan has few connections and autosuspends, so keep the pool small
 /// and let idle connections go.
 ///
@@ -167,40 +169,17 @@ pub async fn user_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<UserRow>> 
         .await
 }
 
-#[derive(Debug, Clone, FromRow)]
-pub struct MatchRow {
-    pub id: Uuid,
-    pub code: String,
-    pub status: String,
-    pub p1: Uuid,
-    pub p2: Option<Uuid>,
-    pub state: Option<serde_json::Value>,
-    pub sabotage: bool,
-    pub rules: String,
-}
-
-impl MatchRow {
-    pub fn has_player(&self, user: Uuid) -> bool {
-        self.p1 == user || self.p2 == Some(user)
-    }
-}
-
-pub async fn match_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<MatchRow>> {
-    sqlx::query_as::<_, MatchRow>("SELECT id, code, status, p1, p2, state, sabotage, rules FROM matches WHERE id = $1")
-        .bind(id)
-        .fetch_optional(db)
-        .await
-}
-
-/// Deletes expired login codes and sessions once an hour.
-pub fn spawn_cleanup(db: PgPool) {
+/// Deletes expired login codes and sessions once an hour, and closes forgotten rooms.
+pub fn spawn_cleanup(state: AppState) {
     tokio::spawn(async move {
+        let db = &state.db;
         let mut tick = tokio::time::interval(Duration::from_secs(3600));
         loop {
             tick.tick().await;
-            let codes = sqlx::query("DELETE FROM login_codes WHERE expires_at < now()").execute(&db).await;
-            let sessions = sqlx::query("DELETE FROM sessions WHERE expires_at < now()").execute(&db).await;
-            if let Err(e) = codes.and(sessions) {
+            let codes = sqlx::query("DELETE FROM login_codes WHERE expires_at < now()").execute(db).await;
+            let sessions = sqlx::query("DELETE FROM sessions WHERE expires_at < now()").execute(db).await;
+            let rooms = rooms::close_forgotten(&state).await;
+            if let Err(e) = codes.and(sessions).map(|_| ()).and(rooms) {
                 tracing::warn!(error = %e, "cleanup of expired rows failed");
             }
         }

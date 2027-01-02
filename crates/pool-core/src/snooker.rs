@@ -68,6 +68,15 @@ impl Game {
         (1..BALL_COUNT).filter(|&id| self.balls[id].on_table && (s.free_ball || s.on.includes(id))).collect()
     }
 
+    /// What a player who comes to the table has to hit: a red, or the lowest colour once they're gone.
+    pub(crate) fn start_of_visit(&self) -> BallOn {
+        match (YELLOW..=BLACK).find(|&id| self.balls[id].on_table) {
+            _ if (1..YELLOW).any(|id| self.balls[id].on_table) => BallOn::Red,
+            Some(id) => BallOn::Only(id as u8),
+            None => self.snooker.as_ref().map_or(BallOn::Red, |s| s.on),
+        }
+    }
+
     /// Scores the shot, puts colours back and works out the next ball on.
     pub(crate) fn judge_snooker(&mut self, p: &Play) -> Verdict {
         let mut s = self.snooker.clone().unwrap_or_default();
@@ -122,12 +131,7 @@ impl Game {
         }
 
         let scored = points > 0;
-        let start_of_visit = match (YELLOW..=BLACK).find(|&id| self.balls[id].on_table) {
-            _ if (1..YELLOW).any(|id| self.balls[id].on_table) => BallOn::Red,
-            Some(id) => BallOn::Only(id as u8),
-            None => on,
-        };
-        s.on = if scored && on == BallOn::Red { BallOn::Colour } else { start_of_visit };
+        s.on = if scored && on == BallOn::Red { BallOn::Colour } else { self.start_of_visit() };
         s.free_ball = false;
 
         // With only the black left, the next score or foul ends the frame.

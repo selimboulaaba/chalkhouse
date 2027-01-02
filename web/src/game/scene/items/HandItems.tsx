@@ -13,6 +13,7 @@ import { rt, type AvatarRuntime } from "../../core/runtime";
 import { PROP_SPAWNS } from "../room/layout";
 import { CHALK, PropModel } from "../room/PropModel";
 import { useRoom } from "../room/store";
+import { usePeople } from "../usePeople";
 import { handModel, type ItemModelKind } from "./ItemModel";
 import { returnItem, takeItem } from "./itemPool";
 
@@ -164,8 +165,9 @@ function HeldProp({ id, body, shadows }: { id: string | null; body: AvatarRuntim
 export function HandItems() {
   const shadows = useSettings((s) => s.shadows !== "off");
   const heldId = useRoom((s) => s.heldId);
-  const otherHeldId = useRoom((s) => s.otherHeldId);
-  const slots = useMemo(() => [new HandSlot(rt.me, shadows), new HandSlot(rt.other, shadows)], [shadows]);
+  const othersHold = useRoom((s) => s.othersHold);
+  const others = usePeople();
+  const slots = useMemo(() => [rt.me, ...others].map((b) => new HandSlot(b, shadows)), [others, shadows]);
   useEffect(() => () => slots.forEach((s) => s.clear()), [slots]);
 
   // After the characters (Avatar.tsx) have moved their hands.
@@ -179,7 +181,9 @@ export function HandItems() {
         <primitive key={i} object={s.group} />
       ))}
       <HeldProp id={heldId} body={rt.me} shadows={shadows} />
-      <HeldProp id={otherHeldId} body={rt.other} shadows={shadows} />
+      {others.map((b) => (
+        <HeldProp key={b.slot} id={othersHold[b.slot] ?? null} body={b} shadows={shadows} />
+      ))}
     </>
   );
 }
