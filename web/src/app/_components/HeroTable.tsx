@@ -1,12 +1,13 @@
 'use client';
 
-// The landing page is a table you can play. Drag the cue ball back and let go: real collisions,
-// six pockets, and the headline is a cushion. It draws only while something moves.
+// A panel that is a table you can play: the top of the landing page, and the bot panel on the home page.
+// Drag the cue ball back and let go: real collisions, six pockets, and the headline is a cushion.
+// It draws only while something moves.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { BALL_FLAT, Button, cx } from '@/ui';
+import type { Rules } from '@/lib/games';
+import { BALL_FLAT, Button, RACKS, SNOOKER_RED, cx } from '@/ui';
 import styles from './landing.module.css';
 
-const RACK = [1, 9, 2, 10, 8, 3, 11, 7, 14, 4, 5, 13, 15, 6, 12];
 const CUE = '#F5F5F6';
 const INK = '#141416';
 const STEP = 1 / 360;
@@ -15,7 +16,8 @@ const MAX_SPEED = 3600;
 const MAX_PULL = 170;
 
 interface Ball {
-  n: number;
+  /** 0 is the cue ball, null a snooker red. */
+  n: number | null;
   x: number;
   y: number;
   vx: number;
@@ -42,43 +44,48 @@ class Table {
   walls: Box[] = [];
   home = { x: 0, y: 0 };
   pull: { x: number; y: number } | null = null;
+  /** The balls run up the page instead of across it. */
+  upright = false;
 
-  layout(w: number, h: number, walls: Box[]) {
+  constructor(
+    public rules: Rules,
+    private compact: boolean,
+  ) {}
+
+  layout(w: number, h: number, walls: Box[], upright: boolean) {
     this.w = w;
     this.h = h;
     this.walls = walls;
-    const narrow = w < 900;
-    this.r = narrow ? 13 : Math.min(27, Math.max(18, w * 0.0175));
+    this.upright = upright;
+    // The pockets are drawn in CSS (--hole) and have to match.
+    this.r = upright ? 13 : this.compact ? 15 : Math.min(27, Math.max(18, w * 0.0175));
     this.pocketR = this.r * 2.1;
     this.rack();
   }
 
   /** On a wide page the rack points at the headline; on a phone it points down. */
   rack() {
-    const { w, h, r } = this;
-    const narrow = w < 900;
-    const textBottom = this.walls.reduce((m, b) => Math.max(m, b.b), 0);
-    const foot = narrow ? { x: w / 2, y: h - 170 } : { x: w * 0.75, y: h * 0.5 };
-    this.home = narrow ? { x: w / 2, y: h - 62 } : { x: w * 0.57, y: h * 0.5 };
+    const { w, h, r, upright } = this;
+    const foot = upright ? { x: w / 2, y: h - 170 } : { x: w * 0.75, y: h * 0.5 };
+    this.home = upright ? { x: w / 2, y: h - 62 } : { x: w * 0.57, y: h * 0.5 };
     const gap = r * 2 + 0.8;
     const balls: Ball[] = [];
-    let k = 0;
-    for (let row = 0; row < 5; row++) {
-      for (let i = 0; i <= row; i++) {
+    RACKS[this.rules].forEach((numbers, row) => {
+      numbers.forEach((n, i) => {
         const along = row * gap * 0.866;
-        const across = (i - row / 2) * gap;
+        const across = (i - (numbers.length - 1) / 2) * gap;
         balls.push({
-          n: RACK[k++],
-          x: narrow ? foot.x + across : foot.x + along,
-          y: narrow ? foot.y - along : foot.y + across,
+          n,
+          x: upright ? foot.x + across : foot.x + along,
+          y: upright ? foot.y - along : foot.y + across,
           vx: 0,
           vy: 0,
           a: 0,
           life: 1,
           down: false,
         });
-      }
-    }
+      });
+    });
     this.balls = [{ n: 0, ...this.home, vx: 0, vy: 0, a: 0, life: 1, down: false }, ...balls];
   }
 
@@ -210,10 +217,11 @@ class Table {
       g.translate(b.x, b.y);
       g.scale(b.life, b.life);
       g.rotate(b.a);
-      const stripe = b.n > 8;
+      const { n } = b;
+      const stripe = n !== null && n > 8;
       g.beginPath();
       g.arc(0, 0, r, 0, Math.PI * 2);
-      g.fillStyle = b.n === 0 || stripe ? CUE : BALL_FLAT[b.n];
+      g.fillStyle = n === null ? SNOOKER_RED : n === 0 || stripe ? CUE : BALL_FLAT[n];
       g.fill();
       if (stripe) {
         const a = 0.51;
@@ -221,19 +229,19 @@ class Table {
         g.arc(0, 0, r, -a, a);
         g.arc(0, 0, r, Math.PI - a, Math.PI + a);
         g.closePath();
-        g.fillStyle = BALL_FLAT[b.n - 8];
+        g.fillStyle = BALL_FLAT[n - 8];
         g.fill();
       }
-      if (b.n) {
+      if (n) {
         g.beginPath();
         g.arc(0, 0, r * 0.46, 0, Math.PI * 2);
         g.fillStyle = CUE;
         g.fill();
         g.fillStyle = INK;
-        g.font = `${r * (b.n > 9 ? 0.44 : 0.54)}px ${font}`;
+        g.font = `${r * (n > 9 ? 0.44 : 0.54)}px ${font}`;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(String(b.n), 0, r * 0.04);
+        g.fillText(String(n), 0, r * 0.04);
       }
       g.beginPath();
       g.arc(0, 0, r - 0.5, 0, Math.PI * 2);
@@ -286,23 +294,36 @@ function moveGrip(el: HTMLElement, at: { x: number; y: number }) {
   el.style.top = `${at.y}px`;
 }
 
-export function HeroTable({ children }: { children: ReactNode }) {
+interface HeroTableProps {
+  children: ReactNode;
+  /** Id of the heading inside. */
+  labelledBy: string;
+  /** Whose rack is on the table. A new one sets the balls up again. */
+  rules?: Rules;
+  /** A panel among others, not the top of a page. */
+  compact?: boolean;
+}
+
+/** Mark what the balls bounce off with `data-cushion`. */
+export function HeroTable({ children, labelledBy, rules = 'eight_ball', compact = false }: HeroTableProps) {
   const root = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const grip = useRef<HTMLButtonElement>(null);
   const table = useRef<Table | null>(null);
   const run = useRef<() => void>(() => {});
+  const relayout = useRef<() => void>(() => {});
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [shots, setShots] = useState(0);
   const [down, setDown] = useState(0);
+  const total = RACKS[rules].flat().length;
 
   useEffect(() => {
     const el = root.current;
     const cv = canvas.current;
     const g = cv?.getContext('2d');
     if (!el || !cv || !g) return;
-    const t = new Table();
+    const t = new Table('eight_ball', compact);
     table.current = t;
     let frame = 0;
     let last = 0;
@@ -326,7 +347,7 @@ export function HeroTable({ children }: { children: ReactNode }) {
       el.querySelectorAll('[data-cushion]').forEach((n) => {
         const range = document.createRange();
         range.selectNodeContents(n);
-        const text = n.matches('h1, p');
+        const text = n.matches('h1, h2, p');
         const rects = text ? [...range.getClientRects()] : [n.getBoundingClientRect()];
         for (const r of rects) {
           // Line boxes are taller than the letters.
@@ -336,13 +357,17 @@ export function HeroTable({ children }: { children: ReactNode }) {
       });
       cancelAnimationFrame(frame);
       frame = 0;
-      t.layout(w, h, walls);
+      drag.current = null;
+      t.pull = null;
+      t.layout(w, h, walls, getComputedStyle(el).getPropertyValue('--upright').trim() === '1');
       t.draw(g, font, line);
       placeGrip();
       setBusy(false);
       setShots(0);
       setDown(0);
     };
+
+    relayout.current = measure;
 
     const tick = (now: number) => {
       owed += Math.min(0.05, (now - last) / 1000);
@@ -361,7 +386,7 @@ export function HeroTable({ children }: { children: ReactNode }) {
       if (t.cue.down) t.respot();
       t.draw(g, font, line);
       placeGrip();
-      setDown(t.balls.filter((b) => b.n > 0 && b.down).length);
+      setDown(t.balls.filter((b) => b !== t.cue && b.down).length);
       setBusy(false);
     };
     run.current = () => {
@@ -398,7 +423,14 @@ export function HeroTable({ children }: { children: ReactNode }) {
       cancelAnimationFrame(frame);
       table.current = null;
     };
-  }, []);
+  }, [compact]);
+
+  // After the effect above, which makes the table. The text around it can change with the game, so the cushions do too.
+  useEffect(() => {
+    if (!table.current) return;
+    table.current.rules = rules;
+    relayout.current();
+  }, [rules, compact]);
 
   const shoot = (dx: number, dy: number) => {
     const t = table.current;
@@ -436,7 +468,7 @@ export function HeroTable({ children }: { children: ReactNode }) {
     e.preventDefault();
     const c = t.cue;
     const near = t.balls
-      .filter((b) => b.n > 0 && !b.down)
+      .filter((b) => b !== c && !b.down)
       .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
     if (!near) return;
     const d = Math.hypot(near.x - c.x, near.y - c.y);
@@ -452,7 +484,7 @@ export function HeroTable({ children }: { children: ReactNode }) {
   };
 
   return (
-    <section ref={root} className={cx('on-feature', styles.hero)} aria-labelledby="hero-title">
+    <section ref={root} className={cx('on-feature', styles.hero, compact && styles.compact)} aria-labelledby={labelledBy}>
       <canvas ref={canvas} className={styles.cloth} aria-hidden="true" />
       {children}
       <button
@@ -471,9 +503,9 @@ export function HeroTable({ children }: { children: ReactNode }) {
         <p aria-live="polite">
           {shots === 0
             ? 'Go on, break. Drag the cue ball back and let go.'
-            : down === 15
+            : down === total
               ? `Table cleared in ${shots} ${shots === 1 ? 'shot' : 'shots'}`
-              : `${down} down, ${15 - down} to go`}
+              : `${down} down, ${total - down} to go`}
         </p>
         {shots > 0 && !busy ? (
           <Button size="sm" onClick={rackAgain}>

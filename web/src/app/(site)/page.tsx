@@ -45,7 +45,7 @@ export default function LandingPage() {
     <>
       <LandingRedirect />
       <main className={styles.landing}>
-        <HeroTable>
+        <HeroTable labelledBy="hero-title">
           <div className={styles.heroText}>
             <h1 id="hero-title" className={styles.heroTitle} data-cushion>
               Pool night, wherever your friends are.

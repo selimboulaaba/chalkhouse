@@ -1,4 +1,3 @@
-import type { SVGProps } from 'react';
 import type { Rules } from '@/lib/games';
 
 /** Flat colors for the drawn set (the 3D balls keep their own). */
@@ -12,6 +11,8 @@ export const BALL_FLAT: Record<number, string> = {
   7: '#8C2F3B',
   8: '#141416',
 };
+
+export const SNOOKER_RED = '#C4302B';
 
 const STRIPE = 'M-49.2 -27.5A56.4 56.4 0 0 0 -49.2 27.5L49.2 27.5A56.4 56.4 0 0 0 49.2 -27.5Z';
 
@@ -49,35 +50,11 @@ function reds(rows: number): null[][] {
   return Array.from({ length: rows }, (_, i) => Array.from({ length: i + 1 }, () => null));
 }
 
-const RACKS = {
+/** The full rack of each game, apex first. null is a red. */
+export const RACKS: Record<Rules, (number | null)[][]> = {
   eight_ball: [[1], [9, 2], [10, 8, 3], [11, 7, 14, 4], [5, 13, 15, 6, 12]],
   nine_ball: [[1], [4, 2], [6, 9, 7], [3, 5], [8]],
   snooker: reds(5),
   snooker_ten: reds(4),
   snooker_six: reds(3),
-} satisfies Record<Rules, (number | null)[][]>;
-
-/** A plain snooker red. */
-function RedFace() {
-  return (
-    <>
-      <circle r="56.4" fill="#C4302B" />
-      <circle r="55.4" fill="none" stroke="currentColor" strokeOpacity="0.28" strokeWidth="2" />
-    </>
-  );
-}
-
-/** The full rack of a game, apex up. */
-export function RackArt({ rules = 'eight_ball', ...props }: SVGProps<SVGSVGElement> & { rules?: Rules }) {
-  return (
-    <svg viewBox="-290 -60 580 515" aria-hidden="true" focusable="false" {...props}>
-      {RACKS[rules].map((balls, row) =>
-        balls.map((n, i) => (
-          <g key={`${row}-${i}`} transform={`translate(${(i - (balls.length - 1) / 2) * 116} ${row * 100})`}>
-            {n === null ? <RedFace /> : <BallFace n={n} />}
-          </g>
-        )),
-      )}
-    </svg>
-  );
-}
+};

@@ -59,19 +59,21 @@
   color: var(--text-2);
 }
 
+/* The left half of a table you can play (HeroTable); the balls have the right. */
 .bot {
   position: relative;
-  overflow: hidden;
+  /* Over the cue ball's grip, which is wider than the ball, but only where there is something to press. */
+  z-index: 1;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  min-height: 460px;
+  width: calc(56% - 42px);
 }
 
 .botTitle {
-  max-width: 7em;
-  font-size: clamp(2.25rem, 5vw, 4.25rem);
-  line-height: 0.98;
+  font-size: clamp(2.25rem, 3.4vw, 3rem);
+  line-height: 1;
 }
 
 .botText {
@@ -82,29 +84,16 @@
 
 .levels {
   margin-top: 24px;
+  max-width: 100%;
+  pointer-events: auto;
 }
 
 .botActions {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: auto;
-  padding-top: 28px;
-}
-
-.bot > :not(.rack) {
-  z-index: 1;
-}
-
-/* The rack leans in from the corner. */
-.rack {
-  position: absolute;
-  right: -11%;
-  bottom: -16%;
-  width: 58%;
-  max-width: none;
-  transform: rotate(-24deg);
+  margin-top: 28px;
+  pointer-events: auto;
 }
 
 .friend {
@@ -208,25 +197,27 @@
   font-size: var(--fs-0);
 }
 
+/* The table needs the width before the friends list does. */
+@media (max-width: 1240px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1080px) {
-  .board,
   .lower {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 600px) {
+/* Same width as the upright table in landing.module.css. */
+@media (max-width: 760px) {
   .bot {
-    min-height: 0;
-    padding-bottom: 210px;
+    width: 100%;
   }
+}
 
-  .rack {
-    right: -4%;
-    bottom: -90px;
-    width: 86%;
-  }
-
+@media (max-width: 600px) {
   .botActions {
     width: 100%;
   }

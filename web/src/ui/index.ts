@@ -38,7 +38,7 @@ export { ColorSwatchPicker } from './ColorSwatchPicker';
 export type { ColorSwatchPickerProps, Swatch } from './ColorSwatchPicker';
 export { ItemIcon, ChipIcon, CueArt, ClothArt } from './itemIcons';
 export { Kbd } from './Kbd';
-export { BallFace, RackArt, BALL_FLAT } from './Ball';
+export { BallFace, BALL_FLAT, RACKS, SNOOKER_RED } from './Ball';
 export { Logo } from './Logo';
 export type { LogoProps } from './Logo';
 export { AVATAR_COLORS } from './color';

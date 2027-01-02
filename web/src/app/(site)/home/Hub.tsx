@@ -14,7 +14,6 @@ import {
   LinkButton,
   Panel,
   PanelHeader,
-  RackArt,
   SegmentedControl,
   TextField,
   useToast,
@@ -29,6 +28,7 @@ import { inviteFriendToNewMatch, relativeTime, useFriends, useHistory, useInvite
 import { SabotageSwitch } from '../../_components/SabotageSwitch';
 import { LevelMeter } from '../../_components/Wallet';
 import { GamePicker } from '../../_components/GamePicker';
+import { HeroTable } from '../../_components/HeroTable';
 import { botHref, practiceHref, useRulesPref, useSabotagePref } from '../../_components/sabotagePref';
 import site from '../../_components/site.module.css';
 import styles from './hub.module.css';
@@ -110,32 +110,36 @@ function PlayBoard() {
         <GamePicker className={styles.games} />
       </section>
 
-      <Panel tone="feature" padding="lg" className={styles.bot} aria-labelledby="bot-title">
-        <h2 id="bot-title" className={styles.botTitle}>
-          Play the house bot
-        </h2>
-        <p className={styles.botText}>{isSnooker(rules) ? 'A full frame' : 'A full rack'} of {gameName(rules)} against the computer. Pick how hard it hits back.</p>
-        <SegmentedControl<Level>
-          aria-label="Bot level"
-          className={styles.levels}
-          options={[
-            { value: 'easy', label: 'Easy' },
-            { value: 'medium', label: 'Medium' },
-            { value: 'hard', label: 'Hard' },
-          ]}
-          value={level}
-          onChange={setLevel}
-        />
-        <div className={styles.botActions}>
-          <LinkButton href={botHref(level, sabotage, rules)} size="lg" icon={<IconPlay size={20} />}>
-            Play the bot
-          </LinkButton>
-          <LinkButton href={practiceHref(rules)} size="lg" variant="secondary">
-            Practice alone
-          </LinkButton>
+      <HeroTable labelledBy="bot-title" rules={rules} compact>
+        <div className={styles.bot}>
+          <h2 id="bot-title" className={styles.botTitle} data-cushion>
+            Play the house bot
+          </h2>
+          <p className={styles.botText} data-cushion>
+            {isSnooker(rules) ? 'A full frame' : 'A full rack'} of {gameName(rules)} against the computer. Pick how hard it hits back.
+          </p>
+          <div className={styles.levels} data-cushion>
+            <SegmentedControl<Level>
+              aria-label="Bot level"
+              options={[
+                { value: 'easy', label: 'Easy' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'hard', label: 'Hard' },
+              ]}
+              value={level}
+              onChange={setLevel}
+            />
+          </div>
+          <div className={styles.botActions} data-cushion>
+            <LinkButton href={botHref(level, sabotage, rules)} size="lg" icon={<IconPlay size={20} />}>
+              Play the bot
+            </LinkButton>
+            <LinkButton href={practiceHref(rules)} size="lg" variant="secondary">
+              Practice alone
+            </LinkButton>
+          </div>
         </div>
-        <RackArt rules={rules} className={styles.rack} />
-      </Panel>
+      </HeroTable>
 
       <Panel tone="red" padding="lg" className={styles.friend} aria-labelledby="friend-title">
         <h2 id="friend-title" className={styles.friendTitle}>
