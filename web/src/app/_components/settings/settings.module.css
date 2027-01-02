@@ -259,13 +259,22 @@
   .panelFill {
     grid-template-rows: auto minmax(0, 1fr);
   }
+  /* All of them in view, like a tab bar. With big text they scroll sideways. */
   .nav {
     flex-direction: row;
+    gap: 2px;
     overflow-x: auto;
     scrollbar-width: none;
   }
   .navItem {
-    flex: none;
+    flex: 1 0 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    min-height: 62px;
+    padding: 0 6px;
+    border-radius: var(--r-field);
+    font-size: 0.8125rem;
   }
   .navKbd {
     display: none;
@@ -278,5 +287,21 @@
 @media (prefers-reduced-motion: reduce) {
   .keyCapActive {
     animation: none;
+  }
+}
+
+/* A phone on its side: every section in view beside the settings. */
+@media (min-width: 701px) and (max-height: 520px) {
+  .panel {
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .nav {
+    gap: 2px;
+  }
+
+  .navItem {
+    min-height: 44px;
   }
 }

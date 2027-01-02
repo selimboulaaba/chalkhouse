@@ -215,4 +215,11 @@ button.selected:hover:not([aria-disabled]) {
   .empty {
     display: none;
   }
+  .slot {
+    width: 48px;
+    height: 48px;
+  }
+  .qty {
+    font-size: 13px;
+  }
 }

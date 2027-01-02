@@ -9,6 +9,7 @@ import { useTouchDetection } from "./core/touch";
 import { Hud } from "./hud/Hud";
 import styles from "./hud/hud.module.css";
 import { mixOf, setAudioSettings } from "./systems/audio";
+import { usePhone } from "./systems/phone";
 
 // WebGL only runs in the browser.
 const GameCanvas = dynamic(() => import("./GameCanvas").then((m) => m.GameCanvas), { ssr: false });
@@ -18,6 +19,7 @@ export function GameScreen() {
   const control = useGame((s) => s.control);
   const error = useGame((s) => s.error);
   useTouchDetection();
+  usePhone();
   // Push the sound mix to the audio engine now and whenever it changes.
   useEffect(() => {
     const apply = (s: ReturnType<typeof useSettings.getState>) =>

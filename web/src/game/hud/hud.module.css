@@ -403,8 +403,8 @@ button.prompt kbd {
 /* Spin picker: the cue ball, face on. */
 .spin {
   position: relative;
-  width: 124px;
-  height: 124px;
+  width: var(--spin-size, 124px);
+  height: var(--spin-size, 124px);
   border-radius: 50%;
   background: var(--paper);
   cursor: crosshair;
@@ -458,7 +458,7 @@ button.prompt kbd {
 .spinReadout {
   font-size: var(--fs-00);
   color: var(--text-2);
-  min-width: 124px;
+  min-width: var(--spin-size, 124px);
   text-align: center;
 }
 
@@ -778,12 +778,22 @@ button.prompt kbd {
 }
 
 .hud[data-touch] .plate {
-  scale: 0.84;
-  transform-origin: top left;
+  gap: 8px;
+  padding: 6px 14px 6px 6px;
 }
 
 .hud[data-touch] .plateRight {
-  transform-origin: top right;
+  padding: 6px 6px 6px 14px;
+}
+
+.hud[data-touch] .plateText {
+  gap: 2px;
+}
+
+/* The display font is too wide for half a phone: names were cut after six letters. */
+.hud[data-touch] .plateName {
+  font: 700 var(--fs-0) / 1.2 var(--font-ui);
+  letter-spacing: -0.01em;
 }
 
 .hud[data-touch] .bannerSlot {
@@ -797,8 +807,7 @@ button.prompt kbd {
 }
 
 .hud[data-touch] .tip {
-  padding: 6px 16px;
-  font-size: var(--fs-00);
+  padding: 7px 18px;
 }
 
 .hud[data-touch] .prompt {
@@ -809,13 +818,19 @@ button.prompt kbd {
 
 .hud[data-touch] .prompt:not(button) {
   min-height: 0;
-  padding: 6px 16px;
-  font-size: var(--fs-00);
+  padding: 7px 18px;
+  border-radius: 22px;
+  font-size: var(--fs-0);
+}
+
+/* Its button sets the height. */
+.hud[data-touch] .prompt:not(button):has(button) {
+  padding: 6px 6px 6px 20px;
 }
 
 .hud[data-touch] button.prompt {
-  min-height: 52px;
-  padding: 8px 28px;
+  min-height: calc(58px * var(--tk, 1));
+  padding: 8px 30px;
   touch-action: manipulation;
 }
 
@@ -839,9 +854,10 @@ button.prompt kbd {
   touch-action: pan-y;
   display: grid;
   justify-items: start;
-  gap: 10px;
+  gap: 12px;
   background: var(--ink);
   box-shadow: var(--plate-ring);
+  font-size: var(--fs-0);
 }
 
 .rules[data-touch] .rulesTitle {
@@ -853,6 +869,19 @@ button.prompt kbd {
   visibility: hidden;
 }
 
+/* Left-handed: the two thumbs trade places. Whatever opened to the left now opens to the right. */
+.hud[data-lefty] .bottom > :first-child {
+  order: 3;
+}
+
+.hud[data-lefty] .bottom > :last-child {
+  order: 1;
+}
+
+.hud[data-lefty] .bottomCenter {
+  order: 2;
+}
+
 /* Upright: the words get their own row above the thumbs. */
 @media (orientation: portrait) {
   .hud[data-touch] .bottom {
@@ -862,9 +891,12 @@ button.prompt kbd {
     grid-column: 1 / -1;
     grid-row: 1;
   }
+  .hud[data-lefty] .bottom {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
   /* Under the menu and microphone buttons. */
   .hud[data-touch] .bannerSlot {
-    translate: 0 54px;
+    translate: 0 70px;
   }
 }
 
@@ -893,7 +925,7 @@ button.prompt kbd {
     font-size: 1.75rem;
   }
   .settingsBody {
-    height: calc(100dvh - 148px);
+    height: calc(100dvh - 132px);
     padding-bottom: 8px;
   }
 }

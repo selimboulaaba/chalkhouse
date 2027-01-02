@@ -6,6 +6,7 @@ import { BALL_COLORS } from "../core/constants";
 import type { GameState, Group } from "../core/pool";
 import { useHall } from "../core/hallStore";
 import { myTurn, useGame, type SeatInfo } from "../core/store";
+import { useTouch } from "../core/touch";
 import styles from "./hud.module.css";
 import { VoiceBadge } from "./VoiceHud";
 import { PottedBalls, usePotted } from "./PottedTray";
@@ -36,6 +37,9 @@ function MiniRack({ group, game }: { group: Group | null; game: GameState }) {
 
 /** One side of the table. `team`: everybody on it, whoever shoots next first. */
 function Plate({ seat, info, team, game, right }: { seat: number; info: SeatInfo | null; team?: SeatInfo[]; game: GameState; right?: boolean }) {
+  const touch = useTouch((s) => s.on);
+  // How good the bot is you picked yourself; half a phone is too narrow to repeat it.
+  const name = (touch && info?.isBot ? info.name.replace(/ \(.*\)$/, "") : info?.name) ?? "Empty seat";
   const mate = team && team.length > 1 ? team.find((p) => p.userId !== info?.userId) : undefined;
   const active = game.phase !== "over" && game.turn === seat;
   const group = game.groups ? game.groups[seat] : null;
@@ -61,9 +65,9 @@ function Plate({ seat, info, team, game, right }: { seat: number; info: SeatInfo
           : "Open table";
   return (
     <div className={`${styles.plate} ${active ? "on-red" : ""} ${right ? styles.plateRight : ""} ${active ? styles.plateActive : ""}`} aria-current={active ? "true" : undefined}>
-      <Avatar avatar={info?.avatar as never} name={info?.name ?? "?"} size={54} online={info?.connected} />
+      <Avatar avatar={info?.avatar as never} name={info?.name ?? "?"} size={touch ? 40 : 54} online={info?.connected} />
       <div className={styles.plateText}>
-        <span className={styles.plateName}>{info?.name ?? "Empty seat"}</span>
+        <span className={styles.plateName}>{name}</span>
         {mate && (
           <span className={styles.plateMate}>
             with {mate.name}

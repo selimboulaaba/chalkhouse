@@ -350,6 +350,21 @@
   margin: 0;
 }
 
+/* Keys with a mouse, gestures on a phone or tablet. */
+.controlList.forFingers {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .controlList.forKeys {
+    display: none;
+  }
+
+  .controlList.forFingers {
+    display: grid;
+  }
+}
+
 .controlRow {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr);

@@ -189,13 +189,19 @@ On a phone or tablet the game shows its own controls as soon as you touch it. Si
 
 | Touch | |
 |---|---|
+| Go to the table | Walks you there and gets you down on the shot. The stick or a drag stops it |
 | Left stick | Walk (all the way to jog) |
 | Button above the stick | Crouch, and stand up again |
 | Drag on the view | Look around, or aim at the table: slowly for fine aim, a quick swipe to turn far. Up and down changes how low you are |
+| Fine aim | Drag the wheel sideways for the last bit |
+| Two fingers on the view | At the table: spread to lean in, pinch to lean back |
 | Tap the cloth | Place the cue ball, or throw the item you picked from the bar |
 | Pull bar | Drag down and let go to shoot. Back to the top cancels |
 | Spin | Opens the cue ball: drag the dot |
 | Buttons on the right | Pick up, throw (hold for more power), drop, drink, chalk, gestures |
+
+Settings has more for phones. Under Controls: the size of the buttons, a left-handed layout and vibration (Android).
+Under Display: text size, full screen (Android) and keeping the screen on.
 
 Where you walk to matters: stepping up aims the cue from where you're standing.
 

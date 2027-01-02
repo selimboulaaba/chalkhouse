@@ -212,3 +212,36 @@
   width: 34px;
   height: 34px;
 }
+
+@media (pointer: coarse) {
+  .segment {
+    min-height: 46px;
+  }
+
+  .segSm .segment {
+    min-height: 44px;
+  }
+
+  /* The switch keeps its looks, the finger gets more. */
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
+
+  .swatchSm {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Four choices across a narrow phone. */
+@media (max-width: 480px) {
+  .segment {
+    padding: 0 10px;
+  }
+
+  .segFull .segment {
+    padding: 0 4px;
+  }
+}

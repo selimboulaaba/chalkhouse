@@ -223,3 +223,21 @@
     padding: 0 18px 12px;
   }
 }
+
+@media (pointer: coarse) {
+  .close {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+/* An upright phone: the bottom edge is where the thumb is, and the gesture bar. */
+@media (max-width: 480px) {
+  .backdrop {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .xl .description {
+    display: none;
+  }
+}

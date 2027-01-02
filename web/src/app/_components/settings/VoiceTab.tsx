@@ -6,6 +6,7 @@ import { mic } from '@/game/systems/mic';
 import { MIC_PROBLEM, useVoice } from '@/game/systems/voiceStore';
 import { canPickOutput } from '@/game/systems/audio';
 import { useKeyLabel } from '@/lib/keys';
+import { useFingersOnly } from '@/lib/device';
 import { useSettings } from '@/lib/settings';
 import styles from './settings.module.css';
 
@@ -109,6 +110,7 @@ export function VoiceTab() {
   const { inputs, outputs } = useDevices();
   const [phase, setPhase] = useState<keyof typeof TEST_LABEL>('idle');
   const label = useKeyLabel();
+  const fingersOnly = useFingersOnly();
   const key = label(s.keys.talk[0] ?? s.keys.talk[1]);
   const problem = MIC_PROBLEM[state] ?? (permission === 'denied' ? MIC_PROBLEM.denied : undefined);
 
@@ -133,8 +135,14 @@ export function VoiceTab() {
           fullWidth
         />
         <p className={styles.note}>
-          {s.voiceMode === 'ptt' ? `Hold ${key} while you speak.` : `Press ${key} to mute or unmute yourself.`} Change the key in the{' '}
-          <strong>Keys</strong> section.
+          {fingersOnly ? (
+            s.voiceMode === 'ptt' ? 'Hold the microphone button during a game while you speak.' : 'Tap the microphone button during a game to mute or unmute yourself.'
+          ) : (
+            <>
+              {s.voiceMode === 'ptt' ? `Hold ${key} while you speak.` : `Press ${key} to mute or unmute yourself.`} Change the key in the <strong>Keys</strong>{' '}
+              section.
+            </>
+          )}
         </p>
       </Group>
       <Group title="Microphone">

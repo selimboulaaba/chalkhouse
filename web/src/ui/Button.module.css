@@ -193,3 +193,31 @@
   color: #fff;
   background: var(--foul);
 }
+
+/* Room for a finger. */
+@media (pointer: coarse) {
+  .button {
+    --h: 50px;
+  }
+
+  .sm {
+    --h: 44px;
+    --px: 18px;
+  }
+
+  .lg {
+    --h: 60px;
+  }
+
+  .icon {
+    --size: 48px;
+  }
+
+  .iconSm {
+    --size: 44px;
+  }
+
+  .iconLg {
+    --size: 54px;
+  }
+}

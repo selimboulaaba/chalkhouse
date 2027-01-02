@@ -30,7 +30,9 @@ Components use only those, so they work on any surface in both themes. Every tex
 ## Type
 
 - **Dela Gothic One** (`--font-display`): headings, names, big numbers. One weight, 400. Never bold it.
-- **Onest** (`--font-ui`): everything else.
+- **Onest** (`--font-ui`): everything else. Also the names on the plates of a phone, where the display font is too wide.
+- On touch screens and below 860px the small sizes (`--fs-00` to `--fs-2`) go up a step: nothing under 13px. Use the tokens,
+  never px: the Text size setting (`data-text` on `<html>`) scales the root font size up to 125%.
 
 ## Shape and motion
 
@@ -45,6 +47,8 @@ Components use only those, so they work on any surface in both themes. Every tex
 - Signed out: a plain top bar. `data-ground="red"` on `<main>` recolors the header.
   Next keeps pages you left in the document, hidden: any `:has()` that looks at the page must skip `display: none`.
 - HUD: capsules along the edges, center clear. The active player's plate turns red.
+- Touch: everything you press is at least 44px. Sizes of thumb controls are multiplied by `--tk` (the Button size setting),
+  and `data-lefty` on the HUD swaps the two sides. Upright, nothing may cover the cue ball while aiming.
 
 ## Avoid
 

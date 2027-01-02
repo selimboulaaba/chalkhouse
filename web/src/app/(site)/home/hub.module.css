@@ -218,6 +218,15 @@
 }
 
 @media (max-width: 600px) {
+  /* The name of the room first; how full it is and the button go below when it's long. */
+  .room > div {
+    flex-basis: 200px;
+  }
+
+  .roomCount {
+    flex: 1;
+  }
+
   .botActions {
     width: 100%;
   }
@@ -226,9 +235,15 @@
     flex: 1 1 100%;
   }
 
+  /* Every choice across the whole panel, in equal parts. */
   .choice,
-  .games {
+  .choice .games {
     width: 100%;
+    justify-items: stretch;
+  }
+
+  .choice [role="radiogroup"] {
+    display: grid;
   }
 
   .invite {

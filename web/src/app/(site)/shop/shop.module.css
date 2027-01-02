@@ -498,6 +498,16 @@
     height: 28px;
   }
 
+  /* Both buttons on one line. */
+  .actions {
+    gap: 6px;
+  }
+
+  .actions button {
+    --px: 14px;
+    min-width: 0;
+  }
+
   /* No keyboard on a phone. */
   .pockets kbd {
     display: none;

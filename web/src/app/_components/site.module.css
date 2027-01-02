@@ -216,6 +216,25 @@
   }
 }
 
+/* A phone on its side. */
+@media (max-height: 520px) {
+  .header {
+    height: 56px;
+  }
+
+  .navLink {
+    flex-direction: row;
+    justify-content: center;
+    align-self: stretch;
+    gap: 8px;
+    max-width: 150px;
+  }
+
+  .navBall {
+    width: 44px;
+  }
+}
+
 @media (max-width: 420px) {
   .header {
     gap: 6px;
@@ -265,7 +284,7 @@
 }
 
 .pageTitle {
-  font-size: clamp(2rem, 3.9vw, 3rem);
+  font-size: clamp(min(2rem, 9vw), 3.9vw, 3rem);
   overflow-wrap: anywhere;
 }
 
@@ -385,6 +404,21 @@
   border-radius: var(--r-field);
   background: var(--well);
   margin-bottom: 10px;
+}
+
+/* With the largest text the buttons of a row go below the name. */
+@media (max-width: 520px) {
+  :global([data-text="largest"]) .row {
+    flex-wrap: wrap;
+  }
+
+  :global([data-text="largest"]) .rowMain {
+    flex-basis: 140px;
+  }
+
+  .rowActions {
+    margin-left: auto;
+  }
 }
 
 /* Long names take a second line before they are cut. */

@@ -225,18 +225,22 @@
   width: min(420px, calc(100vw - 24px));
 }
 
-.chat[data-touch] .line {
-  font-size: var(--fs-00);
-}
-
 /* Upright the banner comes first. */
 @media (orientation: portrait) {
   .chat[data-touch] {
-    top: calc(max(10px, env(safe-area-inset-top)) + 186px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 192px);
   }
 }
 
-@media (max-width: 480px) {
+/* Sideways: beside the crouch button, not over it. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .chat[data-touch]:not([data-typing]) {
+    left: calc(max(12px, env(safe-area-inset-left)) + 84px);
+  }
+}
+
+/* Half a phone is too narrow for a name, a bot's level and its button. */
+@media (max-width: 480px), (max-height: 520px) {
   .sides {
     grid-template-columns: minmax(0, 1fr);
   }

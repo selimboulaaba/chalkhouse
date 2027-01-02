@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useSettings, type KeyAction } from "@/lib/settings";
 import { useKeyLabel } from "@/lib/keys";
 import { SettingsPanel } from "@/app/_components/settings/SettingsPanel";
@@ -25,6 +25,7 @@ import { rt } from "../core/runtime";
 import { useHall } from "../core/hallStore";
 import { myTurn, useGame } from "../core/store";
 import { useTouch } from "../core/touch";
+import { walkToTable } from "../core/walkOver";
 import { useFps } from "../systems/fps";
 import styles from "./hud.module.css";
 import { RulesCard, ShotTip } from "./GameTips";
@@ -36,7 +37,7 @@ import { ItemBar } from "./ItemBar";
 import { RewardSummary } from "./RewardSummary";
 import { Scoreboard } from "./Scoreboard";
 import { SpinPicker } from "./SpinPicker";
-import { TouchLeft, TouchMic, TouchRight } from "./TouchControls";
+import { FineAim, TouchLeft, TouchMic, TouchRight } from "./TouchControls";
 import { AskCard, ChatLog, ClockPill, OnlinePrompt, RoomButtons, RoomPanels } from "./RoomHud";
 import { VoiceHud } from "./VoiceHud";
 
@@ -84,14 +85,14 @@ function Prompt() {
     return (
       <div className={`${styles.prompt} ${styles.interactive}`}>
         <span>{selected ? `Tap the table to ${AIM_VERB[selected]}` : "Tap the cloth to place the cue ball"}</span>
-        <Button size="sm" variant="secondary" onClick={() => (selected ? useGame.setState({ selectedItem: null }) : director.standUp())}>
+        <Button variant="secondary" onClick={() => (selected ? useGame.setState({ selectedItem: null }) : director.standUp())}>
           {selected ? "Put away" : "Cancel"}
         </Button>
       </div>
     );
   }
   if (touch && control === "aim") {
-    return hasShot ? <span /> : <div className={`${styles.prompt} ${styles.promptMuted}`}>Drag to aim, slowly for fine aim. Pull the bar down and let go to shoot</div>;
+    return hasShot ? <span /> : <div className={`${styles.prompt} ${styles.promptMuted}`}>Drag to aim, pull the bar to shoot</div>;
   }
   if (selected) {
     return (
@@ -126,6 +127,14 @@ function Prompt() {
     );
   }
   if (control !== "walk") return <span />;
+  // Every shot starts with the same walk: on a phone one tap does it.
+  if (touch && mine && !canStepUp && game && game.phase !== "over") {
+    return (
+      <button type="button" className={`${styles.prompt} ${styles.interactive}`} onClick={walkToTable}>
+        Go to the table
+      </button>
+    );
+  }
   // In a room the table in front of you may be somebody else's, or nobody's.
   if (mode === "online" && !(mine && canStepUp)) return <OnlinePrompt />;
   if (!game) return <span />;
@@ -230,6 +239,7 @@ function PauseMenu() {
   const paused = useGame((s) => s.paused);
   const mode = useGame((s) => s.mode);
   const router = useRouter();
+  const touch = useTouch((s) => s.on);
   const close = () => useGame.setState({ paused: false });
   return (
     <Dialog
@@ -266,7 +276,7 @@ function PauseMenu() {
         </>
       }
     >
-      <SettingsPanel fill />
+      <SettingsPanel fill initial={touch ? 'controls' : 'sound'} />
     </Dialog>
   );
 }
@@ -326,11 +336,19 @@ export function Hud() {
   const control = useGame((s) => s.control);
   const locked = useGame((s) => s.pointerLocked);
   const touch = useTouch((s) => s.on);
+  const scale = useSettings((s) => s.touchScale);
+  const lefty = useSettings((s) => s.leftHanded);
   const aiming = control === "aim";
   return (
     <>
       <TipsyFx />
-      <div className={styles.hud} data-touch={touch || undefined} data-aiming={aiming || undefined}>
+      <div
+        className={styles.hud}
+        data-touch={touch || undefined}
+        data-lefty={(touch && lefty) || undefined}
+        data-aiming={aiming || undefined}
+        style={touch ? ({ "--tk": scale } as CSSProperties) : undefined}
+      >
         <PlayerPlates />
         <Banner />
         <div className={styles.bottom}>
@@ -357,6 +375,7 @@ export function Hud() {
             )}
             <ShotTip />
             <Prompt />
+            {touch && aiming && <FineAim />}
           </div>
           {touch ? <TouchRight /> : <ShotPanel />}
         </div>
