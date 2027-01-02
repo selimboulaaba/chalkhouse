@@ -3,12 +3,15 @@
 
 use std::time::{Duration, Instant};
 
+use pool_core::bot::BotLevel;
 use pool_core::consts::MAX_KNOCKS;
 use pool_core::economy::{rewards, Rewards};
-use pool_core::{Game, Item, Knock, Phase, RuleError, Rules, Shot};
+use pool_core::{Game, Item, Knock, Phase, RuleError, Rules, Shot, ShotOutcome, SimResult};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::economy::bot_percent;
 
 /// Tables in a room. Number 0 is the snooker table, the others are pool tables.
 pub const TABLES: usize = 3;
@@ -35,6 +38,13 @@ const MAX_LATE: u8 = 2;
 const WALKED_OFF: Duration = Duration::from_secs(60);
 /// People waiting for a table, or asking to join one.
 const MAX_LINE: usize = 8;
+/// Somebody has to play with them, so three of the four places at most.
+pub const MAX_BOTS: u8 = 3;
+
+/// Bot number `n` of a table. They aren't in the database, so nothing with a bot in it is saved.
+pub fn bot_id(table: u8, n: u8) -> Uuid {
+    Uuid::from_u128((0xb07 << 64) | u128::from(table) << 8 | u128::from(n))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RoomError {
@@ -118,6 +128,8 @@ pub struct Place {
     gone: bool,
     /// Away from the table since.
     off: Option<Instant>,
+    /// The house bot sits here.
+    pub bot: Option<BotLevel>,
 }
 
 /// The last shot, kept so it can be run again when something is thrown at its balls.
@@ -129,7 +141,7 @@ pub struct Rolling {
     pub started: Instant,
     /// Who shot: side and place.
     by: (usize, usize),
-    user: Uuid,
+    pub user: Uuid,
     shooters: [u8; 2],
     potted: Vec<(Uuid, u8)>,
 }
@@ -149,6 +161,8 @@ pub enum Save {
     /// A rack nobody finished.
     Drop { id: Uuid },
     Finish { id: Uuid, side: u8, winner: Option<Uuid>, game: Box<Game>, pay: Vec<Pay> },
+    /// A rack with a bot in it only pays.
+    PayBotRack { pay: Vec<Pay> },
 }
 
 #[derive(Debug, Clone)]
@@ -242,6 +256,13 @@ pub fn sanitize_shot(shot: &Shot) -> Result<Shot, RoomError> {
     })
 }
 
+/// Plays `rolling` out. CPU-bound (a few ms): keep it off the async workers.
+pub fn simulate(rolling: &Rolling) -> Result<(SimResult, ShotOutcome, Game), RuleError> {
+    let mut game = rolling.before.clone();
+    let (sim, outcome) = game.apply_shot_knocked(&rolling.shot, &rolling.knocks, false)?;
+    Ok((sim, outcome, game))
+}
+
 fn play_time(duration_secs: f64) -> Duration {
     if duration_secs.is_finite() && duration_secs > 0.0 {
         Duration::from_secs_f64(duration_secs.min(MAX_SHOT_ANIMATION.as_secs_f64()))
@@ -319,6 +340,14 @@ impl Table {
         self.seated().map(|p| p.user).collect()
     }
 
+    pub fn bots(&self) -> impl Iterator<Item = (Uuid, BotLevel)> + '_ {
+        self.seated().filter_map(|p| Some((p.user, p.bot?)))
+    }
+
+    fn humans(&self) -> usize {
+        self.seated().filter(|p| p.bot.is_none()).count()
+    }
+
     fn find(&self, user: Uuid) -> Option<(usize, usize)> {
         (0..2).flat_map(|s| (0..2).map(move |p| (s, p))).find(|&(s, p)| self.places[s][p].as_ref().is_some_and(|x| x.user == user))
     }
@@ -380,7 +409,9 @@ impl Table {
             return Err(RoomError::NotNow);
         }
         let from = self.find(user);
-        let (side, place) = self.free_place(side.map(|s| usize::from(s.min(1)))).ok_or(RoomError::NoPlace)?;
+        let side = side.map(|s| usize::from(s.min(1)));
+        // Bots make room for people, but don't change sides with them.
+        let (side, place) = self.free_place(side).or_else(|| if from.is_none() { self.bot_place(side) } else { None }).ok_or(RoomError::NoPlace)?;
         let me = match from {
             Some((s, p)) => self.places[s][p].take(),
             None => None,
@@ -388,12 +419,71 @@ impl Table {
         let ready = self.stage == Stage::Between || self.setup.mode == Mode::Singles;
         self.places[side][place] = Some(me.unwrap_or_else(|| Place::of(user, ready)));
         self.queue.retain(|u| *u != user);
-        // The table they were waiting for is complete.
+        self.complete();
+        self.arrange(now);
+        Ok(())
+    }
+
+    /// The table they were all waiting for has no free place left.
+    fn complete(&mut self) {
         if self.stage == Stage::Waiting && self.free_place(None).is_none() {
             self.seated_mut().for_each(|p| p.ready = true);
         }
+    }
+
+    fn new_bot(&self, level: BotLevel) -> Option<Place> {
+        let user = (0..MAX_BOTS).map(|n| bot_id(self.no, n)).find(|id| self.find(*id).is_none())?;
+        Some(Place { bot: Some(level), ..Place::of(user, true) })
+    }
+
+    /// `user` opened (or changed) this game to play it with bots: they take every free place.
+    pub fn fill(&mut self, user: Uuid, level: BotLevel, now: Instant) {
+        if !matches!(self.stage, Stage::Waiting | Stage::Between) || self.setup.mode == Mode::Alone {
+            return;
+        }
+        while let Some((s, p)) = self.free_place(None) {
+            let Some(bot) = self.new_bot(level) else { break };
+            self.places[s][p] = Some(bot);
+        }
+        if let Some((s, p)) = self.find(user) {
+            self.places[s][p].iter_mut().for_each(|p| p.ready = true);
+        }
+        self.arrange(now);
+    }
+
+    /// Puts a bot on a free place, before a rack starts.
+    pub fn add_bot(&mut self, by: Uuid, side: u8, level: BotLevel, now: Instant) -> Result<(), RoomError> {
+        self.find(by).ok_or(RoomError::NotSeated)?;
+        if !matches!(self.stage, Stage::Waiting | Stage::Between) || self.setup.mode == Mode::Alone {
+            return Err(RoomError::NotNow);
+        }
+        let (s, p) = self.free_place(Some(usize::from(side.min(1)))).ok_or(RoomError::NoPlace)?;
+        self.places[s][p] = Some(self.new_bot(level).ok_or(RoomError::NoPlace)?);
+        self.complete();
         self.arrange(now);
         Ok(())
+    }
+
+    pub fn remove_bot(&mut self, by: Uuid, bot: Uuid, now: Instant) -> Result<(), RoomError> {
+        self.find(by).ok_or(RoomError::NotSeated)?;
+        let (s, p) = self.find(bot).filter(|&(s, p)| self.places[s][p].as_ref().is_some_and(|x| x.bot.is_some())).ok_or(RoomError::NotSeated)?;
+        if !matches!(self.stage, Stage::Waiting | Stage::Between) {
+            return Err(RoomError::NotNow);
+        }
+        self.places[s][p] = None;
+        self.arrange(now);
+        Ok(())
+    }
+
+    /// A bot that gives its place to somebody, on `side` or where there are more bots.
+    fn bot_place(&self, side: Option<usize>) -> Option<(usize, usize)> {
+        let bots = |s: usize| self.places[s].iter().flatten().filter(|p| p.bot.is_some()).count();
+        let sides = match side {
+            Some(s) => vec![s],
+            None if bots(0) > bots(1) => vec![0, 1],
+            None => vec![1, 0],
+        };
+        sides.into_iter().find_map(|s| (0..2).find(|&p| self.places[s][p].as_ref().is_some_and(|x| x.bot.is_some())).map(|p| (s, p)))
     }
 
     /// On `side`, or on the one that needs somebody most.
@@ -420,7 +510,7 @@ impl Table {
         Ok(())
     }
 
-    /// Another game, or another number of players. The others have to agree.
+    /// Another game, or another number of players. The others have to agree. Bots go; `fill` brings new ones.
     pub fn change(&mut self, user: Uuid, setup: Setup, now: Instant) -> Result<(), RoomError> {
         self.find(user).ok_or(RoomError::NotSeated)?;
         if !matches!(self.stage, Stage::Waiting | Stage::Between) {
@@ -429,9 +519,8 @@ impl Table {
         if !self.allows(setup.rules) {
             return Err(RoomError::WrongGame);
         }
-        let players: Vec<Place> = self.seated().cloned().collect();
         let max = if setup.mode == Mode::Alone { 1 } else { setup.mode.per_side() * 2 };
-        if players.len() > max {
+        if self.humans() > max {
             return Err(RoomError::TooMany);
         }
         self.setup = setup;
@@ -440,7 +529,7 @@ impl Table {
         let per = setup.mode.per_side();
         let mut homeless = Vec::new();
         for (s, side) in old.into_iter().enumerate() {
-            for place in side.into_iter().flatten() {
+            for place in side.into_iter().flatten().filter(|p| p.bot.is_none()) {
                 match (0..per).find(|&p| self.places[s][p].is_none()) {
                     Some(p) if setup.mode != Mode::Alone || s == 0 => self.places[s][p] = Some(place),
                     _ => homeless.push(place),
@@ -516,11 +605,11 @@ impl Table {
     fn arrange(&mut self, now: Instant) {
         self.out.push(Out::State);
         while self.setup.mode != Mode::Alone && !self.queue.is_empty() {
-            let Some((s, p)) = self.free_place(None) else { break };
+            let Some((s, p)) = self.free_place(None).or_else(|| self.bot_place(None)) else { break };
             let user = self.queue.remove(0);
             self.places[s][p] = Some(Place::of(user, true));
         }
-        if self.seated().next().is_none() {
+        if self.humans() == 0 {
             return self.free();
         }
         let alone = self.setup.mode == Mode::Alone;
@@ -552,10 +641,12 @@ impl Table {
         self.potted.clear();
         self.asks.clear();
         for p in self.seated_mut() {
-            p.ready = false;
+            p.ready = p.bot.is_some();
             p.late = 0;
         }
-        self.match_id = (!alone).then(Uuid::new_v4);
+        // Like practice, racks with a bot aren't part of anyone's history.
+        let saved = !alone && self.bots().next().is_none();
+        self.match_id = saved.then(Uuid::new_v4);
         if let Some(id) = self.match_id {
             let players = (0..2u8)
                 .flat_map(|s| (0..2u8).map(move |p| (s, p)))
@@ -598,7 +689,7 @@ impl Table {
             return;
         }
         let empty = [self.count(0) == 0, self.count(1) == 0];
-        if empty == [true, true] {
+        if self.humans() == 0 {
             self.drop_match();
             return self.free();
         }
@@ -616,7 +707,7 @@ impl Table {
             self.clock = None;
             self.seq += 1;
             let ready = self.setup.mode == Mode::Singles;
-            self.seated_mut().for_each(|p| p.ready = ready);
+            self.seated_mut().for_each(|p| p.ready = ready || p.bot.is_some());
             return self.arrange(now);
         }
         if let Some(game) = &mut self.game {
@@ -795,25 +886,31 @@ impl Table {
         self.rolling = None;
         self.clock = None;
         self.seated_mut().for_each(|p| {
-            p.ready = false;
+            p.ready = p.bot.is_some();
             p.off = None;
         });
         let winner = game.winner.unwrap_or(0).min(1);
-        if let Some(id) = self.match_id.take() {
+        if self.setup.mode != Mode::Alone {
             self.next_at = Some(now + BETWEEN);
+            // The easiest bot at the table decides what the rack is worth.
+            let percent = self.bots().map(|(_, level)| bot_percent(level)).min();
             let side = |s: u8| self.places[usize::from(s)].iter().flatten();
             let pay = [winner, 1 - winner]
                 .into_iter()
-                .flat_map(|s| side(s).map(move |p| (s, p.user)))
+                .flat_map(|s| side(s).filter(|p| p.bot.is_none()).map(move |p| (s, p.user)))
                 .map(|(s, user)| {
                     // Chips for balls go to whoever potted them.
                     let mut mine = game.clone();
                     mine.potted[usize::from(s)] = self.potted.iter().find(|(u, _)| *u == user).map_or(0, |(_, n)| *n);
-                    Pay { user, rewards: rewards(&mine, s, 100) }
+                    Pay { user, rewards: rewards(&mine, s, percent.unwrap_or(100)) }
                 })
                 .collect();
             let won_by = side(winner).next().map(|p| p.user);
-            self.out.push(Out::Save(Save::Finish { id, side: winner, winner: won_by, game: Box::new(game), pay }));
+            if let Some(id) = self.match_id.take() {
+                self.out.push(Out::Save(Save::Finish { id, side: winner, winner: won_by, game: Box::new(game), pay }));
+            } else if percent.is_some() {
+                self.out.push(Out::Save(Save::PayBotRack { pay }));
+            }
         }
         self.out.push(Out::Over { winner });
         self.arrange(now);
@@ -854,7 +951,7 @@ impl Table {
             return;
         }
         let mut left = Vec::new();
-        for p in self.seated_mut() {
+        for p in self.seated_mut().filter(|p| p.bot.is_none()) {
             p.off = if near(p.user) { None } else { p.off.or(Some(now)) };
             if p.off.is_some_and(|t| now.saturating_duration_since(t) >= WALKED_OFF) {
                 left.push(p.user);
@@ -879,7 +976,7 @@ impl Table {
         if self.places[side][1 - place].is_some() {
             self.shooters[side] = u8::try_from(1 - place).unwrap_or(0);
         }
-        let late = self.places[side][place].as_mut().map(|p| {
+        let late = self.places[side][place].as_mut().filter(|p| p.bot.is_none()).map(|p| {
             p.late += 1;
             (p.user, p.late)
         });
@@ -926,7 +1023,7 @@ impl Table {
 
 impl Place {
     fn of(user: Uuid, ready: bool) -> Self {
-        Self { user, ready, late: 0, gone: false, off: None }
+        Self { user, ready, late: 0, gone: false, off: None, bot: None }
     }
 }
 

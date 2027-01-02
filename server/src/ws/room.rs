@@ -4,15 +4,17 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use pool_core::Item;
+use pool_core::bot::{BotLevel, BotMove};
+use pool_core::{Game, Item, ItemOutcome, ItemUse, ShotOutcome};
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
+use super::bots::{Bots, Task};
 use super::hub::{encode, push, Tx};
 use super::props::PropLog;
 use super::protocol::{Move, PersonView, ServerMsg, PROTOCOL};
 pub use super::table::RoomError;
-use super::table::{Out, Save, Setup, Table, TABLES};
+use super::table::{item_block, Out, Rolling, Save, Setup, Table, TABLES};
 use crate::db::User;
 
 pub const MAX_PEOPLE: usize = 16;
@@ -27,7 +29,7 @@ const EMPTY_TTL: Duration = Duration::from_secs(600);
 /// Positions of moving people go out together, this often.
 pub const TICK: Duration = Duration::from_millis(100);
 /// Middle of each table along the room. Same as `TABLE_SPOTS` in web/src/game/core/rooms.ts.
-const TABLE_Z: [f64; TABLES] = [0.0, -4.2, 4.2];
+pub const TABLE_Z: [f64; TABLES] = [0.0, -4.2, 4.2];
 /// Half the space around a table that still counts as being at it (m).
 const NEAR: (f64, f64) = (4.0, 2.7);
 
@@ -71,6 +73,9 @@ pub struct Room {
     /// Longest present first.
     pub people: Vec<Person>,
     pub tables: [Table; TABLES],
+    bots: Bots,
+    /// What the bots want worked out. `hub::run_room` takes them.
+    pub tasks: Vec<Task>,
     pub props: PropLog,
     /// The song the jukebox is playing: what its notes are made from, and when it began.
     pub music: Option<(u32, Instant)>,
@@ -108,6 +113,8 @@ impl Room {
             host,
             people: Vec::new(),
             tables,
+            bots: Bots::default(),
+            tasks: Vec::new(),
             props: PropLog::default(),
             music: None,
             banned: HashSet::new(),
@@ -293,15 +300,19 @@ impl Room {
         Ok(())
     }
 
-    pub fn open_table(&mut self, user: Uuid, no: u8, setup: Setup, now: Instant) -> Result<(), RoomError> {
+    pub fn open_table(&mut self, user: Uuid, no: u8, setup: Setup, bots: Option<BotLevel>, now: Instant) -> Result<(), RoomError> {
         self.turn_to(user, no, now)?;
         let seated = self.table_of(user).is_some();
         let table = self.table(no)?;
         if seated {
-            table.change(user, setup, now)
+            table.change(user, setup, now)?;
         } else {
-            table.open(user, setup, now)
+            table.open(user, setup, now)?;
         }
+        if let Some(level) = bots {
+            table.fill(user, level, now);
+        }
+        Ok(())
     }
 
     pub fn sit(&mut self, user: Uuid, no: u8, side: Option<u8>, now: Instant) -> Result<(), RoomError> {
@@ -334,6 +345,46 @@ impl Room {
             return Err(RoomError::NotHere);
         }
         self.my_table(owner)?.answer(owner, user, yes, now)
+    }
+
+    /// Somebody at table `no`, or a bot there, has shot: everybody sees it.
+    pub fn took_shot(&mut self, no: u8, rolling: Rolling, outcome: ShotOutcome, after: Game, duration: f64, now: Instant) -> Result<(), RoomError> {
+        let (shot, by, before) = (rolling.shot, rolling.user, Box::new(rolling.before.clone()));
+        let t = self.table(no)?;
+        t.apply(rolling, after.clone(), duration, now);
+        let (seq, up, clock) = (t.seq, t.up(), t.clock_left(now));
+        // As the table has it: in practice the turn never changes.
+        let state = Box::new(t.game.clone().unwrap_or(after));
+        self.broadcast(&ServerMsg::Shot { table: no, shot, seq, shooter: outcome.shooter, by, state_before: before });
+        self.broadcast(&ServerMsg::ShotResult { table: no, seq, state, outcome, up, clock });
+        self.flush(now);
+        Ok(())
+    }
+
+    /// The same for an item.
+    #[allow(clippy::too_many_arguments)]
+    pub fn used_item(&mut self, no: u8, by: Uuid, item_use: ItemUse, before: Game, after: Game, outcome: ItemOutcome, duration: f64, now: Instant) -> Result<(), RoomError> {
+        let t = self.table(no)?;
+        t.apply_item(after.clone(), item_block(item_use.item, duration), now);
+        let seq = t.seq;
+        self.broadcast(&ServerMsg::ItemUsed { table: no, by, seq, item_use, state_before: Box::new(before), state: Box::new(after), outcome });
+        self.flush(now);
+        Ok(())
+    }
+
+    /// A bot knows what to play. It puts the cue ball down first, if it has it in hand.
+    pub fn bot_planned(&mut self, no: u8, seq: u64, mv: &BotMove, now: Instant) -> Result<(), RoomError> {
+        let t = self.table(no)?;
+        if t.seq != seq {
+            return Ok(());
+        }
+        if let (Some(at), Some(game)) = (mv.place, &t.game) {
+            let Some(bot) = t.up()[usize::from(game.turn.min(1))] else { return Ok(()) };
+            t.place_cue(bot, at.x, at.z, now)?;
+            self.broadcast(&ServerMsg::CuePlaced { table: no, x: at.x, z: at.z });
+        }
+        self.bots.planned(&self.tables[usize::from(no)], mv);
+        Ok(())
     }
 
     // ---- Moving around --------------------------------------------------------
@@ -400,12 +451,15 @@ impl Room {
             }
         }
         self.flush(now);
+        let tasks = self.bots.tick(&self.tables, now);
+        self.tasks.extend(tasks);
         self.send_moves();
         false
     }
 
     fn send_moves(&mut self) {
-        let moved: Vec<Move> = self.people.iter_mut().filter_map(|p| if std::mem::take(&mut p.moved) { p.pose.clone() } else { None }).collect();
+        let mut moved: Vec<Move> = self.people.iter_mut().filter_map(|p| if std::mem::take(&mut p.moved) { p.pose.clone() } else { None }).collect();
+        moved.extend(self.bots.moves());
         if !moved.is_empty() {
             self.broadcast(&ServerMsg::Moves { m: moved });
         }
@@ -464,7 +518,12 @@ impl Room {
             name: self.name.clone(),
             public: self.public,
             host: self.host,
-            people: self.people.iter().map(|p| PersonView { slot: p.slot, user: p.user.clone(), connected: p.gone.is_none() }).collect(),
+            people: self
+                .people
+                .iter()
+                .map(|p| PersonView { slot: p.slot, user: p.user.clone(), connected: p.gone.is_none(), bot: None })
+                .chain(self.bots.views())
+                .collect(),
             you,
             voice: !self.public,
         }
@@ -474,7 +533,7 @@ impl Room {
     pub fn welcome(&self, slot: u8, now: Instant) -> Vec<ServerMsg> {
         let mut out = vec![self.state_for(slot)];
         out.extend(self.tables.iter().map(|t| ServerMsg::TableState { state: Box::new(t.view(true, now)) }));
-        out.push(ServerMsg::Moves { m: self.people.iter().filter(|p| p.slot != slot).filter_map(|p| p.pose.clone()).collect() });
+        out.push(ServerMsg::Moves { m: self.people.iter().filter(|p| p.slot != slot).filter_map(|p| p.pose.clone()).chain(self.bots.poses()).collect() });
         out.push(self.music_state(now));
         // Their own things come last, which tells the browser that it has heard everything.
         let slots = (0..MAX_PEOPLE).filter_map(|s| u8::try_from(s).ok());
@@ -498,6 +557,10 @@ impl Room {
 
     /// Sends and saves what the tables have to say.
     pub fn flush(&mut self, now: Instant) {
+        // Before the tables, which only know them by their ids.
+        if self.bots.sync(&self.tables) {
+            self.broadcast_room();
+        }
         for i in 0..TABLES {
             let out = std::mem::take(&mut self.tables[i].out);
             let mut state = false;
@@ -530,7 +593,7 @@ impl Room {
     }
 }
 
-fn cm(v: f64) -> f64 {
+pub fn cm(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 

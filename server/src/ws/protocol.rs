@@ -1,6 +1,7 @@
 //! WebSocket message types. Every message is a JSON object tagged by `"t"`.
 
 use chrono::{DateTime, Utc};
+use pool_core::bot::BotLevel;
 use pool_core::{Game, Item, ItemOutcome, ItemUse, Knock, Shot, ShotOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,7 +49,13 @@ pub enum ClientMsg {
         table: u8,
         #[serde(flatten)]
         setup: Setup,
+        /// Bots of this level take the places that are left.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bots: Option<BotLevel>,
     },
+    /// Puts a bot on a free place of your table, or sends one away.
+    BotAdd { side: u8, level: BotLevel },
+    BotRemove { user_id: Uuid },
     /// Takes a place at a table that waits for players. `side`: 0, 1, or wherever one is free.
     TableSit {
         table: u8,
@@ -115,6 +122,9 @@ pub struct PersonView {
     pub slot: u8,
     pub user: User,
     pub connected: bool,
+    /// A house bot, not a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<BotLevel>,
 }
 
 /// Where somebody is. Short names: there are many of these.
@@ -255,7 +265,9 @@ mod tests {
     #[test]
     fn tables_should_open_with_the_documented_json() {
         let m: ClientMsg = serde_json::from_str(r#"{"t":"table_open","table":1,"rules":"nine_ball","mode":"doubles","sabotage":true}"#).unwrap();
-        assert_eq!(m, ClientMsg::TableOpen { table: 1, setup: setup() });
+        assert_eq!(m, ClientMsg::TableOpen { table: 1, setup: setup(), bots: None });
+        let m: ClientMsg = serde_json::from_str(r#"{"t":"table_open","table":1,"rules":"nine_ball","mode":"doubles","sabotage":true,"bots":"hard"}"#).unwrap();
+        assert_eq!(m, ClientMsg::TableOpen { table: 1, setup: setup(), bots: Some(BotLevel::Hard) });
     }
 
     #[test]
@@ -281,7 +293,9 @@ mod tests {
         let msgs = vec![
             ClientMsg::JoinRoom { room_id: Uuid::new_v4(), v: PROTOCOL },
             ClientMsg::LeaveRoom,
-            ClientMsg::TableOpen { table: 1, setup: setup() },
+            ClientMsg::TableOpen { table: 1, setup: setup(), bots: Some(BotLevel::Easy) },
+            ClientMsg::BotAdd { side: 1, level: BotLevel::Medium },
+            ClientMsg::BotRemove { user_id: Uuid::new_v4() },
             ClientMsg::TableSit { table: 1, side: Some(1) },
             ClientMsg::TableQueue { table: 0, on: true },
             ClientMsg::TableAnswer { user_id: Uuid::new_v4(), yes: false },
@@ -379,7 +393,7 @@ mod tests {
             name: "Ann's room".into(),
             public: true,
             host: Some(Uuid::nil()),
-            people: vec![PersonView { slot: 0, user: user(), connected: true }],
+            people: vec![PersonView { slot: 0, user: user(), connected: true, bot: None }],
             you: 0,
             voice: false,
         };

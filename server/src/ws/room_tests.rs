@@ -56,7 +56,7 @@ impl Hall {
 
     /// Ann against Ben at table 1, past the break.
     fn rack(&mut self) {
-        self.room.open_table(ANN, 1, setup(Mode::Singles), self.now).unwrap();
+        self.room.open_table(ANN, 1, setup(Mode::Singles), None, self.now).unwrap();
         self.room.sit(BEN, 1, None, self.now).unwrap();
         self.room.tables[1].game.as_mut().unwrap().phase = Phase::Play;
     }
@@ -87,18 +87,18 @@ fn a_room_should_hold_sixteen_people() {
 fn people_should_have_a_place_at_one_table_only() {
     let mut h = Hall::new(false, &[ANN, BEN, CAT]);
     h.rack();
-    assert_eq!(h.room.open_table(ANN, 2, setup(Mode::Alone), h.now), Err(RoomError::Elsewhere));
+    assert_eq!(h.room.open_table(ANN, 2, setup(Mode::Alone), None, h.now), Err(RoomError::Elsewhere));
     assert_eq!(h.room.line_up(BEN, 2, true, h.now), Err(RoomError::Elsewhere));
     h.room.line_up(CAT, 1, true, h.now).unwrap();
-    h.room.open_table(CAT, 2, setup(Mode::Alone), h.now).unwrap();
+    h.room.open_table(CAT, 2, setup(Mode::Alone), None, h.now).unwrap();
     assert!(h.room.tables[1].queue.is_empty(), "no longer waiting elsewhere");
-    assert_eq!(h.room.open_table(CAT, 7, setup(Mode::Alone), h.now), Err(RoomError::NoTable));
+    assert_eq!(h.room.open_table(CAT, 7, setup(Mode::Alone), None, h.now), Err(RoomError::NoTable));
 }
 
 #[test]
 fn outsiders_should_not_do_anything() {
     let mut h = Hall::new(true, &[ANN]);
-    assert_eq!(h.room.open_table(BEN, 1, setup(Mode::Alone), h.now), Err(RoomError::NotHere));
+    assert_eq!(h.room.open_table(BEN, 1, setup(Mode::Alone), None, h.now), Err(RoomError::NotHere));
     assert_eq!(h.room.set_pose(BEN, 0.0, 0.0, 0.0, "idle".into(), None), Err(RoomError::NotHere));
     assert_eq!(h.room.kick(BEN, ANN, true, h.now), Err(RoomError::NotHere));
 }
@@ -246,7 +246,7 @@ fn strangers_should_not_touch_things_in_public_rooms() {
 #[test]
 fn walking_off_should_free_a_table_in_a_public_room() {
     let mut h = Hall::new(true, &[ANN]);
-    h.room.open_table(ANN, 1, setup(Mode::Alone), h.now).unwrap();
+    h.room.open_table(ANN, 1, setup(Mode::Alone), None, h.now).unwrap();
     h.room.set_pose(ANN, 1.0, -4.0, 0.0, "idle".into(), None).unwrap();
     h.wait(300);
     assert_eq!(h.stage(), Stage::Playing);
@@ -264,4 +264,65 @@ fn jukebox_should_keep_its_song_until_it_is_switched_off() {
     assert!(matches!(h.room.music_state(h.now + secs(5)), ServerMsg::Jukebox { on: true, seed: 7, at } if (at - 5.0).abs() < 1e-9));
     h.room.set_music(false, 0, h.now);
     assert!(matches!(h.room.music_state(h.now), ServerMsg::Jukebox { on: false, .. }));
+}
+
+// ---- Bots ---------------------------------------------------------------------
+
+/// What `Hub::run_bot` does, on the clock of the test.
+fn work(h: &mut Hall) {
+    for task in std::mem::take(&mut h.room.tasks) {
+        match task {
+            Task::Plan { table, seq, game, level, seed } => h.room.bot_planned(table, seq, &pool_core::bot::choose(&game, level, seed), h.now).unwrap(),
+            Task::Shoot { table, rolling, .. } => {
+                let (sim, outcome, after) = crate::ws::table::simulate(&rolling).unwrap();
+                h.room.took_shot(table, *rolling, outcome, after, sim.duration, h.now).unwrap();
+            }
+            Task::Item { table, by, game, item, .. } => {
+                let mut after = (*game).clone();
+                let (sim, outcome) = after.use_item(&item, false).unwrap();
+                h.room.used_item(table, by, item, *game, after, outcome, sim.duration, h.now).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bot_should_walk_up_and_play_its_turn() {
+    for (table, rules) in [(0, Rules::SnookerSix), (1, Rules::EightBall)] {
+        let mut h = Hall::new(false, &[ANN]);
+        let setup = Setup { rules, mode: Mode::Singles, sabotage: true };
+        h.room.open_table(ANN, table, setup, Some(BotLevel::Easy), h.now).unwrap();
+        h.room.flush(h.now);
+        assert_eq!((h.room.people.len(), h.room.here()), (1, 1), "a bot isn't one of the people");
+        let no = usize::from(table);
+        let t = &mut h.room.tables[no];
+        t.game = Some(Game::rack(rules, true).broken_by(1));
+        let seq = t.seq;
+        // Long enough for thinking, walking around the table and aiming.
+        let ticks = (0..200)
+            .find(|_| {
+                h.now += TICK;
+                h.room.tick(h.now);
+                work(&mut h);
+                h.room.tables[no].seq != seq
+            })
+            .expect("it never shoots");
+        assert!(ticks > 25, "nobody could follow that: {ticks}");
+        assert_eq!(h.room.tables[no].game.as_ref().unwrap().shot_number, 1);
+    }
+}
+
+#[test]
+fn newcomers_should_hear_about_the_bots() {
+    let mut h = Hall::new(false, &[ANN]);
+    h.room.open_table(ANN, 1, setup(Mode::Doubles), Some(BotLevel::Hard), h.now).unwrap();
+    h.room.flush(h.now);
+    let msgs = h.room.welcome(0, h.now);
+    let ServerMsg::RoomState { people, .. } = &msgs[0] else { panic!() };
+    assert_eq!(people.iter().filter(|p| p.bot == Some(BotLevel::Hard)).count(), 3);
+    assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Moves { m } if m.len() == 3)));
+    h.room.my_table(ANN).unwrap().leave(ANN, h.now);
+    h.room.flush(h.now);
+    let ServerMsg::RoomState { people, .. } = h.room.state_for(0) else { panic!() };
+    assert_eq!(people.len(), 1);
 }

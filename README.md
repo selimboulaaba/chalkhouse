@@ -88,8 +88,8 @@ Create a room on the home page and give it a name. Every room has three tables: 
 
 - **Private** rooms open with their code, their link or an invite. **Public** rooms are listed on the home page and any
   signed-in player can walk in. The host can switch between the two at any time.
-- Walk up to a free table and press E: pick the game, alone, 1 vs 1 or 2 vs 2, and sabotage on or off. The sign above
-  each table says what's going on there.
+- Walk up to a free table and press E: pick the game, sabotage on or off, and who plays: alone, against the bot, 1 vs 1 or
+  2 vs 2. The sign above each table says what's going on there.
 - At a table that waits for players, take a free place on either side. If somebody practices there, ask to join; they
   have to accept, and then a new rack starts. During a rack you can watch, or wait in line for the next one.
 - After a rack, play again, change the game or leave the table. The next rack starts after 25 seconds, or as soon as
@@ -102,7 +102,11 @@ Create a room on the home page and give it a name. Every room has three tables: 
 - Whoever made the room is its host. If they leave, it's whoever has been there longest. A room closes after ten empty
   minutes.
 
-The bot is in the solo game only, in its own small room.
+**Bots.** The house bot plays in rooms too: 1 vs 1 against you, or on any free place in 2 vs 2, next to you or against you, in
+three levels. Everybody in the room sees it walk, aim and shoot. Add one while a table waits, or let bots fill every free
+place when you open it. Bots give their place to people: somebody who waits in line gets it in the next rack. They don't count
+towards the 16 people and never keep a table once the last person has left it. A rack with a bot pays like a solo bot game,
+by the lowest level at the table. It isn't in your history, and it is lost if the server restarts.
 
 ## Voice chat
 
@@ -197,7 +201,7 @@ Where you walk to matters: stepping up aims the cue from where you're standing.
 
 ## Rules
 
-Pick the game on the home page. It applies to bot games and practice; in a room you pick it at the table. The game shows the rules
+Pick the game in the bot panel on the home page. It applies to bot games and practice; in a room you pick it at the table. The game shows the rules
 before the break and which ball to hit on your turn; **Show game instructions** in Settings, Controls turns that off. Rules are in
 `crates/pool-core/src/rules.rs` and `snooker.rs`.
 
@@ -264,7 +268,7 @@ Gestures, cigarettes included, are only for show. Press X to take a drag, which 
 player's.
 
 Finished racks pay chips and XP: more for a win, for potted balls and for sabotage that worked, less against an easier
-bot. Racks against the bot pay at most 10 times a day. Levels unlock more items, characters, clothes, hats, glasses, cues and cloths. The everyday characters are free; the
+bot. Racks with a bot, alone or in a room, pay at most 10 times a day. Levels unlock more items, characters, clothes, hats, glasses, cues and cloths. The everyday characters are free; the
 best ones are bought, and bring a top, a bottom and shoes that any character can wear. Cosmetics never
 change how the game plays. Guests have the same progress saved in their browser; it isn't moved to an account.
 

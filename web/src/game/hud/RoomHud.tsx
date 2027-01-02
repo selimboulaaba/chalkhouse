@@ -5,18 +5,19 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { chosenRules, sabotageOn } from "@/app/_components/sabotagePref";
+import { chosenRules, LEVEL_OPTIONS, sabotageOn, useLevelPref } from "@/app/_components/sabotagePref";
 import { api, errorMessage } from "@/lib/api";
 import { gameName, isSnooker, SNOOKER_REDS, type Rules } from "@/lib/games";
 import { useKeyLabel } from "@/lib/keys";
 import { useSettings } from "@/lib/settings";
-import type { Friend, TableMode } from "@/lib/types";
+import type { BotLevel, Friend, TableMode } from "@/lib/types";
 import {
   Avatar,
   Badge,
   Button,
   Dialog,
   IconButton,
+  IconClose,
   IconCopy,
   IconHome,
   IconMore,
@@ -31,7 +32,7 @@ import {
   type MenuEntry,
 } from "@/ui";
 import { hall } from "../core/hall";
-import { displayName, freePlaces, MODE_NAME, nameById, perSide, players, seatOf, sideUsers, toggleSilenced, useHall, type TableInfo } from "../core/hallStore";
+import { displayName, freePlaces, isHuman, MODE_NAME, nameById, perSide, players, seatOf, sideUsers, toggleSilenced, useHall, type TableInfo } from "../core/hallStore";
 import { atTable, rulesOf, tableName } from "../core/rooms";
 import { myTurn, useGame } from "../core/store";
 import { useTouch } from "../core/touch";
@@ -67,17 +68,34 @@ const useMySeat = () => {
 
 // ---------------------------------------------------------------- The panel of a table
 
-const MODES: { value: TableMode; label: string }[] = [
+/** "bot" is 1 vs 1 with the bot on the other side. */
+type Who = TableMode | "bot";
+
+const MODES: { value: Who; label: string }[] = [
   { value: "alone", label: "Alone" },
+  { value: "bot", label: "Bot" },
   { value: "singles", label: "1 vs 1" },
   { value: "doubles", label: "2 vs 2" },
 ];
 
-const MODE_TEXT: Record<TableMode, string> = {
+const MODE_TEXT: Record<Who, string> = {
+  bot: "1 vs 1 against the house bot. It starts right away, and somebody who joins later takes the bot's place.",
   alone: "Practice. You take every shot, and it pays no chips.",
   singles: "Starts as soon as somebody joins you.",
-  doubles: "Partners take turns at the table. You can also start with three, or two.",
+  doubles: "Partners take turns at the table. Bots can take the places nobody has.",
 };
+
+function LevelPicker() {
+  const [level, setLevel] = useLevelPref();
+  return (
+    <div className={styles.field}>
+      <span className={styles.label}>Bot level</span>
+      <SegmentedControl<BotLevel> aria-label="Bot level" fullWidth options={LEVEL_OPTIONS} value={level} onChange={setLevel} />
+    </div>
+  );
+}
+
+const useBots = (info: TableInfo): number => useHall((s) => players(info).filter((id) => s.people.find((p) => p.user.id === id)?.bot).length);
 
 /** Choosing what a table plays. */
 function Setup({ info, change, onDone }: { info: TableInfo; change?: boolean; onDone: () => void }) {
@@ -85,11 +103,17 @@ function Setup({ info, change, onDone }: { info: TableInfo; change?: boolean; on
   // A free table starts from what you like to play.
   const liked = change ? info.rules : chosenRules();
   const [rules, setRules] = useState<Rules>(choices.includes(liked) ? liked : choices[0]);
-  const [mode, setMode] = useState<TableMode>(change ? info.mode : "singles");
+  const bots = useBots(info);
+  const company = useHall((s) => s.people.filter(isHuman).length > 1);
+  const [who, setWho] = useState<Who>(change ? (bots > 0 && info.mode === "singles" ? "bot" : info.mode) : company ? "singles" : "bot");
+  const mode: TableMode = who === "bot" ? "singles" : who;
+  const [fill, setFill] = useState(change ? bots > 0 : !company);
+  const [level] = useLevelPref();
+  const withBots = who === "bot" || (who === "doubles" && fill);
   const [sabotage, setSabotage] = useState(change ? info.sabotage : sabotageOn());
   // Nobody can be left without a place.
-  const room = players(info).length;
-  const fits = (m: TableMode) => !change || room <= (m === "alone" ? 1 : 2 * perSide(m));
+  const people = players(info).length - bots;
+  const fits = (m: Who) => !change || people <= (m === "alone" || m === "bot" ? 1 : 2 * perSide(m));
   return (
     <div className={styles.setup}>
       <div className={styles.field}>
@@ -104,45 +128,64 @@ function Setup({ info, change, onDone }: { info: TableInfo; change?: boolean; on
       </div>
       <div className={styles.field}>
         <span className={styles.label}>Players</span>
-        <SegmentedControl<TableMode> aria-label="Players" fullWidth options={MODES.map((m) => ({ ...m, disabled: !fits(m.value) }))} value={mode} onChange={setMode} />
-        <p className={styles.note}>{MODE_TEXT[mode]}</p>
+        <SegmentedControl<Who> aria-label="Players" fullWidth options={MODES.map((m) => ({ ...m, disabled: !fits(m.value) }))} value={who} onChange={setWho} />
+        <p className={styles.note}>{MODE_TEXT[who]}</p>
       </div>
+      {who === "doubles" && <Toggle label="Fill up with bots" description="Off: wait for people. You can still add a bot later." checked={fill} onChange={setFill} alignEnd />}
+      {withBots && <LevelPicker />}
       {mode !== "alone" && <Toggle label="Sabotage" description="Players may use items to ruin each other's shots." checked={sabotage} onChange={setSabotage} alignEnd />}
       <Button
         size="lg"
         icon={<IconPlay />}
         onClick={() => {
-          hall.open(info.table, rules, mode, sabotage);
+          hall.open(info.table, rules, mode, sabotage, withBots ? level : undefined);
           onDone();
         }}
       >
-        {change ? "Play this instead" : mode === "alone" ? "Start practicing" : "Open the table"}
+        {change ? "Play this instead" : mode === "alone" ? "Start practicing" : withBots ? "Start the game" : "Open the table"}
       </Button>
     </div>
   );
 }
 
-function Player({ id, ready }: { id: string; ready?: boolean }) {
+function Player({ id, ready, onRemove }: { id: string; ready?: boolean; onRemove?: () => void }) {
   const person = useHall((s) => s.people.find((p) => p.user.id === id));
   return (
     <div className={styles.player}>
       <Avatar avatar={person?.user.avatar} name={displayName(person?.user)} size={40} decorative />
       <span className={styles.name}>{displayName(person?.user)}</span>
-      {person && !person.connected ? <Badge tone="danger">Away</Badge> : ready ? <Badge tone="online">Ready</Badge> : null}
+      {person?.bot ? (
+        <>
+          <Badge>{capital(person.bot)}</Badge>
+          {onRemove && <IconButton size="sm" label={`Send ${displayName(person.user)} away`} icon={<IconClose />} onClick={onRemove} />}
+        </>
+      ) : person && !person.connected ? <Badge tone="danger">Away</Badge> : ready ? <Badge tone="online">Ready</Badge> : null}
     </div>
   );
 }
 
 /** Who plays on which side, and the places that are left. */
-function Sides({ info, canSit }: { info: TableInfo; canSit: boolean }) {
+function Sides({ info, canSit, canAdd }: { info: TableInfo; canSit: boolean; canAdd: boolean }) {
+  const people = useHall((s) => s.people);
+  const [level] = useLevelPref();
+  const isBot = (id: string) => people.some((p) => p.user.id === id && p.bot);
   return (
     <div className={styles.sides}>
       {[0, 1].map((side) => (
         <div key={side} className={styles.side}>
           <span className={styles.label}>Side {side === 0 ? "A" : "B"}</span>
-          {info.places[side].map((p) => p && <Player key={p.user_id} id={p.user_id} ready={info.stage !== "playing" && p.ready} />)}
+          {info.places[side].map((p) => p && <Player key={p.user_id} id={p.user_id} ready={info.stage !== "playing" && p.ready} onRemove={canAdd ? () => hall.removeBot(p.user_id) : undefined} />)}
+          {canSit && freePlaces(info, side) === 0 && sideUsers(info, side).some(isBot) && (
+            <Button size="sm" variant="secondary" onClick={() => hall.sit(info.table, side)}>
+              Take the bot&rsquo;s place
+            </Button>
+          )}
           {freePlaces(info, side) > 0 &&
-            (canSit ? (
+            (canAdd ? (
+              <Button size="sm" variant="secondary" onClick={() => hall.addBot(side, level)}>
+                Add a bot
+              </Button>
+            ) : canSit ? (
               <Button size="sm" variant="secondary" onClick={() => hall.sit(info.table, side)}>
                 Play here
               </Button>
@@ -170,6 +213,7 @@ function TablePanel({ info }: { info: TableInfo }) {
   const close = () => useHall.setState({ panel: null });
   const mine = seat?.table === info.table;
   const elsewhere = seat !== null && !mine;
+  const bots = useBots(info);
   const place = mine ? info.places[seat.side][seat.place] : null;
   const who = players(info);
   const title = info.stage === "free" ? tableName(info.table) : `${capital(gameName(info.rules))}, ${MODE_NAME[info.mode].toLowerCase()}`;
@@ -192,7 +236,9 @@ function TablePanel({ info }: { info: TableInfo }) {
       <>
         {over && <Scoreboard order={info.mode === "alone" ? [0] : [seat.side, 1 - seat.side]} />}
         {over && info.mode !== "alone" && <RewardSummary />}
-        {info.mode !== "alone" && <Sides info={info} canSit={!mine && open && !info.queue.length} />}
+        {info.mode !== "alone" && <Sides info={info} canSit={!mine && open && !info.queue.length} canAdd={mine && open} />}
+        {mine && open && !full && info.mode !== "alone" && <LevelPicker />}
+        {!mine && bots > 0 && !open && <p className={styles.note}>A bot makes room for you in the next rack.</p>}
         {info.mode === "alone" && !mine && <Player id={who[0]} />}
         <Queue info={info} />
         {!mine && info.mode === "alone" && (
@@ -336,7 +382,7 @@ export function RoomBar() {
   const name = useHall((s) => s.name);
   const code = useHall((s) => s.code);
   const open = useHall((s) => s.public);
-  const count = useHall((s) => s.people.length);
+  const count = useHall((s) => s.people.filter(isHuman).length);
   if (!name) return null;
   return (
     <div className={styles.bar}>
@@ -486,7 +532,8 @@ function InviteFriends() {
 }
 
 function People() {
-  const people = useHall((s) => s.people);
+  const everybody = useHall((s) => s.people);
+  const people = everybody.filter(isHuman);
   const host = useHall((s) => s.host);
   const myId = useHall((s) => s.myId);
   const tables = useHall((s) => s.tables);

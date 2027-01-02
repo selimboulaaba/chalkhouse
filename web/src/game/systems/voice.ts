@@ -428,7 +428,9 @@ class VoiceChat {
   private onRoom(people: RoomPerson[] | null): void {
     const s = useHall.getState();
     const seat = seatOf(s.tables, s.myId);
-    const available = s.voice && seat !== null && s.tables[seat.table].mode !== "alone";
+    // Bots don't talk.
+    const company = seat !== null && players(s.tables[seat.table]).some((id) => id !== s.myId && !s.people.find((p) => p.user.id === id)?.bot);
+    const available = s.voice && company;
     if (available !== useVoice.getState().available) useVoice.setState({ available });
     for (const [slot, o] of this.others) if (!s.people.some((p) => p.slot === slot && p.user.id === o.userId)) this.others.delete(slot);
     if (!available) {

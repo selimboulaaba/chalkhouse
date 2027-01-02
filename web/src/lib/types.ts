@@ -86,6 +86,9 @@ export interface MatchSummary {
   ended_at: string | null;
 }
 
+/** How well the house bot plays. */
+export type BotLevel = 'easy' | 'medium' | 'hard';
+
 /** "alone" is practice: one player takes every shot. */
 export type TableMode = 'alone' | 'singles' | 'doubles';
 /** "between": the rack is over and the players decide about the next one. */
@@ -146,6 +149,8 @@ export interface RoomPerson {
   slot: number;
   user: PublicUser;
   connected: boolean;
+  /** A house bot, not a person. */
+  bot?: BotLevel;
 }
 
 export interface TablePlace {
@@ -223,7 +228,9 @@ export const PROTOCOL = 2;
 export type ClientMessage =
   | { t: 'join_room'; room_id: string; v: number }
   | { t: 'leave_room' }
-  | { t: 'table_open'; table: number; rules: Rules; mode: TableMode; sabotage: boolean }
+  | { t: 'table_open'; table: number; rules: Rules; mode: TableMode; sabotage: boolean; /** Take the places that are left. */ bots?: BotLevel }
+  | { t: 'bot_add'; side: number; level: BotLevel }
+  | { t: 'bot_remove'; user_id: string }
   | { t: 'table_sit'; table: number; side?: number }
   | { t: 'table_queue'; table: number; on: boolean }
   | { t: 'table_answer'; user_id: string; yes: boolean }
