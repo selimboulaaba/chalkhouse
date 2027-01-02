@@ -17,7 +17,7 @@ import { performOther } from "./emotes";
 import { nearestTable } from "./geometry";
 import { startGesture } from "./gestures";
 import { sentence } from "./items";
-import { addChat, displayName, inMs, isHuman, nameById, personById, resetHall, seatOf, setTableInfo, useHall } from "./hallStore";
+import { addChat, displayName, inMs, isHuman, nameById, personById, players, resetHall, seatOf, setTableInfo, useHall } from "./hallStore";
 import { keep } from "./keep";
 import type { GameState, ItemUse, ItemOutcome, ShotOutcome } from "./pool";
 import type { Rules } from "@/lib/games";
@@ -182,6 +182,9 @@ class Hall {
     });
     useHall.setState({ code: m.code, name: m.name, public: m.public, host: m.host, myId: rt.me.userId, you: m.you, people: m.people, voice: m.voice });
     this.news(before, m.people);
+    // A cue that somebody was aiming with goes with them.
+    for (const cue of [rt.cue, ...sideTables.map((t) => t.cue)])
+      if (cue.owner && cue.strike < 0 && cue.owner !== rt.me && !rt.people.includes(cue.owner)) Object.assign(cue, { owner: null, visible: false });
     propSync.people(m.people, m.you);
     for (const t of sideTables) t.show();
     // Names, and who is here at the table in front of you.
@@ -279,7 +282,12 @@ class Hall {
     const mine = seatOf([now], myId);
     if (mine && !seatOf([before], myId)) {
       useHall.setState({ panel: null });
-      roomToast(now.mode === "alone" ? "The table is yours. Have fun." : "You have a place at this table.");
+      const joined = before.stage === "playing" && now.stage === "playing" && now.mode !== "alone";
+      roomToast(joined ? "You play on in place of the bot." : now.mode === "alone" ? "The table is yours. Have fun." : "You have a place at this table.");
+    } else if (mine && before.stage === "playing" && now.stage === "playing") {
+      // Nobody else can come in during a rack.
+      const old = players(before);
+      for (const id of players(now)) if (!old.includes(id)) roomToast(`${nameById(id)} takes the place of a bot.`);
     }
     // The next rack is on.
     if (mine && now.stage === "playing" && before.stage !== "playing" && useHall.getState().panel === m.table) useHall.setState({ panel: null });

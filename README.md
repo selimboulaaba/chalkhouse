@@ -104,8 +104,9 @@ Create a room on the home page and give it a name. Every room has three tables: 
 
 **Bots.** The house bot plays in rooms too: 1 vs 1 against you, or on any free place in 2 vs 2, next to you or against you, in
 three levels. Everybody in the room sees it walk, aim and shoot. Add one while a table waits, or let bots fill every free
-place when you open it. Bots give their place to people: somebody who waits in line gets it in the next rack. They don't count
-towards the 16 people and never keep a table once the last person has left it. A rack with a bot pays like a solo bot game,
+place when you open it. Bots give their place to people: in 2 vs 2 anybody in the
+room can walk up and take over from one in the middle of a rack, its turn included, and somebody who waits in line gets a place in the next rack. They don't count
+towards the 16 people and never keep a table once the last person has left it. A rack that began with a bot pays like a solo bot game,
 by the lowest level at the table. It isn't in your history, and it is lost if the server restarts.
 
 ## Voice chat

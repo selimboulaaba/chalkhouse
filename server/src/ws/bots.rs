@@ -229,6 +229,12 @@ impl Bots {
         let before = self.bodies.len();
         self.bodies.retain(|b| tables[b.table].bots().any(|(id, level)| id == b.id && level == b.level));
         let mut changed = self.bodies.len() != before;
+        // What they were about to throw goes with them.
+        for mind in &mut self.minds {
+            if mind.thrown.is_some_and(|(_, _, id)| self.bodies.iter().all(|b| b.id != id)) {
+                mind.thrown = None;
+            }
+        }
         for (table, t) in tables.iter().enumerate() {
             for (id, level) in t.bots() {
                 if self.bodies.iter().any(|b| b.id == id) {

@@ -32,7 +32,7 @@ import {
   type MenuEntry,
 } from "@/ui";
 import { hall } from "../core/hall";
-import { displayName, freePlaces, isHuman, MODE_NAME, nameById, perSide, players, seatOf, sideUsers, toggleSilenced, useHall, type TableInfo } from "../core/hallStore";
+import { canTakeOver, displayName, freePlaces, hasBot, isHuman, MODE_NAME, nameById, perSide, players, seatOf, sideUsers, toggleSilenced, useHall, type TableInfo } from "../core/hallStore";
 import { atTable, rulesOf, tableName } from "../core/rooms";
 import { myTurn, useGame } from "../core/store";
 import { useTouch } from "../core/touch";
@@ -82,7 +82,7 @@ const MODE_TEXT: Record<Who, string> = {
   bot: "1 vs 1 against the house bot. It starts right away, and somebody who joins later takes the bot's place.",
   alone: "Practice. You take every shot, and it pays no chips.",
   singles: "Starts as soon as somebody joins you.",
-  doubles: "Partners take turns at the table. Bots can take the places nobody has.",
+  doubles: "Partners take turns at the table. Bots can take the places nobody has, and people can take over from them at any time.",
 };
 
 function LevelPicker() {
@@ -166,16 +166,15 @@ function Player({ id, ready, onRemove }: { id: string; ready?: boolean; onRemove
 
 /** Who plays on which side, and the places that are left. */
 function Sides({ info, canSit, canAdd }: { info: TableInfo; canSit: boolean; canAdd: boolean }) {
-  const people = useHall((s) => s.people);
+  useHall((s) => s.people); // who is a bot
   const [level] = useLevelPref();
-  const isBot = (id: string) => people.some((p) => p.user.id === id && p.bot);
   return (
     <div className={styles.sides}>
       {[0, 1].map((side) => (
         <div key={side} className={styles.side}>
           <span className={styles.label}>Side {side === 0 ? "A" : "B"}</span>
           {info.places[side].map((p) => p && <Player key={p.user_id} id={p.user_id} ready={info.stage !== "playing" && p.ready} onRemove={canAdd ? () => hall.removeBot(p.user_id) : undefined} />)}
-          {canSit && freePlaces(info, side) === 0 && sideUsers(info, side).some(isBot) && (
+          {canSit && (info.stage === "playing" || freePlaces(info, side) === 0) && hasBot(info, side) && (
             <Button size="sm" variant="secondary" onClick={() => hall.sit(info.table, side)}>
               Take the bot&rsquo;s place
             </Button>
@@ -185,7 +184,7 @@ function Sides({ info, canSit, canAdd }: { info: TableInfo; canSit: boolean; can
               <Button size="sm" variant="secondary" onClick={() => hall.addBot(side, level)}>
                 Add a bot
               </Button>
-            ) : canSit ? (
+            ) : canSit && info.stage !== "playing" ? (
               <Button size="sm" variant="secondary" onClick={() => hall.sit(info.table, side)}>
                 Play here
               </Button>
@@ -221,6 +220,7 @@ function TablePanel({ info }: { info: TableInfo }) {
   const asked = info.asks.includes(myId);
   const full = freePlaces(info, 0) + freePlaces(info, 1) === 0;
   const open = info.stage === "waiting" || info.stage === "between";
+  const takeOver = !mine && canTakeOver(info);
   const over = mine && game?.phase === "over" && game.winner !== null;
 
   let text: string;
@@ -236,9 +236,11 @@ function TablePanel({ info }: { info: TableInfo }) {
       <>
         {over && <Scoreboard order={info.mode === "alone" ? [0] : [seat.side, 1 - seat.side]} />}
         {over && info.mode !== "alone" && <RewardSummary />}
-        {info.mode !== "alone" && <Sides info={info} canSit={!mine && open && !info.queue.length} canAdd={mine && open} />}
+        {info.mode !== "alone" && <Sides info={info} canSit={takeOver || (!mine && open && !info.queue.length)} canAdd={mine && open} />}
         {mine && open && !full && info.mode !== "alone" && <LevelPicker />}
-        {!mine && bots > 0 && !open && <p className={styles.note}>A bot makes room for you in the next rack.</p>}
+        {!mine && bots > 0 && !open && (
+          <p className={styles.note}>{takeOver ? "Take a bot's place to play on from here, or wait for the next rack." : "A bot makes room for you in the next rack."}</p>
+        )}
         {info.mode === "alone" && !mine && <Player id={who[0]} />}
         <Queue info={info} />
         {!mine && info.mode === "alone" && (
@@ -278,7 +280,7 @@ function TablePanel({ info }: { info: TableInfo }) {
     const waiting = info.mode === "alone" ? asked : queued;
     if (info.mode !== "alone" && open && !full && !info.queue.length) return null;
     return (
-      <Button variant={waiting ? "secondary" : "primary"} onClick={() => hall.queue(info.table, !waiting)}>
+      <Button variant={waiting || takeOver ? "secondary" : "primary"} onClick={() => hall.queue(info.table, !waiting)}>
         {info.mode === "alone" ? (asked ? "Take it back" : "Ask to join") : queued ? "Leave the line" : "Play the next rack"}
       </Button>
     );
@@ -328,6 +330,7 @@ export function OnlinePrompt() {
   const t = tables[near];
   if (t.stage === "free") return press("Play here");
   if (t.mode === "alone") return press("Ask to join");
+  if (canTakeOver(t)) return press("Take a bot's place");
   return press(freePlaces(t, 0) + freePlaces(t, 1) > 0 && t.stage !== "playing" ? "Join the game" : "See who plays");
 }
 

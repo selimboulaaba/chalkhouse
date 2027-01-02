@@ -378,8 +378,11 @@ impl Room {
         if t.seq != seq {
             return Ok(());
         }
-        if let (Some(at), Some(game)) = (mv.place, &t.game) {
-            let Some(bot) = t.up()[usize::from(game.turn.min(1))] else { return Ok(()) };
+        let Some(game) = &t.game else { return Ok(()) };
+        // Somebody may have taken its place while it was thinking.
+        let up = t.up()[usize::from(game.turn.min(1))];
+        let Some((bot, _)) = t.bots().find(|(id, _)| up == Some(*id)) else { return Ok(()) };
+        if let Some(at) = mv.place {
             t.place_cue(bot, at.x, at.z, now)?;
             self.broadcast(&ServerMsg::CuePlaced { table: no, x: at.x, z: at.z });
         }

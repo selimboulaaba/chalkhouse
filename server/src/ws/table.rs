@@ -233,6 +233,9 @@ pub struct Table {
     /// Which place of each side shoots when it's that side's turn.
     shooters: [u8; 2],
     match_id: Option<Uuid>,
+    /// Percent this rack pays if it began with a bot, and stays at that when people take over from
+    /// the bots. None: a match.
+    bot_pay: Option<u32>,
     /// Balls each player of this rack has potted.
     potted: Vec<(Uuid, u8)>,
     next_at: Option<Instant>,
@@ -306,6 +309,7 @@ impl Table {
             paying: false,
             shooters: [0; 2],
             match_id: None,
+            bot_pay: None,
             potted: Vec::new(),
             next_at: None,
             clock: None,
@@ -403,8 +407,11 @@ impl Table {
         Ok(())
     }
 
-    /// Takes a place, or changes sides, before a rack starts.
+    /// Takes a place, or changes sides, before a rack starts. During one, only bots make room.
     pub fn sit(&mut self, user: Uuid, side: Option<u8>, now: Instant) -> Result<(), RoomError> {
+        if self.stage == Stage::Playing {
+            return self.take_over(user, side, now);
+        }
         if !matches!(self.stage, Stage::Waiting | Stage::Between) || self.setup.mode == Mode::Alone {
             return Err(RoomError::NotNow);
         }
@@ -421,6 +428,23 @@ impl Table {
         self.queue.retain(|u| *u != user);
         self.complete();
         self.arrange(now);
+        Ok(())
+    }
+
+    /// Takes the place of a bot in the middle of a 2 vs 2 rack, and its turn if it was the one to shoot.
+    fn take_over(&mut self, user: Uuid, side: Option<u8>, now: Instant) -> Result<(), RoomError> {
+        if self.setup.mode != Mode::Doubles || self.find(user).is_some() {
+            return Err(RoomError::NotNow);
+        }
+        let turn = usize::from(self.live_game()?.turn.min(1));
+        let (side, place) = self.bot_place(side.map(|s| usize::from(s.min(1)))).ok_or(RoomError::NoPlace)?;
+        self.places[side][place] = Some(Place::of(user, false));
+        self.queue.retain(|u| *u != user);
+        // They need the time to walk up. While balls roll, the clock hasn't started yet.
+        if turn == side && self.up_place(side) == Some(place) && !self.rolls(now) {
+            self.wind_clock(now);
+        }
+        self.out.push(Out::State);
         Ok(())
     }
 
@@ -645,7 +669,9 @@ impl Table {
             p.late = 0;
         }
         // Like practice, racks with a bot aren't part of anyone's history.
-        let saved = !alone && self.bots().next().is_none();
+        // The easiest bot at the table decides what the rack is worth.
+        self.bot_pay = self.bots().map(|(_, level)| bot_percent(level)).min();
+        let saved = !alone && self.bot_pay.is_none();
         self.match_id = saved.then(Uuid::new_v4);
         if let Some(id) = self.match_id {
             let players = (0..2u8)
@@ -892,8 +918,7 @@ impl Table {
         let winner = game.winner.unwrap_or(0).min(1);
         if self.setup.mode != Mode::Alone {
             self.next_at = Some(now + BETWEEN);
-            // The easiest bot at the table decides what the rack is worth.
-            let percent = self.bots().map(|(_, level)| bot_percent(level)).min();
+            let percent = self.bot_pay;
             let side = |s: u8| self.places[usize::from(s)].iter().flatten();
             let pay = [winner, 1 - winner]
                 .into_iter()

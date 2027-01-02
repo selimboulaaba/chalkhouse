@@ -539,3 +539,77 @@ fn changing_the_game_should_send_the_bots_away() {
     t.fill(ANN, BotLevel::Hard, now);
     assert_eq!((t.stage, t.bots().next()), (Stage::Playing, Some((bot_id(1, 0), BotLevel::Hard))));
 }
+
+/// Ann and three bots, Ann breaks: she and bot 1 or 2 against the others.
+fn doubles_with_bots(now: Instant) -> Table {
+    let mut t = Table::new(1);
+    t.open(ANN, setup(Mode::Doubles), now).unwrap();
+    t.fill(ANN, BotLevel::Easy, now);
+    begin(&mut t)
+}
+
+#[test]
+fn people_should_take_over_from_bots_during_a_doubles_rack() {
+    let now = Instant::now();
+    let mut t = doubles_with_bots(now);
+    past_break(&mut t);
+    let seq = t.seq;
+    t.line_up(BEN, true, now).unwrap();
+    t.sit(BEN, Some(0), now).unwrap();
+    assert_eq!((t.stage, t.side_of(BEN), bots(&t), t.seq), (Stage::Playing, Some(0), 2, seq), "the rack goes on");
+    assert!(t.queue.is_empty());
+    assert_eq!(t.sit(CAT, Some(0), now), Err(RoomError::NoPlace), "only people on that side");
+    assert_eq!(t.sit(BEN, Some(1), now), Err(RoomError::NotNow), "no changing sides during a rack");
+    t.sit(CAT, None, now).unwrap();
+    t.sit(DAN, None, now).unwrap();
+    assert_eq!((t.side_of(CAT), t.side_of(DAN), bots(&t)), (Some(1), Some(1), 0));
+    assert_eq!(t.sit(EVE, None, now), Err(RoomError::NoPlace));
+}
+
+#[test]
+fn whoever_takes_over_should_play_the_turn_of_the_bot_with_a_fresh_clock() {
+    let now = Instant::now();
+    let mut t = doubles_with_bots(now);
+    past_break(&mut t);
+    t.set_timed(true, now);
+    t.game.as_mut().unwrap().turn = 1;
+    let bot = t.up()[1].unwrap();
+    assert!(t.check_turn(bot, now).is_ok());
+    let later = now + secs(50);
+    t.sit(BEN, Some(1), later).unwrap();
+    assert!(t.check_turn(BEN, later).is_ok());
+    assert!(t.check_turn(bot, later).is_err());
+    assert_eq!(t.clock_left(later), Some(60.0));
+    t.sit(CAT, Some(1), later + secs(5)).unwrap();
+    assert_eq!(t.clock_left(later + secs(5)), Some(55.0), "a partner doesn't add time");
+}
+
+#[test]
+fn a_rack_that_began_with_bots_should_still_pay_like_one() {
+    let now = Instant::now();
+    let mut t = doubles_with_bots(now);
+    for u in [BEN, CAT, DAN] {
+        t.sit(u, None, now).unwrap();
+    }
+    win(&mut t, 0, now);
+    let [Save::PayBotRack { pay }] = &saves(&t)[..] else { panic!("{:?}", saves(&t)) };
+    assert_eq!(pay.len(), 4);
+    let full = rewards(t.game.as_ref().unwrap(), 0, 100).chips;
+    assert!(pay.iter().all(|p| p.rewards.chips < full));
+    t.out.clear();
+    for u in [ANN, BEN, CAT, DAN] {
+        t.ready(u, now).unwrap();
+    }
+    assert!(matches!(saves(&t)[..], [Save::Begin { .. }]), "the next one is a match");
+}
+
+#[test]
+fn a_rack_that_is_won_or_singles_should_not_let_anybody_take_over() {
+    let now = Instant::now();
+    let mut t = with_bot(BotLevel::Easy, now);
+    assert_eq!(t.sit(BEN, None, now), Err(RoomError::NotNow));
+    let mut t = doubles_with_bots(now);
+    t.game.as_mut().unwrap().phase = Phase::Over;
+    t.busy_until = Some(now + secs(5));
+    assert_eq!(t.sit(BEN, None, now), Err(RoomError::NotPlaying));
+}

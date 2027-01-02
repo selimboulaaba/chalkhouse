@@ -56,7 +56,7 @@ pub enum ClientMsg {
     /// Puts a bot on a free place of your table, or sends one away.
     BotAdd { side: u8, level: BotLevel },
     BotRemove { user_id: Uuid },
-    /// Takes a place at a table that waits for players. `side`: 0, 1, or wherever one is free.
+    /// Takes a place at a table that waits for players, or a bot's place in a 2 vs 2 rack. `side`: 0, 1, or wherever one is free.
     TableSit {
         table: u8,
         #[serde(default)]

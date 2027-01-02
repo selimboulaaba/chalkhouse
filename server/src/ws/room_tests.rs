@@ -326,3 +326,29 @@ fn newcomers_should_hear_about_the_bots() {
     let ServerMsg::RoomState { people, .. } = h.room.state_for(0) else { panic!() };
     assert_eq!(people.len(), 1);
 }
+
+#[test]
+fn a_plan_should_be_dropped_when_somebody_takes_the_bots_place() {
+    let mut h = Hall::new(false, &[ANN, BEN]);
+    h.room.open_table(ANN, 1, setup(Mode::Doubles), Some(BotLevel::Easy), h.now).unwrap();
+    h.room.flush(h.now);
+    h.room.tables[1].game = Some(Game::rack(Rules::EightBall, false).broken_by(1));
+    while h.room.tasks.is_empty() {
+        h.now += TICK;
+        h.room.tick(h.now);
+    }
+    let up = h.room.tables[1].up()[1];
+    h.room.sit(BEN, 1, Some(1), h.now).unwrap();
+    h.room.flush(h.now);
+    assert!(h.room.tables[1].up()[1] == Some(BEN) && up != Some(BEN));
+    let before = h.room.tables[1].game.clone().unwrap();
+    work(&mut h);
+    let seq = h.room.tables[1].seq;
+    for _ in 0..100 {
+        h.now += TICK;
+        h.room.tick(h.now);
+        work(&mut h);
+    }
+    let t = &h.room.tables[1];
+    assert_eq!((t.seq, t.game.as_ref().unwrap().balls[0].pos), (seq, before.balls[0].pos), "the shot is Ben's now");
+}

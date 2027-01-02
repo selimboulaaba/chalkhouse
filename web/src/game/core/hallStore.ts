@@ -120,6 +120,9 @@ export function seatOf(tables: readonly TableInfo[], userId: string | null): Sea
 export const sideUsers = (t: TableInfo, side: number): string[] => t.places[side].flatMap((p: TablePlace | null) => (p ? [p.user_id] : []));
 export const players = (t: TableInfo): string[] => [...sideUsers(t, 0), ...sideUsers(t, 1)];
 export const perSide = (mode: TableMode): number => (mode === "doubles" ? 2 : 1);
+export const hasBot = (t: TableInfo, side: number): boolean => sideUsers(t, side).some((id) => !!personById(id)?.bot);
+/** A 2 vs 2 rack is on, and you could go on in place of one of its bots. */
+export const canTakeOver = (t: TableInfo): boolean => t.stage === "playing" && t.mode === "doubles" && (hasBot(t, 0) || hasBot(t, 1));
 /** Places nobody has taken, by side. */
 export const freePlaces = (t: TableInfo, side: number): number => (t.mode === "alone" ? 0 : perSide(t.mode) - sideUsers(t, side).length);
 
