@@ -11,11 +11,11 @@ const OPTIONS = GAMES.filter((g) => g.id === 'snooker' || !isSnooker(g.id)).map(
 const REDS = GAMES.filter((g) => isSnooker(g.id)).map((g) => ({ value: g.id, label: `${SNOOKER_REDS[g.id]} reds` }));
 
 /** 8-ball, 9-ball or a kind of snooker, for every game started from here on. */
-export function GamePicker({ className }: { className?: string }) {
+export function GamePicker() {
   const [rules, setRules] = useRulesPref();
   const snooker = isSnooker(rules);
   return (
-    <div className={`${styles.games} ${className ?? ''}`}>
+    <div className={styles.games}>
       <SegmentedControl<Rules> aria-label="Game" options={OPTIONS} value={snooker ? 'snooker' : rules} onChange={setRules} />
       {snooker ? <SegmentedControl<Rules> aria-label="Kind of snooker" options={REDS} value={rules} onChange={setRules} /> : null}
     </div>

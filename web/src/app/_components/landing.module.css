@@ -21,12 +21,12 @@
   /* Six pockets, cut through to the page behind. */
   --hole: clamp(28px, 3.7vw, 57px);
   background-image:
-    radial-gradient(circle at 8px 8px, var(--t-page) var(--hole), transparent calc(var(--hole) + 0.7px)),
-    radial-gradient(circle at 50% -6px, var(--t-page) var(--hole), transparent calc(var(--hole) + 0.7px)),
-    radial-gradient(circle at calc(100% - 8px) 8px, var(--t-page) var(--hole), transparent calc(var(--hole) + 0.7px)),
-    radial-gradient(circle at 8px calc(100% - 8px), var(--t-page) var(--hole), transparent calc(var(--hole) + 0.7px)),
-    radial-gradient(circle at 50% calc(100% + 6px), var(--t-page) var(--hole), transparent calc(var(--hole) + 0.7px)),
-    radial-gradient(circle at calc(100% - 8px) calc(100% - 8px), var(--t-page) var(--hole), transparent calc(var(--hole) + 0.7px));
+    radial-gradient(circle at 8px 8px, var(--hole-bg, var(--t-page)) var(--hole), transparent calc(var(--hole) + 0.7px)),
+    radial-gradient(circle at 50% -6px, var(--hole-bg, var(--t-page)) var(--hole), transparent calc(var(--hole) + 0.7px)),
+    radial-gradient(circle at calc(100% - 8px) 8px, var(--hole-bg, var(--t-page)) var(--hole), transparent calc(var(--hole) + 0.7px)),
+    radial-gradient(circle at 8px calc(100% - 8px), var(--hole-bg, var(--t-page)) var(--hole), transparent calc(var(--hole) + 0.7px)),
+    radial-gradient(circle at 50% calc(100% + 6px), var(--hole-bg, var(--t-page)) var(--hole), transparent calc(var(--hole) + 0.7px)),
+    radial-gradient(circle at calc(100% - 8px) calc(100% - 8px), var(--hole-bg, var(--t-page)) var(--hole), transparent calc(var(--hole) + 0.7px));
 }
 
 .cloth {
@@ -130,19 +130,23 @@
   font-weight: 700;
 }
 
-/* The same table as one panel among others (the home page). Its balls are 15px, so its pockets are too. */
+/* The same table at the top of a card (the home page): the title and the tally on the left, the balls on the
+   right. Its balls are 15px, so its pockets are too. */
 .compact {
-  min-height: 520px;
-  padding: 44px 40px;
+  align-items: flex-start;
+  min-height: 228px;
+  padding: 40px 44px;
+  border-radius: 20px;
   --hole: 31px;
+  --hole-bg: var(--t-card);
 }
 
 .compact .tally {
-  left: calc(50% + 48px);
-  right: 56px;
-  bottom: 22px;
+  left: 44px;
+  right: auto;
+  bottom: 30px;
+  justify-content: flex-start;
   min-width: 0;
-  text-align: right;
 }
 
 .compact .grip {
@@ -474,9 +478,8 @@
 
   /* Still wide enough to play across. */
   .compact {
-    align-items: center;
-    min-height: 520px;
-    padding: 44px 40px;
+    min-height: 228px;
+    padding: 40px 44px;
     --upright: 0;
   }
 
@@ -496,8 +499,9 @@
   }
 
   .compact .tally {
-    justify-content: flex-end;
+    justify-content: flex-start;
     padding: 0;
+    text-align: left;
   }
 
   .roomHead,
@@ -511,10 +515,9 @@
 @media (max-width: 760px) {
   /* No room to break here: what you can play comes first. */
   .compact {
-    align-items: flex-start;
     min-height: 0;
-    padding: 48px 24px 44px;
-    --hole: 28px;
+    padding: 32px 24px 28px;
+    --hole: 24px;
   }
 
   .compact .cloth,

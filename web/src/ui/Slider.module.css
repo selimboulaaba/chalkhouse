@@ -50,6 +50,8 @@
 .horizontal .area {
   height: 36px;
   width: 100%;
+  /* A swipe up or down that starts on a slider still scrolls. */
+  touch-action: pan-y;
 }
 
 .vertical .area {

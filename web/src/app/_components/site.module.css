@@ -104,11 +104,6 @@
   background: var(--hover);
 }
 
-/* The player's ball fills the button; on the tab bar it has to fit a lower one. */
-.navAvatar {
-  --avatar-ring: transparent;
-}
-
 .navActive {
   color: var(--text);
 }
@@ -124,10 +119,10 @@
   margin-top: auto;
 }
 
-/* The ball can be as red as the button: keep the two apart. */
+/* The ball can be as red as the button: a ring keeps the two apart. */
 .navActive .navAvatar {
   border-radius: 50%;
-  background: var(--bg);
+  box-shadow: 0 0 0 2px var(--on-solid);
 }
 
 @media (max-width: 860px), (max-height: 520px) {
@@ -168,30 +163,33 @@
     z-index: 50;
     inset: auto 0 0;
     flex-direction: row;
-    justify-content: space-around;
+    align-items: stretch;
+    justify-content: center;
     gap: 0;
     height: calc(var(--tabbar) + env(safe-area-inset-bottom));
     padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
     background: var(--t-rail);
+    /* Cards scroll under it in the same color. */
+    border-top: 1px solid var(--line);
   }
 
   .navLink {
-    gap: 2px;
-    /* Five across, down to the narrowest phones. */
-    flex: 1;
+    justify-content: center;
+    gap: 3px;
+    /* Five across, down to the narrowest phones, and together in the middle of a tablet. */
+    flex: 0 1 120px;
     width: auto;
-    max-width: 84px;
+    min-width: 0;
     padding: 0;
+    /* The Text size setting can't make a label wider than its button. */
+    font-size: min(var(--fs-00), 4.3vw);
+    white-space: nowrap;
   }
 
   .navBall {
-    width: 52px;
+    width: 56px;
     height: 34px;
     border-radius: 17px;
-  }
-
-  .navAvatar {
-    scale: 0.75;
   }
 }
 
@@ -224,14 +222,14 @@
 
   .navLink {
     flex-direction: row;
-    justify-content: center;
-    align-self: stretch;
-    gap: 8px;
-    max-width: 150px;
+    flex-basis: 150px;
+    gap: 6px;
   }
 
   .navBall {
-    width: 44px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
   }
 }
 

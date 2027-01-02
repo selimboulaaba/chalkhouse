@@ -10,11 +10,14 @@ import { resolveTheme } from '@/lib/theme';
 import { Wallet } from './Wallet';
 import styles from './site.module.css';
 
-/** Every page has one button, here and nowhere else in the header. Profile shows the player's own ball. Signing out is in Settings. */
+/**
+ * Every page has one button, here and nowhere else in the header. Signing out is in Settings.
+ * In order of use: a game, who to play it with, then your things (the shop sells what the profile wears), and settings last.
+ */
 const NAV = [
   { href: '/home', label: 'Play', icon: <IconHome size={22} /> },
-  { href: '/shop', label: 'Shop', icon: <IconShop size={22} /> },
   { href: '/friends', label: 'Friends', icon: <IconUsers size={22} /> },
+  { href: '/shop', label: 'Shop', icon: <IconShop size={22} /> },
   { href: '/profile', label: 'Profile', icon: null },
   { href: '/settings', label: 'Settings', icon: <IconSettings size={22} /> },
 ];
@@ -77,7 +80,8 @@ function HeaderNav() {
                 aria-current={active ? 'page' : undefined}
               >
                 <span className={styles.navBall}>
-                  {n.icon ?? <Avatar avatar={user.avatar} name={user.username} size={40} decorative className={styles.navAvatar} />}
+                  {/* The player's ball, without the hat: a hat pushes the ball off the middle of the button. */}
+                  {n.icon ?? <Avatar avatar={{ ...user.avatar, hat: 'none' }} name={user.username} size={26} decorative className={styles.navAvatar} />}
                 </span>
                 {n.label}
               </Link>

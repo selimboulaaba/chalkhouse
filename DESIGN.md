@@ -36,16 +36,19 @@ Components use only those, so they work on any surface in both themes. Every tex
 
 ## Shape and motion
 
-- Panels 28px, fields 16px, everything you press is a capsule or a circle. Only floating things cast a shadow.
+- Panels 28px, fields 16px, everything you press is a capsule or a circle. The one exception is a choice that is
+  drawn (`TileChoice`, 18px tiles): a rack for a game, the spread of the aim for a bot level. Only floating things cast a shadow.
 - Motion answers the player: buttons deepen on hover, balls roll. `prefers-reduced-motion` is respected.
-- The landing hero and the bot panel on the home page (`HeroTable.tsx`) are playable tables. On the home page the rack is
-  the chosen game's, and on phones there are no balls, only the choices. Mark an element `data-cushion` and balls bounce off it.
+- The landing hero and the top of the bot panel on the home page (`HeroTable.tsx`) are playable tables. On the home page
+  the rack is the chosen game's, and on phones there are no balls, only the title. Mark an element `data-cushion` and balls bounce off it.
 
 ## Layout
 
 - Signed in: ball nav in a left rail (`data-rail`); at 860px and below, a bottom tab bar.
 - Signed out: a plain top bar. `data-ground="red"` on `<main>` recolors the header.
   Next keeps pages you left in the document, hidden: any `:has()` that looks at the page must skip `display: none`.
+- Home: who to play on top (the bot, and the red panel with friends, your own room and a friend's code), what is going on
+  below. The two top panels are as tall as each other. At 760px and below a switch shows one of the two.
 - HUD: capsules along the edges, center clear. The active player's plate turns red.
 - Touch: everything you press is at least 44px. Sizes of thumb controls are multiplied by `--tk` (the Button size setting),
   and `data-lefty` on the HUD swaps the two sides. Upright, nothing may cover the cue ball while aiming.

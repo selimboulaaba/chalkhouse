@@ -1,4 +1,4 @@
-/* Toggle, SegmentedControl, ColorSwatchPicker */
+/* Toggle, SegmentedControl, TileChoice, ColorSwatchPicker */
 
 .row {
   display: flex;
@@ -151,6 +151,74 @@
   min-height: 32px;
   padding: 0 14px;
   font-size: var(--fs-00);
+}
+
+/* Tiles: options that are easier to tell apart drawn than named. */
+.tiles {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 6px 12px;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: var(--well);
+  color: var(--text);
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+
+.tile:hover {
+  background: var(--well-hi);
+}
+
+.tile:active {
+  transform: scale(0.97);
+  transition-duration: 60ms;
+}
+
+.tile[aria-checked="true"] {
+  background: var(--pick);
+  color: var(--on-pick);
+}
+
+.tileArt,
+.tileArt svg {
+  display: block;
+  max-width: 100%;
+}
+
+.tileText {
+  display: grid;
+  gap: 1px;
+}
+
+.tileLabel {
+  font-size: var(--fs-1);
+  font-weight: 700;
+}
+
+.tileNote {
+  color: var(--text-2);
+  font-size: var(--fs-00);
+}
+
+.tile[aria-checked="true"] .tileNote {
+  color: inherit;
 }
 
 /* Color swatches: solid balls. */

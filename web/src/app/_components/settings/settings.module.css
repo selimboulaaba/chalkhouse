@@ -145,9 +145,13 @@
 .content {
   min-width: 0;
   min-height: 0;
+  padding: 4px 10px 4px 4px;
+}
+
+/* Only in a dialog: on the settings page this would keep the page itself from scrolling. */
+.panelFill > .content {
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 10px 4px 4px;
 }
 
 .content:focus-visible {

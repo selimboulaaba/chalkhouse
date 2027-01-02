@@ -16,6 +16,8 @@ export { Slider } from './Slider';
 export type { SliderProps } from './Slider';
 export { SegmentedControl } from './SegmentedControl';
 export type { SegmentedControlProps, SegmentOption } from './SegmentedControl';
+export { TileChoice } from './TileChoice';
+export type { TileChoiceProps, TileOption } from './TileChoice';
 export { Tabs } from './Tabs';
 export type { TabsProps, TabItem } from './Tabs';
 export { Dialog } from './Dialog';

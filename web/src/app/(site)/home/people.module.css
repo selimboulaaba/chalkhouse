@@ -1,0 +1,221 @@
+/* Beside the bot panel it is a column; on its own row it is wide and puts the forms next to the friends. */
+.panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+}
+
+.inner {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "head" "friends" "create" "join";
+  /* As tall as the bot panel: what is left over goes between the parts. */
+  align-content: space-between;
+  gap: 24px 40px;
+  padding: 32px;
+}
+
+.head {
+  grid-area: head;
+}
+
+.head p {
+  margin-top: 10px;
+  color: var(--text-2);
+  text-wrap: balance;
+}
+
+.title {
+  font-size: clamp(1.75rem, 2.4vw, 2.125rem);
+  line-height: 1.05;
+}
+
+.label {
+  font-family: var(--font-ui);
+  font-size: var(--fs-0);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+/* ---------- Friends ---------- */
+.friends {
+  grid-area: friends;
+}
+
+.friendsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: var(--fs-0);
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.more:hover {
+  text-decoration: underline;
+}
+
+/* Room for a finger. */
+.more::after {
+  content: "";
+  position: absolute;
+  inset: -10px -8px;
+}
+
+.mates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 4px;
+  /* The balls line up with the text above, not the edges of their buttons. */
+  margin: 8px -8px 0;
+}
+
+.mates[aria-busy] {
+  min-height: 126px;
+}
+
+.mate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 10px 4px 8px;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-00);
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+
+button.mate,
+a.mate {
+  cursor: pointer;
+}
+
+button.mate:hover:not(:disabled),
+a.mate:hover {
+  background: var(--well);
+}
+
+button.mate:disabled {
+  cursor: progress;
+}
+
+.mate[data-off] > :first-child {
+  opacity: 0.5;
+}
+
+.mateName {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.mateDo {
+  display: grid;
+  place-items: center;
+  min-height: 24px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  background: var(--solid);
+  color: var(--on-solid);
+  font-weight: 700;
+}
+
+.mateNote {
+  display: grid;
+  place-items: center;
+  min-height: 24px;
+  color: var(--text-2);
+}
+
+.add {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--well);
+}
+
+a.mate:hover .add {
+  background: var(--well-hi);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.noMates {
+  display: grid;
+  gap: 14px;
+  margin-top: 4px;
+  color: var(--text-2);
+}
+
+/* ---------- Rooms ---------- */
+.create {
+  grid-area: create;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.note {
+  color: var(--text-2);
+  font-size: var(--fs-0);
+}
+
+.join {
+  grid-area: join;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+/* Lines up with the field, under its label. */
+.joinBtn {
+  margin-top: 28px;
+  min-height: 52px;
+}
+
+@container (min-width: 640px) {
+  .inner {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "head head" "friends create" "join create";
+  }
+
+  .join {
+    align-self: end;
+  }
+}
+
+@container (max-width: 400px) {
+  .inner {
+    padding: 28px 20px 20px;
+  }
+}
