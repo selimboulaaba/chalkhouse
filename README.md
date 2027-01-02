@@ -88,8 +88,8 @@ Create a room on the home page and give it a name. Every room has three tables: 
 
 - **Private** rooms open with their code, their link or an invite. **Public** rooms are listed on the home page and any
   signed-in player can walk in. The host can switch between the two at any time.
-- Walk up to a free table and press E: pick the game, sabotage on or off, and who plays: alone, against the bot, 1 vs 1 or
-  2 vs 2. The sign above each table says what's going on there.
+- Walk up to a free table and press E: pick the game, sabotage on or off, and who plays: alone, 1 vs 1 or
+  2 vs 2, with or without bots. The sign above each table says what's going on there.
 - At a table that waits for players, take a free place on either side. If somebody practices there, ask to join; they
   have to accept, and then a new rack starts. During a rack you can watch, or wait in line for the next one.
 - After a rack, play again, change the game or leave the table. The next rack starts after 25 seconds, or as soon as

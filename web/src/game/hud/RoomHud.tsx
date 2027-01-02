@@ -68,20 +68,15 @@ const useMySeat = () => {
 
 // ---------------------------------------------------------------- The panel of a table
 
-/** "bot" is 1 vs 1 with the bot on the other side. */
-type Who = TableMode | "bot";
-
-const MODES: { value: Who; label: string }[] = [
+const MODES: { value: TableMode; label: string }[] = [
   { value: "alone", label: "Alone" },
-  { value: "bot", label: "Bot" },
   { value: "singles", label: "1 vs 1" },
   { value: "doubles", label: "2 vs 2" },
 ];
 
-const MODE_TEXT: Record<Who, string> = {
-  bot: "1 vs 1 against the house bot. It starts right away, and somebody who joins later takes the bot's place.",
+const MODE_TEXT: Record<TableMode, string> = {
   alone: "Practice. You take every shot, and it pays no chips.",
-  singles: "Starts as soon as somebody joins you.",
+  singles: "You against one other player. A bot can take the other side until somebody wants to play the next rack.",
   doubles: "Partners take turns at the table. Bots can take the places nobody has, and people can take over from them at any time.",
 };
 
@@ -105,15 +100,17 @@ function Setup({ info, change, onDone }: { info: TableInfo; change?: boolean; on
   const [rules, setRules] = useState<Rules>(choices.includes(liked) ? liked : choices[0]);
   const bots = useBots(info);
   const company = useHall((s) => s.people.filter(isHuman).length > 1);
-  const [who, setWho] = useState<Who>(change ? (bots > 0 && info.mode === "singles" ? "bot" : info.mode) : company ? "singles" : "bot");
-  const mode: TableMode = who === "bot" ? "singles" : who;
-  const [fill, setFill] = useState(change ? bots > 0 : !company);
+  const [mode, setMode] = useState<TableMode>(change ? info.mode : "singles");
+  // Alone in the room, a game starts right away: bots take the free places.
+  const [fill, setFill] = useState(change && info.mode !== "alone" ? bots > 0 : !company);
   const [level] = useLevelPref();
-  const withBots = who === "bot" || (who === "doubles" && fill);
   const [sabotage, setSabotage] = useState(change ? info.sabotage : sabotageOn());
   // Nobody can be left without a place.
   const people = players(info).length - bots;
-  const fits = (m: Who) => !change || people <= (m === "alone" || m === "bot" ? 1 : 2 * perSide(m));
+  const room = (m: TableMode) => (m === "alone" ? 1 : 2 * perSide(m));
+  const fits = (m: TableMode) => !change || people <= room(m);
+  const canFill = mode !== "alone" && people < room(mode);
+  const withBots = canFill && fill;
   return (
     <div className={styles.setup}>
       <div className={styles.field}>
@@ -128,10 +125,10 @@ function Setup({ info, change, onDone }: { info: TableInfo; change?: boolean; on
       </div>
       <div className={styles.field}>
         <span className={styles.label}>Players</span>
-        <SegmentedControl<Who> aria-label="Players" fullWidth options={MODES.map((m) => ({ ...m, disabled: !fits(m.value) }))} value={who} onChange={setWho} />
-        <p className={styles.note}>{MODE_TEXT[who]}</p>
+        <SegmentedControl<TableMode> aria-label="Players" fullWidth options={MODES.map((m) => ({ ...m, disabled: !fits(m.value) }))} value={mode} onChange={setMode} />
+        <p className={styles.note}>{MODE_TEXT[mode]}</p>
       </div>
-      {who === "doubles" && <Toggle label="Fill up with bots" description="Off: wait for people. You can still add a bot later." checked={fill} onChange={setFill} alignEnd />}
+      {canFill && <Toggle label={mode === "singles" ? "Play against a bot" : "Fill up with bots"} description="Off: wait for people. You can still add a bot later." checked={fill} onChange={setFill} alignEnd />}
       {withBots && <LevelPicker />}
       {mode !== "alone" && <Toggle label="Sabotage" description="Players may use items to ruin each other's shots." checked={sabotage} onChange={setSabotage} alignEnd />}
       <Button
