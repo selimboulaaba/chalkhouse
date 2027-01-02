@@ -9,15 +9,23 @@ import { BUILD_ID } from './update';
 
 /** After the page has loaded what it needs itself. */
 const FIRST_TRY_MS = 5_000;
-const NEXT_TRY_MS = 30_000;
+const NEXT_TRY_MS = 5_000;
+const GAME = '/play/solo';
 
 /** What the game loads that isn't part of the build. Anyone can wear anyone's clothes, so every character. */
 const FILES = [...CHARACTERS.map((c) => characterUrl(c.id)), animationsUrl('m'), animationsUrl('w'), '/sounds/room.pack'];
 
-/** About 10 MB: only for people who came to stay, and not when they asked to save data. */
-function wanted(): boolean {
+/** About 10 MB: only for people who came to stay or play the bot, and not when they asked to save data. */
+async function wanted(): Promise<boolean> {
   const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
-  return !connection?.saveData && (isInstalled() || !!useSession.getState().user);
+  if (connection?.saveData) return false;
+  const { pathname } = window.location;
+  if (pathname === GAME) return true;
+  // An online game needs the connection for itself.
+  if (pathname.startsWith('/play/')) return false;
+  if (isInstalled() || useSession.getState().user) return true;
+  // They played the bot before: an earlier build is saved (public/sw.js), and this one replaces it.
+  return (await caches.keys()).some((key) => key.startsWith('game-'));
 }
 
 /** Returns the cleanup. */
@@ -28,19 +36,21 @@ export function startOffline(): () => void {
   let timer: ReturnType<typeof setTimeout>;
   let stopped = false;
 
-  const save = (registration: ServiceWorkerRegistration) => {
+  const save = async (registration: ServiceWorkerRegistration) => {
+    const want = await wanted().catch(() => false);
+    if (stopped) return;
     const worker = registration.active;
-    // Not the last build's worker, and not while an online game needs the connection.
-    if (worker?.scriptURL.endsWith(script) && wanted() && !window.location.pathname.startsWith('/play/')) {
+    // Not the last build's worker.
+    if (want && worker?.scriptURL.endsWith(script)) {
       worker.postMessage({ type: 'save-game', files: FILES });
       return;
     }
-    timer = setTimeout(() => save(registration), NEXT_TRY_MS);
+    timer = setTimeout(() => void save(registration), NEXT_TRY_MS);
   };
   navigator.serviceWorker
     .register(script)
     .then((registration) => {
-      if (!stopped) timer = setTimeout(() => save(registration), FIRST_TRY_MS);
+      if (!stopped) timer = setTimeout(() => void save(registration), FIRST_TRY_MS);
     })
     .catch(() => {
       // Only playing offline is missing then.
