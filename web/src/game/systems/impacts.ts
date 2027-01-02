@@ -56,6 +56,9 @@ const THINGS: Record<PropKind, Thing> = {
   magazine: { layers: [{ voice: "book", gain: 0.8, rate: 0.9 }, { voice: "paper", gain: 0.25 }], weight: 0.15, as: "soft" },
   tape: { layers: [{ voice: "plastic", gain: 0.8 }], weight: 0.2, as: "plastic" },
   cue: { layers: [{ voice: "stick", gain: 0.6, rate: 0.5 }], weight: 0.45, as: "wood" },
+  die: { layers: [{ voice: "plastic", gain: 0.5, rate: 1.7 }, { voice: "pebble", gain: 0.4 }], weight: 0.1, as: "plastic" },
+  eightball: { layers: [{ voice: "plastic", gain: 0.7, rate: 0.8 }, { voice: "ball", gain: 0.3, rate: 0.7 }], weight: 0.35, as: "plastic" },
+  can: { layers: [{ voice: "metal", gain: 0.6, rate: 1.5 }, { voice: "brass", gain: 0.15, rate: 0.7 }], weight: 0.08, as: "metal" },
 };
 
 /** Speed (m/s) at which a hit is as loud as it gets. */

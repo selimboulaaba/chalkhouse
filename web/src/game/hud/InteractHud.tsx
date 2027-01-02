@@ -27,6 +27,7 @@ export function InteractHud() {
   const target = useRoom((s) => s.target);
   const holding = useRoom((s) => s.holding);
   const chalk = useRoom((s) => s.heldId?.startsWith("chalk") ?? false);
+  const eightball = useRoom((s) => s.heldId?.startsWith("eightball") ?? false);
   const drinks = useRoom((s) => (s.heldId?.startsWith("bottle") ? SIPS - (s.sips[s.heldId] ?? 0) : -1));
   const chalking = useRoom((s) => s.chalking);
   const smoking = useRoom((s) => s.smoking);
@@ -62,6 +63,13 @@ export function InteractHud() {
                 <>
                   <Kbd>{k("chalk")}</Kbd>
                   <span>Chalk your cue</span>
+                  <span className={styles.divider} />
+                </>
+              )}
+              {eightball && (
+                <>
+                  <Kbd>{k("chalk")}</Kbd>
+                  <span>Ask the 8-ball</span>
                   <span className={styles.divider} />
                 </>
               )}

@@ -65,6 +65,9 @@ const jukeboxFront = () => ({
 export let JUKEBOX_FRONT = jukeboxFront();
 
 /** West wall: cue rack and the abacus scoreboard. */
+/** Brass bell on the counter, between two stools so you can get to it. */
+export const BELL = { x: BAR.x - 0.15, y: BAR.top, z: 0.24 };
+
 export const CUE_RACK = { z: -0.6, w: 1.3, ledgeY: 0.3 };
 export const SCOREBOARD = { z: 1.35, y: 1.75, w: 1.5 };
 
@@ -190,6 +193,7 @@ const furnitureColliders = (): ColliderBox[] => {
   { x: BAR.x, y: BAR.top / 2, z: BAR.z, hx: BAR.hx + 0.05, hy: BAR.top / 2, hz: BAR.hz + 0.05 },
   { x: BAR.backX, y: 0.45, z: BAR.z, hx: 0.23, hy: 0.45, hz: 1.9 },
   { x: W - 0.11, y: 1.65, z: BAR.z, hx: 0.11, hy: 0.75, hz: 1.8, on: "glass" },
+  { x: BELL.x, y: BELL.y + 0.03, z: BELL.z, hx: 0.04, hy: 0.03, hz: 0.04, on: "metal" },
   // Sofa: seat, back, arms
   { x: S.x, y: S.seat / 2, z: S.z + 0.06, hx: S.w / 2, hy: S.seat / 2, hz: S.d / 2 - 0.06, on: "soft" },
   { x: S.x, y: 0.62, z: S.z - S.d / 2 + 0.12, hx: S.w / 2, hy: 0.24, hz: 0.12, on: "soft" },
@@ -227,7 +231,7 @@ export const STOOL_COLLIDERS = BAR.stoolZ.map((z) => ({ x: BAR.stoolX, z, hh: BA
 
 // ---------------------------------------------------------------- props
 
-export type PropKind = "bottle" | "paper" | "rubber" | "chalk" | "cushion" | "tv" | "dart" | "coaster" | "magazine" | "tape" | "cue";
+export type PropKind = "bottle" | "paper" | "rubber" | "chalk" | "cushion" | "tv" | "dart" | "coaster" | "magazine" | "tape" | "cue" | "die" | "eightball" | "can";
 
 export type PropSpawn = {
   id: string;
@@ -248,16 +252,58 @@ const PI = Math.PI;
 /** Half the length of a dart, and how deep its point goes into the board. */
 export const DART = { half: 0.075, depth: 0.012 };
 export const CUE_STICK = 1.42;
+/** Edge of a die, a big one. */
+export const DIE = 0.04;
+export const EIGHTBALL_R = 0.05;
 const RACK_WOODS: RoomMatKey[] = ["walnut", "ivory", "walnutDark", "walnut", "leatherDark", "ivory", "walnutDark", "walnut"];
+/** Distance between cans that stand side by side, and their height. */
+export const CAN = { r: 0.033, h: 0.12, gap: 0.068 };
+const CAN_SKINS: RoomMatKey[] = ["leather", "rubber", "leather", "chalk", "rubber", "leather"];
 const TAPE_SKINS: RoomMatKey[] = ["jukeGrille", "leather", "jukeGrille", "fabric", "jukeGrille"];
+
+/** Where the bottles stand (their feet) and what they're made of. New ones go last: the number is their name online. */
+const bottles = (): [RoomMatKey, number, number, number][] => {
+  const { coffee: C } = LOUNGE;
+  const bar = (glass: RoomMatKey, back: number, z: number): [RoomMatKey, number, number, number] => [glass, BAR.x - back, counterY, z];
+  const rail = (glass: RoomMatKey, x: number): [RoomMatKey, number, number, number] => [glass, x, DRINK_RAIL.y, -D + 0.12];
+  return [
+    bar("glassAmber", 0.12, -1.0),
+    bar("glassGreen", 0.08, -0.72),
+    bar("glassAmber", 0.14, 1.25),
+    rail("glassGreen", -0.9),
+    bar("glassAmber", 0.16, -1.36),
+    bar("glassClear", 0.05, -1.2),
+    bar("glassBlue", 0.04, -0.58),
+    bar("glassBlue", 0.05, 1.02),
+    bar("glassClear", 0.05, 1.42),
+    rail("glassClear", -1.75),
+    rail("glassAmber", 0.1),
+    rail("glassGreen", 1.25),
+    rail("glassBlue", 1.85),
+    ["glassAmber", C.x + 0.43, C.h, C.z - 0.16],
+    // On the floor by the sofas of the hall, at the end nearest the middle of the room
+    ...BENCHES.map((b, i): [RoomMatKey, number, number, number] => [i % 2 ? "glassGreen" : "glassAmber", b.x, 0, b.z - Math.sign(b.z) * (b.w / 2 + 0.14)]),
+  ];
+};
+
+/** Three cans, two on top of them, and one on top of those. */
+const cans = (): PropSpawn[] =>
+  [[0, 0], [1, 0], [2, 0], [0.5, 1], [1.5, 1], [1, 2]].map(([side, row], i) => ({
+    id: `can-${i + 1}`,
+    kind: "can",
+    skin: CAN_SKINS[i],
+    pos: [BAR.x + 0.05, counterY + CAN.h * (row + 0.5), 1.9 + side * CAN.gap],
+    detail: true,
+  }));
 
 const propSpawns = (): PropSpawn[] => {
   const { sofa: S, coffee: C } = LOUNGE;
   return [
-  { id: "bottle-1", kind: "bottle", skin: "glassAmber", pos: [BAR.x - 0.12, counterY + 0.135, -1.0] },
-  { id: "bottle-2", kind: "bottle", skin: "glassGreen", pos: [BAR.x - 0.08, counterY + 0.135, -0.72] },
-  { id: "bottle-3", kind: "bottle", skin: "glassAmber", pos: [BAR.x - 0.14, counterY + 0.135, 1.25] },
-  { id: "bottle-4", kind: "bottle", skin: "glassGreen", pos: [-0.9, DRINK_RAIL.y + 0.135, -D + 0.12] },
+  ...bottles().map(([skin, x, y, z], i): PropSpawn => ({ id: `bottle-${i + 1}`, kind: "bottle", skin, pos: [x, y + 0.135, z] })),
+  ...cans(),
+  { id: "die-1", kind: "die", pos: [C.x + 0.02, C.h + DIE / 2, C.z + 0.14], rot: [0, 0.4, 0] },
+  { id: "die-2", kind: "die", pos: [C.x + 0.1, C.h + DIE / 2, C.z + 0.2], rot: [PI / 2, 0, 0.9] },
+  { id: "eightball-1", kind: "eightball", pos: [C.x - 0.4, C.h + EIGHTBALL_R, C.z + 0.14] },
   { id: "paper-1", kind: "paper", pos: [C.x + 0.28, C.h + 0.046, C.z + 0.08] },
   { id: "paper-2", kind: "paper", pos: [C.x - 0.2, C.h + 0.046, C.z - 0.1] },
   { id: "paper-3", kind: "paper", pos: [BIN.x - 0.6, 0.046, BIN.z + 0.35] },
@@ -332,5 +378,8 @@ export const PROP_LABELS: Record<PropKind, string> = {
   magazine: "magazine",
   tape: "tape",
   cue: "house cue",
+  die: "die",
+  eightball: "magic 8-ball",
+  can: "can",
 };
 

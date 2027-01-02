@@ -36,8 +36,11 @@ import { smashTv } from "../items/fx";
 import { STARTLE_TIME } from "../items/mood";
 import {
   BIN,
+  CAN,
   CUE_STICK,
   DART,
+  DIE,
+  EIGHTBALL_R,
   FURNITURE_COLLIDERS,
   PLAYER_BOUNDS,
   PROP_LABELS,
@@ -48,6 +51,7 @@ import {
   type PropSpawn,
 } from "./layout";
 import { dartScore, flyDart } from "./darts";
+import { dieUp } from "./dice";
 import { usePeople } from "../usePeople";
 import { BallBodies, CharacterBody, ballOf, slotOf } from "./Hitboxes";
 import { hitBall, PROP_MASS } from "./ballHits";
@@ -75,6 +79,8 @@ const STRANDED_LINGER = 4;
 const BIN_LINGER = 2.5;
 /** The HUD says the TV is on its stand, so a dropped one goes back there. */
 const TV_LINGER = 8;
+/** A die has to lie still this long (seconds) before it counts. */
+const DIE_STILL = 0.25;
 /** Arm's reach used to decide whether a resting prop is still reachable. */
 const REACH = 1.4;
 /** Seconds before the bar finds another TV after one was smashed. */
@@ -171,6 +177,12 @@ function PropCollider({ kind }: { kind: PropSpawn["kind"] }) {
       return <CuboidCollider name={name} args={[TAPE.w / 2, TAPE.h / 2, TAPE.d / 2]} mass={PROP_MASS.tape} friction={0.6} restitution={0.2} />;
     case "cue":
       return <CapsuleCollider name={name} args={[CUE_STICK / 2 - 0.013, 0.013]} mass={PROP_MASS.cue} friction={0.6} restitution={0.3} />;
+    case "die":
+      return <CuboidCollider name={name} args={[DIE / 2, DIE / 2, DIE / 2]} mass={PROP_MASS.die} friction={0.5} restitution={0.35} />;
+    case "eightball":
+      return <BallCollider name={name} args={[EIGHTBALL_R]} mass={PROP_MASS.eightball} friction={0.7} restitution={0.4} />;
+    case "can":
+      return <CylinderCollider name={name} args={[CAN.h / 2, CAN.r]} mass={PROP_MASS.can} friction={0.6} restitution={0.2} />;
     case "tv":
       return <CuboidCollider name={name} args={[TV.w / 2, TV.h / 2, TV.d / 2]} mass={PROP_MASS.tv} friction={0.8} restitution={0.12} />;
   }
@@ -189,10 +201,13 @@ const DAMPING: Record<PropSpawn["kind"], [number, number]> = {
   magazine: [0.4, 1.5],
   tape: [0.05, 0.8],
   cue: [0.05, 0.8],
+  die: [0.1, 0.4],
+  eightball: [0.15, 1.5],
+  can: [0.1, 0.8],
 };
 
 /** Half the length of the long ones (m): their ends hit harder than their middle. */
-const REACHES: Partial<Record<PropSpawn["kind"], number>> = { cue: CUE_STICK / 2, tv: TV.w / 2, bottle: BOTTLE.h / 2, magazine: MAGAZINE.d / 2, tape: TAPE.d / 2, dart: DART.half };
+const REACHES: Partial<Record<PropSpawn["kind"], number>> = { cue: CUE_STICK / 2, tv: TV.w / 2, bottle: BOTTLE.h / 2, magazine: MAGAZINE.d / 2, tape: TAPE.d / 2, dart: DART.half, can: CAN.h / 2 };
 
 /** How fast it came in, straight at what it hit: the bounce has already changed its velocity. */
 function speedInto(p: PropEntry, normal: { x: number; y: number; z: number }): number {
@@ -279,6 +294,7 @@ function Prop({ spawn, shadows }: { spawn: PropSpawn; shadows: boolean }) {
         touching: 0,
         contacts: new Map(),
         flying: false,
+        rolled: -1,
         mount: spawn.mounted ? { pos: spawnPos, rot: spawnRot } : null,
         mounts: !!spawn.mounted,
         solid: true,
@@ -476,6 +492,15 @@ function PropRules() {
         roomToast(n === 1 ? "In the bin!" : `In the bin! ${n} so far`);
         p.respawnIn = BIN_LINGER;
         continue;
+      }
+      if (p.rolled >= 0) {
+        p.rolled = p.lastSpeed < 0.03 && p.spin.length() < 0.3 ? p.rolled + dt : 0;
+        if (p.rolled > DIE_STILL) {
+          p.rolled = -1;
+          const n = dieUp(p.body.rotation());
+          roomToast(n ? `You rolled a ${n}` : "It landed crooked. Roll again");
+          if (n) propSync.note(p, "move", { on: "rolled", v: n });
+        }
       }
       // Never leave anything lying on a pool table.
       p.tableTime = aboveTable(t) ? p.tableTime + dt : 0;

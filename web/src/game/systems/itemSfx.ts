@@ -184,6 +184,14 @@ function popCap(at: SoundSpot): void {
   sound("fizz", 0.12, { ...at, delay: 0.04 }, { rate: 1.3 });
 }
 
+/** The bell on the bar: one clear note, with the overtones of a struck dome on top. */
+export function ringBell(at: SoundSpot): void {
+  sound("brass", 0.2, at, { rate: 1.5 });
+  const o = open(at.delay);
+  if (!o) return;
+  for (const [freq, level, dur] of [[2093, 0.12, 1.8], [2101, 0.07, 1.6], [5650, 0.04, 0.7], [10400, 0.015, 0.25]]) tone(o, 0, [freq], level * at.gain, dur, { attack: 0.002 });
+}
+
 /** Wheel on flint, and the gas catches. */
 function lighter(at: SoundSpot): void {
   sound("pebble", 0.5, at, { rate: 1.7 });
@@ -200,12 +208,16 @@ export function breathe(at: SoundSpot): void {
 }
 
 function beat({ who, what }: GameEvents["gesture:beat"]): void {
-  const p = what === "clap" || what === "slap" || what === "cap" ? who.hand.pos : who.mouth;
+  const p = what === "clap" || what === "slap" || what === "cap" || what === "rattle" ? who.hand.pos : who.mouth;
   const at = heardAt(p.x, p.y, p.z);
   if (what === "clap") clap(at);
   else if (what === "slap") sound("body", 0.35, at, { rate: 1.9 });
   else if (what === "gulp") gulp(at);
   else if (what === "cap") popCap(at);
+  else if (what === "rattle") {
+    sound("plastic", 0.25, at, { rate: 1.1 });
+    sound("splash", 0.06, at, { rate: 1.8 });
+  }
   else lighter(at);
 }
 

@@ -21,9 +21,12 @@ export const PROP_MASS: Record<PropKind, number> = {
   magazine: 0.15,
   tape: 0.2,
   cue: 0.5,
+  die: 0.03,
+  eightball: 0.25,
+  can: 0.05,
 };
 /** How springy each one is against a ball. */
-const BOUNCE: Partial<Record<PropKind, number>> = { rubber: 0.8, bottle: 0.5, cushion: 0.05, magazine: 0.1, paper: 0.1 };
+const BOUNCE: Partial<Record<PropKind, number>> = { rubber: 0.8, bottle: 0.5, cushion: 0.05, magazine: 0.1, paper: 0.1, eightball: 0.6 };
 const FRICTION = 0.25;
 /** The same prop counts again on a ball only after this long (seconds). */
 const GAP = 0.12;

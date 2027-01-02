@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import type { PropEvent } from "@/lib/types";
 import { keep } from "../../core/keep";
+import { shakeBall } from "../../core/eightball";
 import { GESTURES, startGesture, throwOf } from "../../core/gestures";
 import { twoHanded } from "../../core/hands";
 import { rt } from "../../core/runtime";
@@ -12,9 +13,10 @@ import { bodyOfSlot } from "../../core/sides";
 import { mayTouch, nameById } from "../../core/hallStore";
 import { heardAt } from "../../systems/ear";
 import { impactSound, isSurface, sound } from "../../systems/impacts";
+import { ringBell } from "../../systems/itemSfx";
 import { STARTLE_TIME } from "../items/mood";
 import { dartScore } from "./darts";
-import { BIN } from "./layout";
+import { BELL, BIN } from "./layout";
 import { layProp, mountProp, removeProp, respawnProp, roomProps, roomToast, unmountProp, useRoom, type PropEntry } from "./store";
 
 type Net = { send(msg: { t: "props"; ev: PropEvent[] }): void };
@@ -76,6 +78,8 @@ type Sender = {
 /** `on` of a prop that hit this person. */
 export const hitOn = (slot: number): string => `${HIT}${slot}`;
 const HIT = "you-";
+
+const BELL_TOP = { x: BELL.x, y: BELL.y + 0.07, z: BELL.z };
 
 const clock = () => performance.now() / 1000;
 const round = (x: number, k: number) => Math.round(x * k) / k;
@@ -413,6 +417,9 @@ class PropSync {
         if (!who || who.gesture?.item || head - e.t > STALE) return;
         who.charge = 0;
         const what = roomProps.get(e.id)?.kind ?? null;
+        // "grab" of something already in the hand: using it.
+        if (e.st === "grab" && what === "eightball" && useRoom.getState().othersHold[slot] === e.id) return shakeBall(who, e.v ?? -1, nameById(who.userId));
+        if (e.id === "bell") return startGesture(who, "grab", { at: BELL_TOP, onRelease: () => ringBell(heardAt(BELL.x, BELL.y, BELL.z)) });
         if (e.st === "grab") startGesture(who, twoHanded(what) ? "lift" : "grab", { at: e.p ? { x: e.p[0], y: e.p[1], z: e.p[2] } : null });
         else {
           const kind = throwOf(what);
@@ -475,6 +482,7 @@ class PropSync {
       roomToast(`${who} hit the bin!`);
       return sound("bin", 0.6, heardAt(BIN.x, BIN.h, BIN.z));
     }
+    if (on === "rolled") return roomToast(`${who} rolled a ${speed}`);
     if (on === "dartboard" && p.mount && p.kind === "dart") {
       roomToast(`${who}: ${dartScore(pos.x, pos.y)}`);
       return sound("board", 0.9, at);

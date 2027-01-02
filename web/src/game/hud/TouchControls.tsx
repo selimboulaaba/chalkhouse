@@ -292,6 +292,7 @@ export function TouchRight() {
         <>
           <Key action="drop">Drop</Key>
           {heldId.startsWith("chalk") && <Key action="chalk">Chalk cue</Key>}
+          {heldId.startsWith("eightball") && <Key action="chalk">Ask the 8-ball</Key>}
           {drinks > 0 && <Key action="chalk">Drink</Key>}
         </>
       )}

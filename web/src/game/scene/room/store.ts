@@ -9,7 +9,7 @@ import type { SurfaceName } from "../../systems/impacts";
 import type { Song } from "../../systems/music";
 import type { PropKind } from "./layout";
 
-export type InteractTarget = { id: string; kind: "prop" | "jukebox"; label: string };
+export type InteractTarget = { id: string; kind: "prop" | "jukebox" | "bell"; label: string };
 export type RoomToast = { id: number; text: string };
 
 type RoomStore = {
@@ -22,7 +22,7 @@ type RoomStore = {
   touched: Record<string, true>;
   /** Label of the held prop, or null. */
   holding: string | null;
-  /** You are chalking your cue, or drinking. */
+  /** You are chalking your cue, drinking, or shaking the 8-ball. */
   chalking: boolean;
   /** 0 when not charging a throw, else 0..1 of the full charge. */
   charge: number;
@@ -84,6 +84,8 @@ export type PropEntry = {
   contacts: Map<number, { x: number; y: number; z: number }>;
   /** Thrown, and hasn't hit anything yet. */
   flying: boolean;
+  /** A die somebody let go of: seconds it has been lying still, or -1 when nobody is waiting for it. */
+  rolled: number;
   /** Where it hangs or stands, out of the simulation (null: it moves freely). */
   mount: { pos: THREE.Vector3; rot: THREE.Quaternion } | null;
   /** Its place in the room is a mount. */
@@ -143,6 +145,7 @@ export function respawnProp(p: PropEntry): void {
   p.armed = false;
   p.touching = 0;
   p.flying = false;
+  p.rolled = -1;
   if (p.gone) {
     p.gone = false;
     b.setEnabled(true);

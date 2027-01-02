@@ -169,7 +169,7 @@ writes its release notes. To undo a bad release, use Instant Rollback on Vercel,
 | 1 to 5 | Take out a sabotage item, at any time. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
 | V | Voice chat in a private room: turn it on, then mute and unmute, or hold to talk |
-| R | Use what you hold: chalk your cue (there's a chalk on the drink rail and one at the cue rack), or drink from a bottle |
+| R | Use what you hold: chalk your cue (there's a chalk on the drink rail and one at the cue rack), drink from a bottle, or shake the magic 8-ball |
 | Q | Hold for the gesture wheel: move the mouse to one and let go. Tap to repeat the last one. Needs an empty right hand |
 | E | Step up to the shot when it's your turn and you're at the table, or open the panel of the table you're at |
 | T | Chat with the room |
@@ -261,8 +261,11 @@ from the shot. You get four attacks per rack, and each item has its own limit pe
 cloth and a bouncer stops the next attack. Turn **Sabotage** off on the home page for a clean game.
 
 Things in the room can be picked up and thrown too: bottles, darts (from the board, and they stick back in it), house
-cues, tapes, magazines, coasters and more. They bounce off the other player, and one that hits a **rolling** ball sends
+cues, tapes, magazines, coasters, cans and more. They bounce off the other player, and one that hits a **rolling** ball sends
 it another way. That works on every shot, your own included; in a clean game the balls stay on course. It costs nothing and earns nothing.
+
+On the coffee table there are two dice, which tell everyone what you rolled, and a magic 8-ball: pick it up and press R
+for an answer. The bar has a bell to ring and a pyramid of cans to knock over.
 
 Chalk is for your cue: pick one up and press R. The tip turns bright blue and wears off over a few shots. Your
 opponent sees it, and it doesn't change how the cue ball behaves.

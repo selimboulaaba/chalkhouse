@@ -11,11 +11,11 @@ import type { PropKind } from "../scene/room/layout";
 import { bus } from "./events";
 import type { AvatarRuntime } from "./runtime";
 
-export type GestureKind = "throw" | "toss" | "sling" | "squeeze" | "spit" | "heave" | "raise" | "click" | "whistle" | "grab" | "lift" | "draw" | "stow" | "dart" | "spear" | "flick" | "chalk" | EmoteKind;
+export type GestureKind = "throw" | "toss" | "sling" | "squeeze" | "spit" | "heave" | "raise" | "click" | "whistle" | "grab" | "lift" | "draw" | "stow" | "dart" | "spear" | "flick" | "chalk" | "shake" | EmoteKind;
 /** Just for show: gestures, a drink and a smoke (emotes.ts). */
 export type EmoteKind = "drink" | "finger" | "light" | "discard" | "clap" | "throat" | "beckon" | "thumbsUp" | "facepalm";
 /** Moments in a move that are heard or seen. */
-export type Beat = "cap" | "gulp" | "lighter" | "clap" | "slap";
+export type Beat = "cap" | "gulp" | "lighter" | "clap" | "slap" | "rattle";
 export type V3 = readonly [number, number, number];
 
 /** Thumb, index, middle, ring, little: 0 relaxed, 1 bent into a fist, a bit below 0 straight. The thumb goes on from there: -1 sticks out, 2 lies across the fingers. */
@@ -278,6 +278,22 @@ export const GESTURES: Record<GestureKind, GestureDef> = {
     ],
     body: [body(0, 0, 0, 0, 0), body(0.35, 0.05, 0.03, 0.12, 0), body(1.5, 0.05, 0.03, 0.12, 0), body(1.9, 0, 0, 0, 0)],
   },
+  // The 8-ball: four shakes, then hold it still to read the answer.
+  shake: {
+    release: 1.05, end: 1.9, cocked: 0.15, from: 0, keeps: true,
+    hand: [
+      at(0, HOLD),
+      ...[0.15, 0.37, 0.59, 0.81].flatMap((t) => [
+        key(t, [0.15, -0.1, 0.42], [-0.3, 0.3, 0.9], [0.85, 0.45, 0.2], 0.6),
+        key(t + 0.11, [0.15, -0.21, 0.43], [-0.3, 0.05, 0.95], [0.85, 0.5, 0.1], 0.6),
+      ]),
+      key(1.05, [0.1, -0.13, 0.38], [-0.4, 0.3, 0.86], [0.92, 0.3, 0.25], 0.45),
+      key(1.6, [0.1, -0.13, 0.38], [-0.4, 0.3, 0.86], [0.92, 0.3, 0.25], 0.45),
+      at(1.9, HOLD),
+    ],
+    body: [body(0, 0, 0, 0, 0), body(0.15, 0, 0.02, 0, 0), body(1.05, 0.04, 0.04, 0.1, 0), body(1.6, 0.04, 0.04, 0.1, 0), body(1.9, 0, 0, 0, 0)],
+    beats: [0.26, 0.48, 0.7, 0.92].map((t) => ({ t, what: "rattle" as const })),
+  },
   // Thumb the cap off, head back, two gulps, and the back of the hand across the mouth.
   drink: {
     release: 1.9, end: 3.1, cocked: 0.3, from: 0, keeps: true,
@@ -422,6 +438,7 @@ const THROWS: Partial<Record<Holding, GestureKind>> = {
   dart: "dart",
   cue: "spear",
   coaster: "flick",
+  die: "toss",
   magazine: "flick",
   tape: "flick",
 };

@@ -323,6 +323,7 @@ export type RoomMatKey =
   | "glassAmber"
   | "glassGreen"
   | "glassClear"
+  | "glassBlue"
   | "label"
   | "posters"
   | "neon"
@@ -333,6 +334,7 @@ export type RoomMatKey =
   | "paper"
   | "chalk"
   | "rubber"
+  | "eightball"
   | "cushion"
   | "jukeGlow"
   | "jukeGrille";
@@ -367,6 +369,7 @@ export function roomMaterials(): Record<RoomMatKey, THREE.Material> {
     glassAmber: glass("#B8742C"),
     glassGreen: glass("#3f7a43"),
     glassClear: glass("#c9d8de", 0.35),
+    glassBlue: glass("#2f6fb0"),
     label: new THREE.MeshStandardMaterial({ map: labelTexture(), roughness: 0.7 }),
     posters: new THREE.MeshStandardMaterial({ map: posterTexture(), roughness: 0.8 }),
     neon: new THREE.MeshBasicMaterial({ map: neonTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
@@ -377,6 +380,7 @@ export function roomMaterials(): Record<RoomMatKey, THREE.Material> {
     paper: new THREE.MeshStandardMaterial({ color: "#ECE6D6", roughness: 0.95, flatShading: true }),
     chalk: new THREE.MeshStandardMaterial({ color: "#5c93d6", roughness: 0.9 }),
     rubber: new THREE.MeshStandardMaterial({ color: "#E2B33C", roughness: 0.55 }),
+    eightball: new THREE.MeshPhysicalMaterial({ color: "#0b0b0d", roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 }),
     cushion: new THREE.MeshStandardMaterial({ color: "#E9E6E0", roughness: 0.9 }),
     jukeGlow: new THREE.MeshStandardMaterial({ color: "#ffd9a0", emissive: "#ff9a3c", emissiveIntensity: 0.35, roughness: 0.3 }),
     jukeGrille: new THREE.MeshStandardMaterial({ color: "#0c0a08", roughness: 0.9 }),

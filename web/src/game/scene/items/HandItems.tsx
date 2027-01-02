@@ -120,6 +120,9 @@ const PROP_SEAT: Record<string, [number, number, number]> = {
   magazine: [0.02, 0.02, 0.1],
   tape: [0.02, 0.02, 0.05],
   cue: [0.01, 0.25, 0.01],
+  die: [0.022, 0.012, 0.025],
+  eightball: [0.032, 0.015, 0.025],
+  can: [0.014, 0.01, 0.01],
 };
 
 /** The dart points across the fingers, not along them. */

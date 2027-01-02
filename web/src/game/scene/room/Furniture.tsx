@@ -11,6 +11,7 @@ import { TABLE_SPOTS } from "../../core/rooms";
 import { Kit } from "./kit";
 import {
   BAR,
+  BELL,
   BENCHES,
   BIN,
   CUE_RACK,
@@ -110,6 +111,11 @@ function bar(k: K, detail: boolean): void {
     k.cyl("chrome", 0.012, 0.012, 0.08, [x + 0.04, 1.24, tz], [0, 0, PI / 2], 8);
     k.cyl(i === 1 ? "walnut" : "blackMetal", 0.014, 0.01, 0.13, [x + 0.01, 1.32, tz], [0, 0, 0], 8);
   }
+
+  // Service bell
+  k.cyl("blackMetal", 0.04, 0.042, 0.01, [BELL.x, BELL.y + 0.005, BELL.z], [0, 0, 0], 20);
+  k.lathe("brass", [[0.036, 0], [0.035, 0.014], [0.026, 0.03], [0.012, 0.038], [0.001, 0.039]], [BELL.x, BELL.y + 0.012, BELL.z], 20);
+  k.cyl("chrome", 0.005, 0.005, 0.014, [BELL.x, BELL.y + 0.056, BELL.z], [0, 0, 0], 10);
 
   // Back bar: cabinet, mirror, shelves of bottles
   const bx = BAR.backX;
