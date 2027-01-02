@@ -110,7 +110,7 @@ by the lowest level at the table. It isn't in your history, and it is lost if th
 
 ## Voice chat
 
-In private rooms the people playing at the same table can talk. It's off until a player presses V or turns it on in Settings, Voice. Voices
+In private rooms everyone can talk with everyone, whether they play or not. It's off until a player presses V or turns it on in Settings, Voice. Voices
 get quieter with distance, down to a tenth, never silent.
 
 The audio goes straight from browser to browser (WebRTC), so it costs the servers nothing. Some networks block that;
@@ -167,7 +167,7 @@ writes its release notes. To undo a bad release, use Instant Rollback on Vercel,
 | Mouse | Look around (click the game to capture the mouse) |
 | 1 to 5 | Take out a sabotage item, at any time. Click to throw it. 1 is spit, 2 to 5 are your pockets |
 | F | Pick up what you look at. Click or F again throws it (hold for more power), G drops it |
-| V | Voice chat at a table in a private room: turn it on, then mute and unmute, or hold to talk |
+| V | Voice chat in a private room: turn it on, then mute and unmute, or hold to talk |
 | R | Use what you hold: chalk your cue (there's a chalk on the drink rail and one at the cue rack), or drink from a bottle |
 | Q | Hold for the gesture wheel: move the mouse to one and let go. Tap to repeat the last one. Needs an empty right hand |
 | E | Step up to the shot when it's your turn and you're at the table, or open the panel of the table you're at |

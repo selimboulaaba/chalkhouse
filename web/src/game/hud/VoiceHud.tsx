@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useKeyLabel } from "@/lib/keys";
 import { useSettings } from "@/lib/settings";
 import { Button, IconMic, IconMicOff, Kbd } from "@/ui";
-import { useHall } from "../core/hallStore";
+import { nameById, players, useHall } from "../core/hallStore";
 import { useGame } from "../core/store";
 import { press, useTouch } from "../core/touch";
 import { useVoice } from "../systems/voiceStore";
@@ -56,6 +57,39 @@ export function VoiceHud() {
           </Brief>
         )
       )}
+    </div>
+  );
+}
+
+const MAX_TALKERS = 3;
+
+/** Your microphone and whoever speaks, unless the plates at the top show them already. */
+export function Talkers() {
+  const touch = useTouch((s) => s.on);
+  const myId = useHall((s) => s.myId);
+  const on = useVoice((s) => s.on);
+  const plates = useGame((s) => s.game !== null);
+  const shown = useHall(useShallow((s) => (plates ? players(s.tables[s.focus]) : [])));
+  const silenced = useHall((s) => s.silenced);
+  const speaking = useVoice(useShallow((s) => Object.keys(s.peers).filter((id) => s.peers[id].speaking)));
+  const talkers = speaking.filter((id) => !shown.includes(id) && !silenced.includes(id)).slice(0, MAX_TALKERS);
+  // On a phone the microphone button shows yours.
+  const mine = on && !touch && myId !== null && !shown.includes(myId);
+  if (!mine && talkers.length === 0) return null;
+  return (
+    <div className={styles.talkers} data-touch={touch || undefined}>
+      {mine && (
+        <span className={styles.talker}>
+          You
+          <VoiceBadge userId={myId} />
+        </span>
+      )}
+      {talkers.map((id) => (
+        <span key={id} className={styles.talker}>
+          <span className={styles.talkerName}>{nameById(id)}</span>
+          <VoiceBadge userId={id} />
+        </span>
+      ))}
     </div>
   );
 }

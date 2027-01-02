@@ -219,14 +219,14 @@ fn newcomers_should_hear_about_their_own_things_last() {
 }
 
 #[test]
-fn voice_should_stay_at_the_table_and_out_of_public_rooms() {
+fn voice_should_reach_the_whole_room_but_not_public_ones() {
     let mut h = Hall::new(false, &[ANN, BEN, CAT]);
     h.rack();
     for (u, id) in [(ANN, "a"), (BEN, "b"), (CAT, "c")] {
         assert!(h.room.set_voice(u, true, id.into(), false, true).unwrap().is_ok());
     }
     let peer = |h: &Hall, to: &str| h.room.voice_peer(ANN, "a", to).map(|p| p.user.id);
-    assert_eq!((peer(&h, "b"), peer(&h, "c"), peer(&h, "a")), (Some(BEN), None, None));
+    assert_eq!((peer(&h, "b"), peer(&h, "c"), peer(&h, "a")), (Some(BEN), Some(CAT), None), "Cat only watches");
     assert!(h.room.voice_peer(ANN, "b", "a").is_none(), "not their id");
     assert!(matches!(h.room.set_voice(ANN, true, "a2".into(), false, false), Ok(Err(tab)) if tab == "a"));
     h.room.set_public(ANN, true, h.now).unwrap();

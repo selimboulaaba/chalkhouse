@@ -1,4 +1,4 @@
-// Proximity voice chat between the players at one table of a private room: up to four, each connected
+// Proximity voice chat between everybody in a private room, playing or not: up to 16, each connected
 // to each. The audio goes straight from browser to browser (WebRTC); the game's socket only carries
 // the messages that set the connections up (PLAN.md §10).
 //
@@ -8,13 +8,13 @@
 
 import { api } from "@/lib/api";
 import { getSettings, isBound, useSettings } from "@/lib/settings";
-import type { RoomPerson, ServerMessageOf, VoiceSignal } from "@/lib/types";
+import type { ServerMessageOf, VoiceSignal } from "@/lib/types";
 import { realtime } from "@/lib/realtime";
 import { ROOM } from "../core/constants";
 import { CROUCH } from "../core/crouch";
 import { bus } from "../core/events";
 import { keep } from "../core/keep";
-import { nameById, players, seatOf, useHall } from "../core/hallStore";
+import { isHuman, nameById, useHall } from "../core/hallStore";
 import { bodyOfUser } from "../core/sides";
 import { getAudioOut } from "./audio";
 import { bearing } from "./ear";
@@ -41,6 +41,21 @@ const DROPPED_MS = 4_000;
 const MAX_TRIES = 4;
 
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+type Ice = Awaited<ReturnType<typeof api.voice.ice>>;
+let asking: { roomId: string; reply: Promise<Ice> } | null = null;
+
+/** Coming into a full room makes many connections at once: they share one request. */
+function iceFor(roomId: string): Promise<Ice> {
+  if (asking?.roomId === roomId) return asking.reply;
+  const mine = { roomId, reply: api.voice.ice(roomId) };
+  asking = mine;
+  const done = () => {
+    if (asking === mine) asking = null;
+  };
+  mine.reply.then(done, done);
+  return mine.reply;
+}
 
 /** Volume of a voice `dist` meters away. */
 export function voiceLevel(dist: number): number {
@@ -145,7 +160,7 @@ class Link {
 
   private async config(): Promise<RTCConfiguration> {
     const hidden = getSettings().hideIp;
-    const { iceServers, relay } = await api.voice.ice(this.roomId);
+    const { iceServers, relay } = await iceFor(this.roomId);
     if (hidden && !relay) voiceNotice("Voice can't connect while your IP address is hidden: the relay isn't available");
     return { iceServers, iceTransportPolicy: hidden ? "relay" : "all" };
   }
@@ -280,7 +295,7 @@ class VoiceChat {
   private others = new Map<number, { id: string; userId: string; muted: boolean }>();
   /** This tab's voice session, while voice chat is on. */
   private id: string | null = null;
-  /** Connections to the people at your table, by slot. */
+  /** Connections to them, by slot. */
   private links = new Map<number, Link>();
   private offs: (() => void)[] = [];
   private tick: ReturnType<typeof setInterval> | null = null;
@@ -297,7 +312,7 @@ class VoiceChat {
     useVoice.setState(VOICE_IDLE);
     this.offs = [
       useHall.subscribe((s, prev) => {
-        if (s.people !== prev.people || s.tables !== prev.tables || s.voice !== prev.voice) this.onRoom(s.people !== prev.people ? s.people : null);
+        if (s.people !== prev.people || s.voice !== prev.voice) this.onRoom();
       }),
       realtime.on("voice_state", (m) => this.onState(m)),
       realtime.on("voice_signal", (m) => {
@@ -383,23 +398,14 @@ class VoiceChat {
     this.links.delete(slot);
   }
 
-  /** Who plays at your table besides you. */
-  private tableMates(): string[] {
-    const { tables, myId } = useHall.getState();
-    const seat = seatOf(tables, myId);
-    return seat ? players(tables[seat.table]).filter((id) => id !== myId) : [];
-  }
-
-  /** A connection to everybody at your table who has voice chat on, and to nobody else. */
+  /** A connection to everybody in the room who has voice chat on. */
   private connect(): void {
     const { id, roomId } = this;
     if (!id || !roomId) return;
-    const mates = this.tableMates();
     for (const [slot, link] of this.links) {
-      const o = this.others.get(slot);
-      if (o?.id !== link.peer || !mates.includes(o.userId)) this.unlink(slot);
+      if (this.others.get(slot)?.id !== link.peer) this.unlink(slot);
     }
-    const fresh = [...this.others].filter(([slot, o]) => !this.links.has(slot) && mates.includes(o.userId));
+    const fresh = [...this.others].filter(([slot]) => !this.links.has(slot));
     // They may not know of us yet, and must before the first signal.
     if (fresh.length > 0) this.announce();
     for (const [slot, o] of fresh) {
@@ -424,14 +430,14 @@ class VoiceChat {
     if (this.id && this.silentMic !== this.sentMuted) this.announce();
   }
 
-  /** `people`: who is in the room, if that is news. */
-  private onRoom(people: RoomPerson[] | null): void {
+  /** Who is in the room has changed, or whether they can talk. */
+  private onRoom(): void {
     const s = useHall.getState();
-    const seat = seatOf(s.tables, s.myId);
     // Bots don't talk.
-    const company = seat !== null && players(s.tables[seat.table]).some((id) => id !== s.myId && !s.people.find((p) => p.user.id === id)?.bot);
-    const available = s.voice && company;
+    const available = s.voice && s.people.some((p) => isHuman(p) && p.user.id !== s.myId);
     if (available !== useVoice.getState().available) useVoice.setState({ available });
+    // The server forgets who had it on when a room goes public.
+    if (!s.voice) this.others.clear();
     for (const [slot, o] of this.others) if (!s.people.some((p) => p.slot === slot && p.user.id === o.userId)) this.others.delete(slot);
     if (!available) {
       if (!this.id) return;
@@ -440,7 +446,6 @@ class VoiceChat {
     }
     if (this.id) {
       this.connect();
-      if (!people) return;
       // Someone came or went, or the socket is back: make sure everybody knows of each other.
       this.announce();
       for (const link of this.links.values()) link.revive();
@@ -462,9 +467,8 @@ class VoiceChat {
       if (known?.id === m.id) this.others.delete(m.slot);
     } else {
       this.others.set(m.slot, { id: m.id, userId, muted: m.muted });
-      // So that whoever switches it on later hears of you too.
-      if (known?.id !== m.id) this.announce();
     }
+    // Answers somebody new with our own voice_state.
     this.connect();
     if (userId && this.links.has(m.slot)) setPeer(userId, { muted: m.muted });
   }

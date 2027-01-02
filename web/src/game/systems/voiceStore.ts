@@ -11,7 +11,7 @@ export type Peer = { status: PeerStatus; muted: boolean; speaking: boolean };
 
 type VoiceStore = {
   mic: MicState;
-  /** You play with others in a private room. */
+  /** You are in a private room with other people. */
   available: boolean;
   /** Switched on here. */
   on: boolean;
@@ -19,7 +19,7 @@ type VoiceStore = {
   muted: boolean;
   /** You are being heard right now. */
   speaking: boolean;
-  /** People at your table who have it on too, by user id. */
+  /** People in the room who have it on too, by user id. */
   peers: Readonly<Record<string, Peer>>;
   notice: { id: number; text: string } | null;
 };

@@ -489,12 +489,10 @@ impl Room {
         })
     }
 
-    /// The person voice `to` belongs to, if `from` is `user`'s and both are at the same table.
+    /// The person voice `to` belongs to, if `from` is `user`'s. Anybody in a private room can talk to anybody.
     pub fn voice_peer(&self, user: Uuid, from: &str, to: &str) -> Option<&Person> {
         let mine = self.person(user).ok().filter(|p| p.voice.as_deref() == Some(from))?;
-        let peer = self.people.iter().find(|p| p.voice.as_deref() == Some(to) && p.slot != mine.slot)?;
-        let table = self.table_of(user)?;
-        (!self.public && self.table_of(peer.user.id) == Some(table)).then_some(peer)
+        self.people.iter().find(|p| !self.public && p.voice.as_deref() == Some(to) && p.slot != mine.slot)
     }
 
     /// Switches the jukebox. Two people reaching for it at once want the same thing, so a song

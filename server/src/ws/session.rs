@@ -133,8 +133,8 @@ pub async fn run(state: AppState, row: UserRow, socket: WebSocket) {
             aim: Bucket::new(20.0, 5.0, now),
             // A lost one leaves a thing in the wrong place, so a bad connection may catch up.
             props: Bucket::new(20.0, 60.0, now),
-            // Setting up a call takes a burst of messages, then none.
-            voice: Bucket::new(10.0, 80.0, now),
+            // Setting up a call takes a burst of messages, then none: about ten for each of up to 15 others.
+            voice: Bucket::new(30.0, 300.0, now),
             // A move takes a second or more.
             emote: Bucket::new(1.0, 4.0, now),
             chat: Bucket::new(0.7, 5.0, now),

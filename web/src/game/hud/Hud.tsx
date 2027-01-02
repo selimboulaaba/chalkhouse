@@ -39,7 +39,7 @@ import { Scoreboard } from "./Scoreboard";
 import { SpinPicker } from "./SpinPicker";
 import { FineAim, TouchLeft, TouchMic, TouchRight } from "./TouchControls";
 import { AskCard, ChatLog, ClockPill, OnlinePrompt, RoomButtons, RoomPanels } from "./RoomHud";
-import { VoiceHud } from "./VoiceHud";
+import { Talkers, VoiceHud } from "./VoiceHud";
 
 const BANNER_MS = 3600;
 /** The turn capsule already says whose shot it is. */
@@ -387,6 +387,7 @@ export function Hud() {
         <IconButton label="Menu" icon={<IconSettings />} variant="solid" onClick={() => useGame.setState({ paused: true })} />
         <RoomButtons />
         {touch && <TouchMic />}
+        <Talkers />
       </div>
       <FpsCounter />
       <EmoteWheel />

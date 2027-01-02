@@ -34,7 +34,7 @@ type HallStore = {
   myId: string | null;
   you: number;
   people: RoomPerson[];
-  /** Players at one table can talk (private rooms). */
+  /** People in this room can talk (private rooms). */
   voice: boolean;
   tables: TableInfo[];
   /** The table you are at: your own, or else the nearest. */

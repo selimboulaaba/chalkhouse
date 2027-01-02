@@ -239,7 +239,7 @@ bounds it, and caps it to 10 racks a day, at least 60 s apart.
 
 ## 10. Voice chat
 
-Players at the same table of a private room, so at most four. Audio is peer to peer (WebRTC), one connection per pair, and
+Everybody in a private room, playing or not, so at most 16. Audio is peer to peer (WebRTC), one connection per pair, and
 only the setup goes through the server. Public rooms have none: a direct connection shows strangers each other's address.
 Code: `web/src/game/systems/{voice,mic,voiceStore}.ts`, `server/src/voice.rs`.
 
@@ -247,8 +247,8 @@ Code: `web/src/game/systems/{voice,mic,voiceStore}.ts`, `server/src/voice.rs`.
 - Client: `voice_state{on, id, muted, claim}`. `id` is random per tab and session. A player has voice on in one tab;
   `claim` (just switched on here) takes it over. Server to the room: `voice_state{slot, on, id, muted}`. A tab that sees
   another `id` on its own slot switches off.
-- Client: `voice_signal{from, to, data}`, passed on when `from` and `to` are the current ids of two people at the same
-  table. `data` is `{sdp}`, `{ice}` or `{restart: true}`. In each pair the lower slot makes every offer; the other asks
+- Client: `voice_signal{from, to, data}`, passed on when `from` and `to` are the current ids of two people in the
+  room. `data` is `{sdp}`, `{ice}` or `{restart: true}`. In each pair the lower slot makes every offer; the other asks
   for a new one with `restart`.
 - An unknown `id` means a new connection, and is answered with one's own `voice_state`.
 - `POST /api/voice/ice {room_id}` -> `{iceServers, relay}`, people in the room only. One-hour Turnix credentials, reused

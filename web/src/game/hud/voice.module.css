@@ -17,6 +17,48 @@
   pointer-events: auto;
 }
 
+/* Hangs off the row of menu buttons: below it, or next to it on a phone, where the chat is below. */
+.talkers {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.talkers[data-touch] {
+  top: 0;
+  right: auto;
+  left: calc(100% + 10px);
+  justify-items: start;
+}
+
+.talker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 14px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--plate-ring);
+  color: var(--text);
+  font-size: var(--fs-0);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.talkerName {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.talkers[data-touch] .talkerName {
+  max-width: 72px;
+}
+
 .badge {
   flex: none;
   display: inline-grid;

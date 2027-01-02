@@ -176,7 +176,7 @@ pub enum ServerMsg {
         people: Vec<PersonView>,
         /// Your slot.
         you: u8,
-        /// Players at the same table can talk.
+        /// Whether people in this room can talk (private rooms).
         voice: bool,
     },
     TableState {

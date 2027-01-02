@@ -119,7 +119,7 @@ export function VoiceTab() {
       <Group title="Voice chat">
         <Toggle
           label="Voice chat"
-          description="Talk with the people at your table in private rooms. Voices get quieter with distance."
+          description="Talk with everyone in a private room, whether you play or not. Voices get quieter with distance."
           checked={s.voice === 'on'}
           onChange={(on) => s.update({ voice: on ? 'on' : 'off' })}
           alignEnd
